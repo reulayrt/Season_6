@@ -1,2 +1,2 @@
-java -Xmx2G -jar fabric-server-launch.jar nogui
+java -Xmx24G -jar fabric-server-launch.jar nogui
 pause
