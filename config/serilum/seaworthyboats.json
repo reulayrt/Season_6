@@ -1,0 +1,79 @@
+{
+	"//": "These settings are easier to change in-game! Mod List -> Seaworthy Boats -> Config",
+	"Enable Seaworthy Boats": {
+		"//": "Whether Seaworthy Boats is enabled. When disabled, none of its features run and its other settings are hidden. Takes effect after a restart.",
+		"value": true
+	},
+	"disablePlayerBoatDamage": {
+		"//": "Whether a player's own hits deal no damage to boats. When on, hitting a boat tells you to sneak and right-click empty-handed to pick it up instead. Mobs and other sources still damage boats.",
+		"value": true
+	},
+	"showBoatHealthBar": {
+		"//": "Whether to show the boat's health as a row of hearts on the HUD while riding it, like a horse's health. Hides the hunger bar while in a boat, the same way vanilla mounts do.",
+		"value": true
+	},
+	"boatMaxHealth": {
+		"//": "The amount of health a boat has before it breaks. Each point of incoming damage lowers it by one (a trident hit deals around 8). Vanilla boats break after about 4 damage. min: 1, max: 1,000",
+		"value": 20
+	},
+	"healthPerPlank": {
+		"//": "How much boat health a single plank restores when repairing at a shipyard in repair mode. min: 1, max: 100",
+		"value": 2
+	},
+	"shipyardRange": {
+		"//": "How close a boat must be to a shipyard block for it to be repaired or upgraded there, in blocks. min: 1, max: 16",
+		"value": 4
+	},
+	"shipyardInfoYOffset": {
+		"//": "How far down from the top of the screen, in pixels, the shipyard info panel is drawn when you look at a shipyard. Increase it to move the panel below other mods' block tooltips, such as Jade or WAILA. min: 0, max: 1,000",
+		"value": 8
+	},
+	"sequentialUpgrades": {
+		"//": "Whether a boat must be reinforced one tier at a time, in order: copper, gold, iron, diamond, netherite. When off, a boat can be upgraded straight to any higher tier with the matching material.",
+		"value": false
+	},
+	"materialsPerUpgrade": {
+		"//": "How many of a material it costs to reinforce a boat to its tier. Reinforce a boat at a shipyard set to upgrade mode. Netherite reinforcement costs half this amount. min: 1, max: 64",
+		"value": 8
+	},
+	"copperArmour": {
+		"//": "How much incoming damage a copper-reinforced boat ignores. 0.0 is no protection, 1.0 is full immunity. min: 0, max: 1",
+		"value": 0.1
+	},
+	"goldArmour": {
+		"//": "How much incoming damage a gold-reinforced boat ignores. 0.0 is no protection, 1.0 is full immunity. min: 0, max: 1",
+		"value": 0.05
+	},
+	"ironArmour": {
+		"//": "How much incoming damage an iron-reinforced boat ignores. 0.0 is no protection, 1.0 is full immunity. min: 0, max: 1",
+		"value": 0.3
+	},
+	"diamondArmour": {
+		"//": "How much incoming damage a diamond-reinforced boat ignores. 0.0 is no protection, 1.0 is full immunity. min: 0, max: 1",
+		"value": 0.5
+	},
+	"netheriteArmour": {
+		"//": "How much incoming damage a netherite-reinforced boat ignores. 0.0 is no protection, 1.0 is full immunity. min: 0, max: 1",
+		"value": 0.8
+	},
+	"copperSpeed": {
+		"//": "Forward speed multiplier for a copper-reinforced boat. 1.0 is vanilla boat speed, 1.5 is fifty percent faster. min: 0.1, max: 20",
+		"value": 1.5
+	},
+	"goldSpeed": {
+		"//": "Forward speed multiplier for a gold-reinforced boat. 1.0 is vanilla boat speed, 1.5 is fifty percent faster. min: 0.1, max: 20",
+		"value": 2.75
+	},
+	"ironSpeed": {
+		"//": "Forward speed multiplier for an iron-reinforced boat. 1.0 is vanilla boat speed, 1.5 is fifty percent faster. min: 0.1, max: 20",
+		"value": 2.0
+	},
+	"diamondSpeed": {
+		"//": "Forward speed multiplier for a diamond-reinforced boat. 1.0 is vanilla boat speed, 1.5 is fifty percent faster. min: 0.1, max: 20",
+		"value": 5.0
+	},
+	"netheriteSpeed": {
+		"//": "Forward speed multiplier for a netherite-reinforced boat. 1.0 is vanilla boat speed, 1.5 is fifty percent faster. min: 0.1, max: 20",
+		"value": 8.0
+	}
+}

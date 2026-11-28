@@ -1,0 +1,11 @@
+{
+  "type": "season6:volcano",
+  "biomes": "#season6:has_structure/volcano",
+  "spawn_overrides": {},
+  "step": "surface_structures",
+  "terrain_adaptation": "none",
+  "min_radius": 40,
+  "max_radius": 75,
+  "min_height": 60,
+  "max_height": 100
+}
