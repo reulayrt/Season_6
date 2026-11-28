@@ -31,10 +31,15 @@ public abstract class BoatTierMixin {
 		cir.setReturnValue(tier);
 	}
 
-	/** Tier speed only applies in water; on ice/land the boat behaves like vanilla. */
+	/**
+	 * Tier speeds come from here, NOT from config/serilum/seaworthyboats.json: boats are steered client-side
+	 * and Seaworthy doesn't sync its config, so each player's own (default) config was being used.
+	 * Shipping the table in this jar keeps server and every client identical.
+	 * Only applies in water; on ice/land the boat behaves like vanilla.
+	 */
 	@Inject(method = "getSpeedMultiplier", at = @At("HEAD"), cancellable = true)
-	private static void season6$waterOnlySpeed(int tier, CallbackInfoReturnable<Double> cir) {
-		if (!BoatSpeedContext.inWater) cir.setReturnValue(1.0D);
+	private static void season6$tierSpeed(int tier, CallbackInfoReturnable<Double> cir) {
+		cir.setReturnValue(BoatSpeedContext.inWater ? BoatSpeedContext.speedFor(tier) : 1.0D);
 	}
 
 	@Inject(method = "getTierUnit", at = @At("HEAD"), cancellable = true)

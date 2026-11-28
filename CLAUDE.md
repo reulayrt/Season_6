@@ -1,27 +1,38 @@
 # Minecraft Season 6 Server: Project Context
 
-Read this before helping with this repo.
+Shared, stable rules for this repo. Read this before helping.
 
-## Shared dev log: required
+## Developer files: required
 
-Two developers (Hoppy08 and Ayrton) each work with their own Claude session. `DEVLOG.md` is the shared memory between them.
-- **Start of every session**: pull/fetch, then read `DEVLOG.md` in full (current state, workflow, other developer's entries) before making changes.
-- **After every meaningful change** (mods, configs, custom mod, workflow decisions): append a Log entry to `DEVLOG.md` and update its "Current state" section. Commit it with the change.
-- Follow the update rules at the bottom of `DEVLOG.md` (append-only log, name the developer, absolute dates).
-- **These two files are the only memory for this project.** Don't save Season 6 knowledge to Claude's local auto-memory (`~/.claude/projects/*/memory/`); the other developer's Claude can't see it. Stable rules/setup → `CLAUDE.md`; state, workflow, gotchas, history → `DEVLOG.md`. Each developer's global `~/.claude/CLAUDE.md` should point here (one line: "For Season 6 work, read and update `F:\Season6\CLAUDE.md` and `DEVLOG.md`, not local memory").
+Two developers each work with their own Claude session. Each owns ONE file with everything under their umbrella (areas owned, current state, open items, log):
+- **Logan** (GitHub `Hoppy08`, branch `logan`): `logan-claude.md`
+- **Ayrton** (GitHub `reulayrt` / "Ayrton Reulet", branch `ayrton`): `ayrton-claude.md`
+
+Rules:
+1. **Who am I working for?** Check `git config user.name` (or the current branch). Hoppy08 / `logan` → Logan; reulayrt / Ayrton Reulet / `ayrton` → Ayrton. If unclear, ask.
+2. **Start of session**: `git pull` / fetch, then read BOTH developer files (imported below) so you know what the other person changed and how.
+3. **Only edit your developer's file.** Never edit the other developer's file. This keeps merges conflict-free.
+4. **After every meaningful change** (mod added/removed/updated, config changed, custom-mod version bump, workflow decision): append a dated entry to the Log in your developer's file and update its "Current state" / "Open items". Commit it with the change.
+5. Edit this `CLAUDE.md` only for shared, stable rules both developers agree on (platform, workflow, gotchas). Keep it small.
+6. Shared resources touched by both (server `mods/`, `season6-mod/`, `dist/Season6_mods.zip`): record what you changed in your own file, and check the other file before changing something they own.
+
+@logan-claude.md
+@ayrton-claude.md
 
 ## What this is
 
-- A modded Minecraft server run by me (Hoppy08) and a Ayrton. Both of us are software engineers.
+- A modded Minecraft server run by Logan (Hoppy08) and Ayrton. Both are software engineers.
 - Repo: `reulayrt/Season_6`. Holds all server files EXCEPT the world folder.
 - The world is not in git (too big). We generate a fresh world for every test, so world data is disposable.
 - Players include less-technical friends, so client install must stay one-click (see Client distribution).
 
 ## Platform (do not change without asking)
 
-- Minecraft **26.2**, **Fabric** loader
+- Minecraft **26.2**, **Fabric** Loader **0.20.1** (server and clients), Fabric API 0.161.0+26.2
 - Java **25** (required for 26.x)
 - Players on Windows; launcher is the official Minecraft Launcher (`%appdata%\.minecraft`)
+- Server launch: `java -Xms32G -Xmx32G -jar fabric-server-launch.jar nogui` (machine has ~62 GB).
+- Clients must use the **Fabric Loader 0.20.1 / 26.2** launcher profile, NOT "Iris & Sodium for 26.2" (that one loads mods from `.minecraft\iris-reserved\26.2`, so the server says "requires Fabric API").
 
 ## Client vs server mods
 
@@ -31,28 +42,33 @@ Two developers (Hoppy08 and Ayrton) each work with their own Claude session. `DE
 - Mods that add blocks, items or entities must be on BOTH sides.
 - Always check `depends` in `fabric.mod.json` for Minecraft version range and library mods.
 - Only install builds made for 26.2; builds for older versions crash the game.
+- Mods that run client-side logic (e.g. boat movement) read the CLIENT's config; most mods don't sync config from the server.
 
-## Mod workflow
+## Workflow (agreed)
 
-- Test new mods directly on the server (git is the safety net): add to `mods/`, boot, check logs. If the mod has a client side, also add it to `Season6_mods.zip`.
+- **Existing mods first.** For any feature, search Modrinth for a 26.2 Fabric mod and vet it before writing code. Custom code only when nothing fits; even then prefer patching an existing mod (mixin) over rebuilding it.
+- **Vet every jar**: read `fabric.mod.json` (`environment`, `depends` minecraft/fabricloader/fabric-api, library deps) before installing.
+- **Test directly on the server** (no single-player step; git is the safety net): drop into `mods/`, boot, read the log. Restart the server for any mod/config change.
+- **Headless boot tests use a throwaway world**, never the real `world/`: `java -Xmx8G -jar fabric-server-launch.jar --universe <scratch dir> --world <name> nogui`, feed commands on stdin (`locate`, `forceload`, `execute if block`, marker entities + `data get` for heights), then `stop`. `kill @e[type=marker]` between runs.
+- Prefer datapack JSON over Java for custom content where possible (enchantments, loot tables, trims, tags, advancements, worldgen are data-driven).
 - Back up or regenerate the world when testing mods that add content.
-- Prefer datapack JSON over Java for custom content where possible (enchantments, loot tables, trims, tags and advancements are data-driven).
 
 ## Custom mod (`season6-mod/`)
 
-All custom code lives in ONE Fabric mod, `season6` (Loom, Java 25, Minecraft 26.2 with unobfuscated Mojang names). Only write code when no existing mod fits.
-- Build: `cd season6-mod && ./gradlew build` → `build/libs/season6-<version>.jar`. Copy it to server `mods/` AND the client zip (`environment: *`).
-- Patches for other mods go in `net.season6.mixin.<modname>` and are gated in `Season6MixinPlugin` by `isModLoaded`, so removing the target mod doesn't crash.
-- Patched mods are compiled against the exact jar in `../mods/` (see `build.gradle`). When updating a patched mod, update that path and rebuild.
-- Current patches:
-  - **Seaworthy Boats**: upgrades use storage blocks (any copper block, gold, iron, diamond, netherite block) instead of ingots/diamonds. Cost = Seaworthy's `materialsPerUpgrade` (8; netherite is half). Mixin on `BoatTier.getTierForMaterial` / `getTierUnit`.
-  - **Seaworthy Boats**: tier speed multiplier applies only when the boat is `IN_WATER`; on ice/land boats move at vanilla speed (Seaworthy scales acceleration on every surface, which breaks ice boats at high tiers). Boat movement is client-side, so this patch must be on clients too.
-  - **Volcanoes** (`net.season6.volcano`): custom structure `season6:volcano`, a procedural cone (basalt/blackstone/tuff, magma streams, crater lava lake, vent) built per chunk from a seed so chunk borders line up. Tuning is datapack JSON in `src/main/resources/data/season6/`: size range in `worldgen/structure/volcano.json`, rarity in `worldgen/structure_set/volcano.json` (spacing 128 chunks), biomes in `tags/worldgen/biome/has_structure/volcano.json` (oceans + stony/jagged peaks). New chunks only. Sits on Tectonic terrain; where terrain is higher the crater is carved into it.
-  - **Disasterpiece ash** (`mixin.disasterpiece.SkyMixin`): Disasterpiece darkens the sky by painting `volcanic_ash_1..16` biomes client-side. We swap in `season6:volcanic_ash_N` (`data/season6/worldgen/biome/`, generated from Disasterpiece's with heavier white_ash snowfall, ash fog from shade 5, sky light to 0 at 16, basalt-delta ambience from 9), make the cloud 2x wider, and keep after-eruption ashfall until 7:00 the next morning (min 5 min; was 75 s).
-  - **Ash = night** (`AshClouds` + `MonsterMixin`/`MobMixin`): the sky darkening is client-only, so the server tracks active ash clouds; inside one, `Monster.isDarkEnoughToSpawn` ignores sky light and `Mob.isSunBurnTick` is false.
-  - Eruption plume: Disasterpiece's own block-display mushroom cloud, unmodified. (v1.4.0 tried a particle plume; reverted in v1.5.0 because the block plume looked better.)
-- Disasterpiece (`config/disasterpiece.yml`) supplies eruptions: random volcanoes only, every 60-120 min, restricted to ocean/peaks biomes so they erupt from our volcanoes (it picks the highest nearby peak). Eruption sounds are in the Weather sound category (audible to ~700 blocks).
-- Seaworthy design (config in `config/serilum/seaworthyboats.json`): speed scales with material value; gold = fast/fragile, iron = slower/tough; `sequentialUpgrades` off so players choose gold vs iron.
+All custom code lives in ONE Fabric mod, `season6` (Loom, Java 25, Minecraft 26.2, unobfuscated Mojang names). Feature list lives in the owning developer's file.
+- Build: `cd season6-mod && ./gradlew build` → `build/libs/season6-<version>.jar`. Bump `version` in `season6-mod/gradle.properties` first. Copy the jar to server `mods/` AND client mods / the zip (`environment: *`); remove the old jar on both sides.
+- Patches for other mods go in `net.season6.mixin.<modid>` and are gated in `Season6MixinPlugin` by `isModLoaded`, so removing the target mod doesn't crash.
+- Inspect other mods with `javap -c -p -cp <jar> <class>`. Patched mods are `compileOnly files('../mods/...')` in `build.gradle`; when a patched mod updates, update that path, rebuild, retest.
+- Both developers may add features; coordinate version bumps (say which version you're taking in your file) to avoid two different jars with the same version.
+
+## Gotchas learned
+- Fabric's `javapath\java.exe` is a launcher shim: one server shows as two java processes.
+- Windows locks loaded jars: swapping mods fails while the server/client runs. Stop them first.
+- A leftover hidden client `javaw.exe` can lock `.minecraft\libraries` and break the Fabric installer: end it in Task Manager → Details.
+- `meta.fabricmc.net` occasionally times out; just retry.
+- Shaders (e.g. Photon) ignore the brightness slider; adjust in the shader's settings.
+- 26.2 code: `Items.COPPER_BLOCK` is a `WeatheringCopperCollection` (use `.asList()`); `CompoundTag.getInt` returns Optional (use `getIntOr`); `Identifier`, not `ResourceLocation`.
+- Pushing needs collaborator access on `reulayrt/Season_6`; a 403 means the account isn't a collaborator (or the cached token lacks repo scope).
 
 ## Client distribution
 
@@ -160,7 +176,7 @@ Write-Host "Launch Minecraft with the Fabric 26.2 profile." -ForegroundColor Cya
 
 The script has not been run on a real Windows machine yet; test it before sharing.
 
-## How I like to work
-- I'm a software engineer; skip basics, be direct.
+## How we like to work
+- We are software engineers; skip basics, be direct.
 - Before adding a mod, check its `fabric.mod.json` (environment, Minecraft range, dependencies).
 - Back up / regenerate the world when testing mods that add content.
