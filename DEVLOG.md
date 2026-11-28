@@ -8,7 +8,7 @@ Stable rules and setup live in `CLAUDE.md`; this file is the living state + hist
 
 ## Current state (keep this section up to date; replace, don't append)
 
-_Last updated: 2026-11-28 by Hoppy08's session_
+_Last updated: 2026-11-28 by Ayrton's session_
 
 ### Platform
 - Minecraft 26.2, Fabric Loader **0.20.1** (server and clients), Fabric API 0.161.0+26.2, Java 25.
@@ -52,7 +52,7 @@ One Fabric mod for all our code (details in CLAUDE.md "Custom mod"). Current fea
 - "Ash = night all afternoon" difficulty needs in-game feedback.
 - Not verified in-game yet: ash-night mob spawning, ash lasting until morning.
 - `start.bat` memory, `.gitignore` for runtime noise (`logs/`, `usercache.json`, `.mixin.out/`, `world*/`).
-- Nothing since `fcdec85` is committed yet (branch `logan`).
+- `server.properties` on Ayrton's machine has uncommitted edits (hard difficulty, view-distance 64, simulation-distance 32, max-players 69, `level-name=Season 6`, `level-type=minecraft:hard`). Note `minecraft:hard` is not a vanilla level type (valid: `minecraft:normal`, `flat`, `large_biomes`, `amplified`); check it before committing.
 
 ---
 
@@ -75,6 +75,8 @@ One Fabric mod for all our code (details in CLAUDE.md "Custom mod"). Current fea
 - Shaders (e.g. Photon) ignore the brightness slider; adjust in the shader's settings.
 - Disasterpiece eruption sounds are in the **Weather** volume category (heard to ~700 blocks).
 - 26.2 specifics: `Items.COPPER_BLOCK` is a `WeatheringCopperCollection` (use `.asList()`); `CompoundTag.getInt` returns Optional (use `getIntOr`); names are unobfuscated Mojang names (`Identifier`, not `ResourceLocation`).
+- 26.2 datapacks: pack format **107.1**; data folders are singular (`function/`, `item_modifier/`, `tags/item/`). (Carried over from Season 5.)
+- Testing tricks that worked in Season 5 (same 26.2/Fabric stack): a small Python bot (offline-mode protocol client that can click, sneak, run commands) for server-side behaviour tests on a throwaway offline-mode server; Loom `runClient` + `--quickPlayMultiplayer <host>` + a temporary screenshot hook for visual checks without a manual client.
 
 ---
 
@@ -100,6 +102,11 @@ Format: `### YYYY-MM-DD: <who> (<session>): <title>` then what changed, why, how
 - Hoppy preferred the original giant-block plume and explosions over the 1.4.0 particle plume. Removed `MushroomCloudMixin` and `VolcanoMixin`; plume is Disasterpiece's default again (original size).
 - Kept: ash-sky biomes, 2x cloud, ash until next morning, ash-night mob spawning / no sun burn.
 - Built clean; jar swap + zip rebuild queued to run once server and client are closed.
+
+### 2026-11-28: Ayrton (Claude Code): CLAUDE.md + DEVLOG.md are the only shared memory
+- Decision: all Season 6 knowledge goes in these two repo files, not Claude's local auto-memory (invisible to the other dev). Added the rule to CLAUDE.md "Shared dev log".
+- Ayrton's `~/.claude/CLAUDE.md` now points every session at these files; local `F--Season6` memory just redirects here. **Hoppy08: add the same one-liner to your `~/.claude/CLAUDE.md`** (see CLAUDE.md) and move anything in your local Season 6 memory into these files.
+- Ayrton's local memory had no Season 6 entries; moved the still-valid 26.2 notes from Season 5 memory into "Gotchas learned". Replaced the stale "nothing committed since fcdec85" item (merged in PR #2) with a note on the uncommitted `server.properties` edits.
 
 ---
 

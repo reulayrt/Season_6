@@ -8,6 +8,7 @@ Two developers (Hoppy08 and Ayrton) each work with their own Claude session. `DE
 - **Start of every session**: pull/fetch, then read `DEVLOG.md` in full (current state, workflow, other developer's entries) before making changes.
 - **After every meaningful change** (mods, configs, custom mod, workflow decisions): append a Log entry to `DEVLOG.md` and update its "Current state" section. Commit it with the change.
 - Follow the update rules at the bottom of `DEVLOG.md` (append-only log, name the developer, absolute dates).
+- **These two files are the only memory for this project.** Don't save Season 6 knowledge to Claude's local auto-memory (`~/.claude/projects/*/memory/`); the other developer's Claude can't see it. Stable rules/setup → `CLAUDE.md`; state, workflow, gotchas, history → `DEVLOG.md`. Each developer's global `~/.claude/CLAUDE.md` should point here (one line: "For Season 6 work, read and update `F:\Season6\CLAUDE.md` and `DEVLOG.md`, not local memory").
 
 ## What this is
 
