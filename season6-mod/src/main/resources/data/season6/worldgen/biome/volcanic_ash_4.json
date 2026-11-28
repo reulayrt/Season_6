@@ -1,0 +1,96 @@
+{
+    "attributes":  {
+                       "minecraft:visual/sky_color":  "#667593",
+                       "minecraft:visual/fog_color":  "#8d919a",
+                       "minecraft:visual/cloud_color":  "#eca29f9c",
+                       "minecraft:visual/sky_light_color":  "#ddd3c9",
+                       "minecraft:visual/ambient_particles":  [
+                                                                  {
+                                                                      "particle":  {
+                                                                                       "type":  "minecraft:white_ash"
+                                                                                   },
+                                                                      "probability":  0.04
+                                                                  },
+                                                                  {
+                                                                      "particle":  {
+                                                                                       "type":  "minecraft:ash"
+                                                                                   },
+                                                                      "probability":  0.0084
+                                                                  }
+                                                              ],
+                       "minecraft:visual/sky_light_factor":  0.76
+                   },
+    "carvers":  [
+
+                ],
+    "downfall":  0.0,
+    "effects":  {
+                    "water_color":  "#3f76e4"
+                },
+    "features":  [
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ]
+                 ],
+    "has_precipitation":  false,
+    "spawn_costs":  {
+
+                    },
+    "spawners":  {
+                     "ambient":  [
+
+                                 ],
+                     "axolotls":  [
+
+                                  ],
+                     "creature":  [
+
+                                  ],
+                     "misc":  [
+
+                              ],
+                     "monster":  [
+
+                                 ],
+                     "underground_water_creature":  [
+
+                                                    ],
+                     "water_ambient":  [
+
+                                       ],
+                     "water_creature":  [
+
+                                        ]
+                 },
+    "temperature":  1.2
+}

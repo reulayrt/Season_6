@@ -1,0 +1,205 @@
+# Disasterpiece settings, mostly for playing survival with disasters around.
+# Change them here and run /disaster settings reload, or in game with /disaster settings <name> <value>.
+
+# ---- What disasters do to the world ----
+
+# Disasters change the land: craters, cracks, floods, flattened forests, fires, snow. Set to false
+# and they look, sound and hit just the same but leave every block as it was.
+block-damage: true
+
+# No block within this many blocks of the world spawn is ever changed by a disaster (0 = off).
+protect-spawn-radius: 48
+
+# Disasters can set things on fire (meteor impacts, lava, lightning, wildfires).
+fire: true
+
+# Blocks that disasters destroy drop as items you can pick up, instead of vanishing.
+block-drops: true
+
+# ---- What disasters do to players and animals ----
+
+# Disasters hurt players. Set to false and they still throw you around, but never do damage.
+player-damage: true
+
+# Disasters can kill. Set to false and they can take you down to half a heart, but never further,
+# including falls after being thrown.
+can-kill-players: true
+
+# If a disaster kills you, you keep your items and experience.
+keep-inventory: false
+
+# Farm animals, pets and villagers are left completely alone by disasters.
+protect-animals: true
+
+# Players in creative or spectator mode aren't touched by disasters: no damage, no being thrown or
+# sucked up, no screen shake, flashbang or ringing ears. Set to false to feel disasters in
+# creative too (spectators always pass through).
+spare-creative: true
+
+# ---- Effects ----
+
+# A blast wave that hits you in the open turns your screen white for a few seconds.
+flashbang: true
+
+# Disasters can blur, blind or sicken your view: blindness in a sandstorm or locust swarm, nausea
+# in volcanic gas and heat, the screen shaking in a quake. Set to false and they never do.
+screen-effects: true
+
+# A blast wave leaves your ears ringing with a high tone that slowly fades.
+ear-ringing: true
+
+# The biggest disasters (extinction impacts, colossal eruptions) are followed by a few minutes of
+# winter: snow, ash and dead crops.
+climate-change: true
+
+# Strong winds keep blowing for a while after the biggest disasters.
+aftermath-winds: true
+
+# Let disasters set off other disasters: tornadoes in hurricanes and supercells, hail with
+# supercells, tsunamis after big offshore quakes, and full earthquakes under volcanoes. Off: each
+# disaster stays on its own. (Wildfires never do.)
+chain-reactions: true
+
+# How many particles disasters use, in percent. Lower it on a slow computer.
+particles: 100
+
+# Record disasters so /disaster undo can rewind them. Uses some memory while a disaster is going
+# on.
+undo: true
+
+# How hard disasters hit (damage, knockback, blast power) and how big they are (craters,
+# shockwaves, funnels, ravines, waves; up to 4x as big). Same as /disaster amplify.
+amplify: 1.0
+
+# For shader packs that draw an aurora on full-moon nights (Complementary and others): it only
+# lights up the sky during solar storms, and every solar storm brings it, wherever you are. The
+# moon is a day past full on other nights, and full in a storm, with the land right around you
+# seen as snowy for packs that only show it over snow.
+shader-auroras: true
+
+# Tornadoes, mushroom clouds, wildfire plumes and disaster smoke and dust become part of the sky's
+# own clouds for players with the mod, Iris and a Complementary or Insanity shader pack, and the
+# sky's clouds darken into a storm around them. Everyone else sees blocky clouds and particles,
+# and is told once how to get the real ones. Off: blocky clouds and particles for everyone, and no
+# message.
+shader-clouds: true
+
+# How blocky disaster clouds (tornado funnels, mushroom clouds) are built, for players who don't
+# see shader clouds. potato: a few huge blocks, easy on any computer. low, medium, high: more and
+# smaller blocks. extreme: over a thousand small blocks per cloud, for a strong computer. It
+# applies to clouds that form after you change it.
+cloud-quality: medium
+
+# ---- Extra disasters ----
+
+# Adds 20 famous real disasters, recreated from what actually happened: Krakatoa 1883, Tunguska
+# 1908, Pompeii 79, Mount St. Helens 1980, the Tri-State Tornado 1925, the 2004 Indian Ocean
+# tsunami, Lake Nyos 1986 and more. Start one with /disaster summon historical <event>; they also
+# join /chaos and random disasters.
+historic-disasters: false
+
+# Random disasters give warning signs for a minute or so first, as real ones do: animals panicking
+# and fleeing, foreshocks, steam and warm ground before an eruption, the sky turning dark and then
+# deathly calm before a tornado, shooting stars before a meteor, smoke on the horizon before a
+# wildfire. Commands still start them at once.
+warning-signs: true
+
+# Alarms you build: a calibrated sculk sensor boxed in wool rings when a disaster is coming (about
+# two minutes before a random one, at its warning signs and when any disaster starts), for a
+# player within 24 blocks of it. The sensor powers the wool it stands on: a repeater there carries
+# it to a bell, a note block or lamps. The wool on top picks the kind: white every disaster, gray
+# storms, brown earth, blue water, purple space, light blue cold, red fire, green plagues, orange
+# Nether, black End, yellow historic.
+disaster-alarms: true
+
+# Random disasters start out mild in a new world and grow harsher the longer it has been going:
+# the strongest variants only turn up after a few in-game weeks.
+disaster-seasons: true
+
+# Now and then a random disaster brings a twist: a second one strikes nearby, or it sets off the
+# kind that goes with it (a hurricane's flooding, a volcano's earthquake, a blizzard's avalanche).
+twists: true
+
+# Disasters leave something worth finding: a meteorite of ore in an impact crater, ores and
+# obsidian on a volcano's slopes, ores in a sinkhole's walls, treasure washed up by a tsunami,
+# crystals around a geyser.
+disaster-loot: false
+
+# Most disasters roll a random trait when they start, shown on screen, so no two play out quite
+# the same: a tornado that splits in two, an earthquake with long aftershocks, a meteor that
+# breaks up, thundersnow in a blizzard.
+disaster-traits: true
+
+# ---- Protection ----
+
+# Disasters never change blocks inside land claims: WorldGuard regions, GriefPrevention, Lands and
+# Towny on Paper; Open Parties and Claims and claim mods that use Common Protection API on Fabric.
+protect-claims: true
+
+# Some blocks stand up to every disaster, so you can build a shelter that lasts: obsidian, iron
+# doors and trapdoors, iron bars, concrete and the rest of proof-blocks.
+disaster-proof-blocks: true
+
+# The blocks no disaster can break while disaster-proof-blocks is on. Block ids; * stands for any
+# part of one, so *_concrete is concrete of every color.
+proof-blocks: [obsidian, crying_obsidian, reinforced_deepslate, netherite_block, iron_block, iron_door, iron_trapdoor, iron_bars, *_concrete]
+
+# ---- Progress ----
+
+# Count the disasters each player lives through and dies to, and their closest call.
+# /disasterstats shows yours, /disasterstats top the leaderboard.
+stats: true
+
+# Advancements for living through each kind of disaster, and rare ones for the worst of them.
+advancements: true
+
+# Disasters hit harder each time one ends with nobody dead, until someone dies: then they're back
+# to normal.
+escalation: false
+
+# How much harder each disaster survived makes them (0.1 = 10% more).
+escalation-step: 0.1
+
+# The most escalation can make them, as a multiplier on top of amplify.
+escalation-max: 3.0
+
+# ---- Random disasters ----
+
+# Disasters happen by themselves while you play, somewhere near a random player, with no warning.
+random-disasters: true
+
+# Time between random disasters, in minutes: a random time in this range.
+random-every-minutes: 60-120
+
+# How far from the player they happen, in blocks: a random distance in this range.
+random-distance: 50-150
+
+# Only players in survival or adventure mode get random disasters near them.
+random-only-survival: true
+
+# Only in the overworld (not the Nether or the End).
+random-overworld-only: false
+
+# Which disasters can happen: meteor, meteor_shower, tornado, earthquake, tsunami, volcano,
+# lightning_storm, sinkhole, wildfire, blizzard, acid_rain, sandstorm, hailstorm, avalanche,
+# flash_flood, derecho, ice_storm, heat_wave, dust_devil, geyser, solar_storm, locust_swarm,
+# rockfall, lava_surge, soul_storm, nether_quake, void_storm, ender_rift, historic, hurricane.
+random-types: [volcano]
+
+# Variants that never happen at random (see /disaster list), e.g. the world-ending ones.
+random-never: [extinction, mega, great, ef5, cat5, plinian]
+
+# No random disasters until the world has gone this many Minecraft days (0: from the start).
+random-start-day: 0
+
+# How likely each disaster is, in percent of its usual chance: e.g. [tornado=200, meteor=50,
+# tsunami=0] (0: never). Disasters not listed keep their usual chance.
+random-chances: []
+
+# Which biomes each disaster can happen in, by name or part of one: e.g. [tsunami=beach|ocean,
+# wildfire=forest|savanna]. Disasters not listed can happen anywhere they fit.
+random-biomes: [volcano=ocean|peaks]
+
+# Which weather each disaster can happen in (clear, rain, thunder): e.g. [tornado=rain|thunder,
+# wildfire=clear]. Disasters not listed can happen in any weather.
+random-weather: []

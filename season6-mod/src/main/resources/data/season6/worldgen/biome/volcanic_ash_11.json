@@ -1,0 +1,105 @@
+{
+    "attributes":  {
+                       "minecraft:visual/sky_color":  "#363330",
+                       "minecraft:visual/fog_color":  "#47423c",
+                       "minecraft:visual/cloud_color":  "#ff4b4844",
+                       "minecraft:visual/sky_light_color":  "#aa9a8c",
+                       "minecraft:visual/ambient_particles":  [
+                                                                  {
+                                                                      "particle":  {
+                                                                                       "type":  "minecraft:white_ash"
+                                                                                   },
+                                                                      "probability":  0.11
+                                                                  },
+                                                                  {
+                                                                      "particle":  {
+                                                                                       "type":  "minecraft:ash"
+                                                                                   },
+                                                                      "probability":  0.021
+                                                                  }
+                                                              ],
+                       "minecraft:visual/sky_light_factor":  0.317,
+                       "minecraft:visual/fog_start_distance":  22.9,
+                       "minecraft:visual/fog_end_distance":  113.5,
+                       "minecraft:audio/ambient_sounds":  {
+                                                              "loop":  "minecraft:ambient.basalt_deltas.loop",
+                                                              "additions":  {
+                                                                                "sound":  "minecraft:ambient.basalt_deltas.additions",
+                                                                                "tick_chance":  0.0111
+                                                                            }
+                                                          }
+                   },
+    "carvers":  [
+
+                ],
+    "downfall":  0.0,
+    "effects":  {
+                    "water_color":  "#3f76e4"
+                },
+    "features":  [
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ],
+                     [
+
+                     ]
+                 ],
+    "has_precipitation":  false,
+    "spawn_costs":  {
+
+                    },
+    "spawners":  {
+                     "ambient":  [
+
+                                 ],
+                     "axolotls":  [
+
+                                  ],
+                     "creature":  [
+
+                                  ],
+                     "misc":  [
+
+                              ],
+                     "monster":  [
+
+                                 ],
+                     "underground_water_creature":  [
+
+                                                    ],
+                     "water_ambient":  [
+
+                                       ],
+                     "water_creature":  [
+
+                                        ]
+                 },
+    "temperature":  1.2
+}

@@ -1,0 +1,22 @@
+{
+	"schemaVersion": 1,
+	"id": "season6",
+	"version": "${version}",
+	"name": "Season 6 Tweaks",
+	"description": "Custom tweaks for the Season 6 server: Seaworthy Boats block upgrades and water-only speed, volcano worldgen.",
+	"authors": ["Hoppy08", "Ayrton"],
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["net.season6.Season6"]
+	},
+	"mixins": ["season6.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"minecraft": "~26.2",
+		"java": ">=25"
+	},
+	"breaks": {
+		"seaworthyboats": "<1.1"
+	}
+}
