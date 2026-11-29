@@ -4,11 +4,21 @@
 	"plugin": "net.season6.mixin.Season6MixinPlugin",
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [
+		"disasterpiece.DisasterControlMixin",
 		"disasterpiece.MobMixin",
 		"disasterpiece.MonsterMixin",
+		"disasterpiece.SettingsMixin",
+		"disasterpiece.ShaderCloudsMixin",
 		"disasterpiece.SkyMixin",
+		"disasterpiece.VolcanoMixin",
 		"seaworthy.AbstractBoatMixin",
 		"seaworthy.BoatTierMixin"
+	],
+	"client": [
+		"client.ClientLevelMixin",
+		"client.ParticleEngineMixin",
+		"client.SkyRendererMixin",
+		"client.iris.CommonUniformsMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

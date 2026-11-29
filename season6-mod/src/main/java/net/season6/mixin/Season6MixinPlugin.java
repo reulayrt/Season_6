@@ -17,6 +17,9 @@ public class Season6MixinPlugin implements IMixinConfigPlugin {
 		if (mixinClassName.startsWith(PKG + "seaworthy.")) {
 			return FabricLoader.getInstance().isModLoaded("seaworthyboats");
 		}
+		if (mixinClassName.startsWith(PKG + "client.iris.")) {
+			return FabricLoader.getInstance().isModLoaded("iris");
+		}
 		if (mixinClassName.startsWith(PKG + "disasterpiece.")) {
 			return FabricLoader.getInstance().isModLoaded("disasterpiece");
 		}

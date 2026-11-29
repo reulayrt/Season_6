@@ -1,0 +1,563 @@
+SEASON 6 MOD IDEAS: FEASIBILITY & PLAN
+Originally written Nov 27, 2026 (as the Season 5 plan); updated Nov 28,
+2026 with the work done so far in Season 6.
+
+======================================================================
+SUMMARY
+======================================================================
+
+Stay on Minecraft 26.2 with Fabric. Every idea on the list is doable
+there. About a third are covered by existing 26.2 mods, about a third
+need config or datapacks, and the rest are custom code written in one
+shared mod.
+
+Season 6 is on a fresh world with Fabric Loader 0.20.1, so worldgen mods
+(Tectonic, our volcanoes) work without seams.
+
+Why 26.2 over the alternatives:
+
+- The server already runs it, with Iris, Sodium, Alex's Mobs Continued
+  and AmbientSounds working.
+- Coverage is good. Parry, beacon range, tiered boats, rideable dragons,
+  a harder Ender Dragon, new raids, accessory slots, Terralith and
+  several enchantment overhauls all have 26.2 Fabric builds (links in
+  each section).
+- 26.3 is out, and some mods (AcroWield, Skywyrms Dragons, More Raids)
+  already support it. Many big ports are still 26.2-only, so moving now
+  costs more than it gains. Revisit mid-season.
+- 1.21.1 is the older long-lived modpack version. It's only worth it if
+  one mod you can't replace is stuck there. Tide, the best fishing
+  overhaul, is the main example: its newest builds are 1.20.1 and 1.21.1
+  only (https://modrinth.com/project/die1AF7i/version/mfPSyW1X). The
+  fishing idea needs custom work either way (see Fishing), so this isn't
+  a reason to downgrade.
+
+Two platform facts shape the rest of the plan:
+
+1. Much of the game is data-driven now. Enchantments, armor trims, loot
+   tables, jukebox songs and worldgen are JSON. Several ideas (no
+   Mending on elytra, new trims, boat-gated fish, range enchantments)
+   need a datapack, not Java.
+2. Worldgen changes only affect new chunks. Season 6 starts on a fresh
+   world, so terrain mods can go in now; anything added later only
+   shows up in unexplored areas.
+
+What's done so far (details in the sections below):
+
+- Tiered boats: Seaworthy Boats, plus our own patches (block upgrade
+  costs, a much faster speed table, water-only speed).
+- Volcanoes: our own volcano terrain (islands and mountain peaks), and
+  eruptions from Disasterpiece with a heavier, day-long ash cloud that
+  lets mobs spawn underneath.
+- Landscape: Tectonic + Lithostitched.
+- Sound: AmbientSounds, Sound Physics Remastered, Sounds, Simple Music
+  Control.
+- Parry: tested, then dropped as not needed.
+- Our custom mod (season6) exists and is the home for all future code.
+
+======================================================================
+AT A GLANCE
+======================================================================
+
+Approach: Install = an existing mod covers it, Config/Datapack = no
+Java, Build = your own code. Effort runs from S (a weekend) to XL
+(months). Status is left blank to fill in (Done, In progress, Testing,
+Not started, Dropped, etc.).
+
+Idea                          | Best existing 26.2 option                 | Approach                        | Effort | Status
+------------------------------|-------------------------------------------|---------------------------------|--------|-------------
+Beacon range, per-block scale | Beyond Basic Beacons; Beacon & Conduit    | Install + config, or small Build| S      |
+                              | Tweaks                                    |                                 |        |
+Potion durations add up       | Additive Statuses                         | Build (small mixin)             | S      |
+No Mending on elytra          | None needed                               | Datapack                        | S      |
+No mobs griefing crops        | Damage Incorporated; Convenient           | Install + gamerules             | S      |
+                              | mobGriefing                               |                                 |        |
+Shader                        | Iris + Complementary Reimagined (Photon,  | Install                         | S      |
+                              | BSL also in use)                          |                                 |        |
+Ambient sounds                | AmbientSounds; Sound Physics Remastered;  | Install                         | S      |
+                              | Sounds                                    |                                 |        |
+Music tweaks (shorter gaps)   | Simple Music Control                      | Install                         | S      |
+Boss music                    | Boss Music Mod (no 26.2 build yet)        | Install when ported, or Build   | S-M    |
+Custom soundtracks            | None needed                               | Resource pack + datapack        | S      |
+New armor trims               | None needed                               | Datapack + resource pack        | S-M    |
+Enchantment overhaul + range  | Enchancement; KS Enchantments;            | Install + Datapack              | M      |
+                              | Enchantments X                            |                                 |        |
+Dog/horse armor enchants      | None found                                | Datapack + Build                | M      |
+Tiered bounce blocks          | None found                                | Build                           | M      |
+Animal balancing              | Alex's Mobs Continued config              | Config + Datapack + Build       | M      |
+Tiered boats                  | Seaworthy Boats                           | Install + Build (patches)       | M      | DONE
+Boat speed / upgrade tuning   | None (Seaworthy config isn't synced)      | Build (season6 mixins)          | S      |
+Boat enchantments             | None found                                | Build                           | M      |
+Faster minecarts              | Audaki Cart Engine                        | Install                         | S      |
+Multidirectional minecarts    | None found                                | Build                           | L      |
+Extra armor slots, buff capes | Trinkets Updated; Dungeons Cape Relics    | Install + Build capes           | M      |
+Expanded, scalable raids      | More Raids; Ravents                       | Install + Build                 | L      |
+Rideable rare dragons         | Dragons (Skywyrms); Useless Reptile       | Install + config                | M      |
+Harder Ender Dragon           | Better Vanilla Dragon Fight; True Ending  | Install, then Build             | L-XL   |
+Fishing tied to boats/rods    | Gone Fishing; A Better Fishing            | Datapack + Build                | L      | In Progress
+Landscape overhaul            | Tectonic + Lithostitched (Terralith not   | Install (fresh world)           | M      | DONE
+                              | added)                                    |                                 |        | 
+Volcano terrain               | None for 26.2                             | Build (season6 structure)       | M      | DONE 
+Volcano eruptions             | Disasterpiece                             | Install + config                | S      | Pending Shader Finalization
+Volcanic ash cloud / ash=night| Disasterpiece (light version)             | Build (season6 mixins)          | M      | Pending Shader Finalization
+Deep dark locations earnable  | None needed                               | Datapack                        | S-M    | 
+QoL: shulker box handling     | EasyShulkerBoxes                          | Install                         | S      |
+QoL: crops grow in rain       | Crops Love Rain                           | Install                         | S      |
+Server performance            | Lithium; Noisium                          | Install                         | S      |
+Client performance / visuals  | Sodium; ImmediatelyFast; EntityCulling;   | Install (client pack)           | S      |
+                              | Particle Rain; Subtle Effects; Wakes; etc.|                                 |        |
+
+======================================================================
+COMBAT & GEAR
+======================================================================
+
+Most of this category is install-and-tune. Buff capes and animal-armor
+enchants are the only real code.
+
+PARRY. Three 26.2 Fabric options, each with a different feel:
+
+- Parry by CIServerModding (https://modrinth.com/project/Y885ih7m):
+  timing-based, works with any item, and runs entirely server-side, so
+  clients need nothing. The window is 8 ticks and the stun is Slowness
+  II plus Weakness I
+  (https://www.curseforge.com/minecraft/mc-mods/parryje).
+- AcroWield (https://skinmc.net/project/acrowield): a "perfect guard"
+  shield parry plus dodging and dual-wielding, on 26.2 and 26.3. Every
+  player would need it installed.
+- Sword Blocking Mechanics
+  (https://www.curseforge.com/minecraft/mc-mods/sword-blocking-mechanics):
+  pre-1.9 style sword blocking, on 26.2.
+
+Season 6 update: Parry by CIServerModding was installed and loaded
+cleanly on the server, then removed because we decided we didn't need
+it. AcroWield is the fallback if we want combat mechanics later.
+
+ENCHANTMENT OVERHAUL. Pick one base mod, then tune it with datapacks:
+
+- Enchancement (https://www.9minecraft.net/enchancement-mod): a full
+  rework with a choose-your-enchant table and 34 new enchantments,
+  built for 26.2.
+- KS Enchantments
+  (https://www.curseforge.com/minecraft/mc-mods/ks-enchantments/files/8273333):
+  36 new enchantments plus changes to vanilla ones, on 26.2.
+- Enchantments X (https://skinmc.net/project/enchantments-x): raises
+  vanilla max levels (Bane of Arthropods to X, for example), with a
+  26.2 Fabric build.
+
+RANGE BUFFS don't need Java. Since 1.21, enchantments are JSON with
+effect components, and reach is an attribute (block_interaction_range,
+entity_interaction_range). A datapack enchantment can add reach per
+level. Bow and trident range needs a small mixin on projectile
+velocity.
+
+NO MENDING ON ELYTRA is a datapack edit. Override the mending
+enchantment's supported_items with a tag that leaves out the elytra.
+Don't edit the shared durability tag, because that would also strip
+Unbreaking. Elytras that already have Mending keep it, so plan a
+one-time cleanup command or a datafixer.
+
+NEW ARMOR TRIMS are data-driven too: trim patterns and materials are
+datapack registries, and their textures go in a resource pack. No code
+needed.
+
+NEW ARMOR SLOTS AND BUFF CAPES. Trinkets Updated
+(https://www.curseforge.com/minecraft/mc-mods/trinkets-updated-again)
+is the 26.2 fork of the standard accessory API and adds a cape slot.
+Dungeons Cape Relics (https://modrinth.com/project/6pEicFyp) already
+puts cape items in that slot. For capes with buffs, write your own
+items on the Trinkets API that apply attribute modifiers while worn.
+Trinkets handles the slot and the rendering hook, so each cape is
+mostly a texture plus a modifier map.
+
+DOG AND HORSE ARMOR ENCHANTS. I found no 26.2 mod for this.
+Data-driven enchantments can target the body slot animals use. Simple
+stat effects should work as JSON. Behaviour like thorns-on-bite or a
+speed boost on horse sprint needs code in our mod. Test each effect
+on a wolf in a dev world, because some effect components assume the
+wearer is a player.
+
+======================================================================
+MOBS & BOSSES
+======================================================================
+
+Dragons and crop protection exist today. The Ender Dragon rework and
+mod-aware raids are the two biggest builds on the whole list.
+
+Season 6 update: Alex's Mobs Continued (with CodxLib) is installed.
+
+ANIMAL BALANCING. Do it in three layers, cheapest first:
+
+1. Mod configs. Alex's Mobs Continued and the dragon mods each have
+   config files for spawn rates and per-mob toggles (Alex's Mobs
+   configs are in config/alexsmobs/).
+2. Datapacks. Spawn weights live in biome JSON, and loot drops are loot
+   tables.
+3. Our mod. Use Fabric's biome modification API for spawn changes that
+   cut across mods, and attribute tweaks (health, damage, speed) at
+   entity registration. Keep a single balance sheet so every number has
+   one home.
+
+DRAGONS, RIDEABLE AND RARE.
+
+- Dragons (Skywyrms) (https://www.curseforge.com/projects/1711514):
+  tame, saddle and ride six elemental dragons, or breed 30 hybrids.
+  Supports Fabric up to 26.3 and needs only Fabric API.
+- Useless Reptile
+  (https://www.curseforge.com/minecraft/mc-mods/useless-reptile):
+  tameable, sometimes rideable dragons. Its 26.2 build is a beta.
+- Ancient Dragon
+  (https://www.curseforge.com/minecraft/mc-mods/ancient-dragon): a
+  dragon boss with a mountain lair and gear crafted from its remains,
+  also in beta on 26.2.
+
+Skywyrms fits "rideable but rare" best. Its config has a
+natural-spawning switch, so you can turn wild spawns off and gate eggs
+behind something hard, like a boss drop or a deep-structure chest.
+
+HARDER ENDER DRAGON. Start with an existing mod, then build what's
+missing:
+
+- Better Vanilla Dragon Fight (https://modrinth.com/project/dkBVZc20)
+  is on 26.2 and server-side only. It scales dragon health with the
+  number of players in the End and splits XP.
+- True Ending (https://modrinth.com/mod/true-ending) adds health, dive
+  and fireball-chain attacks, escalating phases, and boss music.
+  Dragons Revamped (https://modrinth.com/project/DA7j60om) adds
+  procedural spikes, respawning crystals and a bigger arena. Neither
+  lists a 26.2 Fabric build, so treat them as design references.
+
+Crystal challenges, a true second phase and custom music are our own
+build. The dragon's AI is a phase manager, so new phases are new phase
+classes registered through a mixin. Crystal challenges can be custom
+structures on the spikes (puzzles, mob waves, a key item) that must be
+cleared before the crystal can be hit. Music is a sound event
+triggered when the fight starts.
+
+EXPANDED RAIDS WITH SCALABLE REWARDS.
+
+- More Raids (https://www.mado-hosting.com/en/minecraft-mods/more-raids)
+  adds new wave-based raids and has a 26.2 Fabric build.
+- Ravents (https://modrinth.com/mod/ravents) lets you configure raids
+  with waves of any mob, plus rewards and start conditions. I couldn't
+  confirm its supported versions.
+
+Vanilla raids only spawn a fixed set of illager types, so adding
+Alex's Mobs creatures to vanilla raids needs a mixin on the wave
+composition. For scalable rewards, have a loot table read the omen
+level and wave count from our raid logic, and drop it into a reward
+chest at the end.
+
+NO MOB GRIEFING OF CROPS. The vanilla mobGriefing rule is
+all-or-nothing and also stops villagers farming. Damage Incorporated
+(https://www.curseforge.com/minecraft/mc-mods/damage-incorporated)
+splits it into 34 separate game rules, including trampling. Convenient
+mobGriefing
+(https://www.curseforge.com/minecraft/mc-mods/convenient-mobgriefing)
+does the same and specifically covers rabbits eating carrots and foxes
+eating berries. Check that each has a 26.2 build before you commit.
+
+======================================================================
+TRAVEL
+======================================================================
+
+Tiered boats and fast minecarts exist on 26.2 now. Boat enchantments,
+minecart junctions and bounce tiers are custom work.
+
+TIERED BOATS. Season 6 update: done with Seaworthy Boats
+(https://modrinth.com/mod/seaworthy-boats) plus our own patches in the
+season6 mod.
+
+How it works now:
+
+- Reinforce a boat at a Shipyard block (crafted from planks, an iron
+  chain, string and an iron ingot). Crouch and right-click the
+  Shipyard to switch between upgrade and repair mode.
+- Upgrades cost storage BLOCKS, not ingots: 8 copper blocks (any
+  oxidation stage), 8 gold blocks, 8 iron blocks, 8 diamond blocks, or
+  4 netherite blocks. Our patch; Seaworthy only supports ingots.
+- Upgrades can be done in any order, so gold (fast, fragile) and iron
+  (slower, tough) are a real choice. Boats can't go down a tier.
+- Speed per tier (vanilla boat is about 8 blocks/s on water): copper
+  1.3x, iron 1.7x, gold 2.2x, diamond 3.2x (~26 b/s), netherite 5.0x
+  (~40 b/s). Damage blocked: gold 5%, copper 10%, iron 30%, diamond
+  50%, netherite 80%.
+- Tier speed only applies in water. On ice and land the boat moves at
+  vanilla speed, otherwise high-tier ice boats would outrun chunk
+  loading.
+- Boats have 20 health and are repaired with planks at the Shipyard in
+  repair mode (2 health per plank). Players can't break boats by
+  punching; crouch and right-click with an empty hand to pick one up.
+
+Lesson learned: Seaworthy's config is not synced to clients, and boat
+movement runs on each player's own game. Speeds set in the server
+config never reached players, so the speed table now lives inside our
+mod, which both server and clients run.
+
+Fishing impact: Seaworthy stores the tier as data on the vanilla boat
+entity, not as separate entity types. A loot-table vehicle check by
+entity type can't tell tiers apart. Options: test whether an nbt /
+custom-data predicate on the vehicle can read the tier, or build our
+own boat entity types later (see Fishing).
+
+BOAT ENCHANTMENTS are still custom. Enchantments live on items, but a
+placed boat is an entity. You'd copy the item's enchantments onto the
+entity when it's placed, and back onto the item when it's broken, then
+read them in the boat's movement code.
+
+FASTER MINECARTS. Mojang's minecart rework adds a max-speed game rule
+(default 8, up to 1,000 blocks per second), but it's still behind an
+experiment, and experiments can only be turned on when a world is
+created. Audaki Cart Engine (https://modrinth.com/mod/V8qsCwta)
+switches the improved minecart code on for every cart in an existing
+world, sets player carts to 20 blocks per second, and exposes
+per-cart-type speed game rules. Install it and tune the numbers.
+
+MULTIDIRECTIONAL MINECARTS. I found nothing for this. If it means
+choosing direction at a junction, build a switch rail that reads the
+rider's facing or a held key and picks the exit. Send the input in a
+custom packet so the server stays authoritative. If it means carts
+that move up and down or diagonally, that's a much bigger rail-physics
+project. Build it on top of the improved minecart code rather than
+replacing it.
+
+TIERED BOUNCING. No mod found, but this is a good first custom block.
+Copy slime block behaviour (cancel fall damage, reflect vertical
+velocity) and expose the bounce multiplier as a constructor argument.
+Then register several blocks, such as 1.0x, 1.5x and 2.0x, each with
+its own recipe. Client prediction of bounce height must match the
+server, or players will see jitter.
+
+======================================================================
+FISHING
+======================================================================
+
+Build this ourselves on top of vanilla loot tables. The gating we want
+(this fish needs this boat and this rod) maps onto loot-table
+conditions, so much of it is data rather than code.
+
+WHAT EXISTS ON 26.2:
+
+- Gone Fishing (https://modrinth.com/mod/EAw8Gldo): new loot, aquatic
+  creatures, rare crates, and Nether and End fishing. Server-side only.
+- A Better Fishing
+  (https://www.curseforge.com/minecraft/mc-mods/a-better-fishing): a
+  reeling minigame with tension and catch-progress bars.
+- Tide (https://www.curseforge.com/minecraft/mc-mods/tide) is the
+  strongest overhaul (100+ fish, a journal, catch rules in JSON), but
+  its newest builds are 1.20.1 and 1.21.1 only. Use it as a design
+  reference, not a dependency.
+
+HOW THE GATING CAN WORK IN DATA. When a hook is reeled in, vanilla
+builds a loot context that includes the hook, the angler and the rod.
+Fishing loot tables can then test:
+
+- The rod with a match_tool condition, using an item tag per rod tier.
+- The boat with an entity_properties condition on the angler and a
+  vehicle sub-predicate. Since Seaworthy keeps every tier on the same
+  vanilla boat entity type, matching by type won't separate tiers. Try
+  an nbt / custom-data check on the vehicle first; if that doesn't
+  work, gate in code (a small mixin that reads the Seaworthy tier) or
+  build our own boat types.
+- Where you are with location checks for biome, depth, dimension and
+  time of day, plus vanilla's existing open-water check on the hook.
+
+Confirm in 26.2 which loot-context slot holds the angler. Then build a
+test loot table for one fish and one boat tier before writing the rest.
+
+WHAT STILL NEEDS CODE:
+
+- The fish themselves: new items, plus entities if you want them
+  swimming in the world.
+- A minigame, if you want one. Either write your own or check whether
+  A Better Fishing exposes hooks you can use.
+- A journal or bestiary so players know which boat and rod each fish
+  needs. Without one, the gating is invisible and feels arbitrary.
+- Special rod mechanics beyond what a tag can express, like bite speed
+  or extra rolls. Mixins on the fishing hook handle these.
+
+======================================================================
+WORLD & PROGRESSION
+======================================================================
+
+Beacons, potions and deep dark access are small jobs.
+
+BEACON RANGE, SCALED BY BLOCK TYPE. Vanilla maxes out at 50 blocks and
+treats iron, gold, emerald, diamond and netherite the same, which is
+why the cheap blocks always win.
+
+- Beyond Basic Beacons
+  (https://modrinth.com/project/beyond-basic-beacons) is built for 26.2
+  Fabric. It adds multiple effects per beacon and configurable range
+  (1 to 100 by default).
+- Beacon & Conduit Tweaks
+  (https://www.curseforge.com/minecraft/mc-mods/beacon-conduit-tweaks)
+  gives each base block its own range bonus, which matches the idea
+  most closely. I couldn't confirm a 26.2 build.
+- Beacon Boost (https://modrinth.com/mod/beacon-boost) is server-side
+  and counts base blocks in groups. By default iron adds 0, gold +1,
+  emerald +2, diamond +4 and netherite +6 per group. It targets
+  1.21.11+, so test it on 26.2.
+
+If none fit, it's a small build: a mixin on the beacon's range
+calculation that weights each base block.
+
+POTIONS THAT ADD TIME. Additive Statuses
+(https://moddex.gg/mod/additive-statuses) does exactly this, and can
+optionally cycle into higher amplifiers once a duration cap is
+reached. I couldn't confirm a 26.2 build. It's also a small build: a
+mixin where effects get applied. Only stack effects that come from
+drinking a potion. Beacons and conduits refresh their effect every few
+seconds, and summing those would give infinite durations.
+
+LANDSCAPE OVERHAUL. Season 6 update: Tectonic + Lithostitched are
+installed on the server (server-side only), on a fresh world.
+Terralith (https://modrinth.com/mod/terralith/version/SlY1ZV8Z) was
+not added; it supports 26.2 if we want more biomes later (new chunks
+only). Tectonic's config is in config/tectonic.json (vertical scale
+1.125, islands on).
+
+For dynamic weather (storms, heat waves), I found nothing worth
+recommending beyond Disasterpiece (see Volcanoes), which can also do
+tornadoes, blizzards and more if we ever turn those on.
+
+EARNABLE DEEP DARK LOCATIONS. I read this as "players earn a way to
+find an ancient city." Vanilla's exploration_map loot function can
+make an explorer map pointing at any structure tag. Put one in a loot
+table and hand it out as an advancement reward, a boss drop or a raid
+reward. That's a datapack with no code.
+
+======================================================================
+VOLCANOES (new in Season 6)
+======================================================================
+
+Done as two parts: our own volcano terrain, and eruptions from an
+existing mod.
+
+VOLCANO TERRAIN (our build). No 26.2 mod adds volcanoes as terrain, so
+the season6 mod adds a custom structure, season6:volcano:
+
+- A procedural cone of basalt, blackstone and tuff, with magma streams
+  down the flanks, a crater lava lake and a lava vent. Every volcano is
+  shaped differently.
+- Spawns as islands in oceans (warm, lukewarm and regular) and on top
+  of stony and jagged peaks, about one per 2,000 blocks. 80-150 blocks
+  wide, 60-100 tall.
+- Built on Tectonic's terrain; where a mountain is already taller, the
+  crater is carved into it.
+- Size, rarity and biomes are datapack JSON inside the mod, so they can
+  be tuned without code. New chunks only.
+- Find one with: /locate structure season6:volcano
+
+ERUPTIONS: Disasterpiece (https://modrinth.com/mod/disasterpiece),
+installed on both sides.
+
+- Only volcano eruptions are turned on (it has 30 disaster types).
+  One happens every 60-120 minutes near a random survival player, only
+  in ocean and mountain biomes, so it usually erupts from one of our
+  volcanoes (it picks the highest nearby peak).
+- Block damage is on. Obsidian, concrete, iron blocks and netherite
+  blocks resist it. Ops can use /disaster undo.
+- Loud: the main blast is heard up to 700 blocks away (Weather volume
+  slider).
+- Manual: /disaster summon earth volcano [strombolian|shield|plinian]
+  [x y z]. Config in config/disasterpiece.yml.
+
+ASH CLOUD (our build, patches Disasterpiece):
+
+- Heavier ash: snow-like falling white ash, ash fog, and the sky goes
+  dark enough to block out the sun.
+- The ash cloud is twice as wide, and after an eruption the ash keeps
+  falling until 7:00 the next morning.
+- Ash = night: under the cloud, hostile mobs spawn as if it were night
+  and undead don't burn.
+- The eruption column is Disasterpiece's own giant-block mushroom
+  cloud. A particle version was tried and reverted; the block version
+  looked better.
+
+======================================================================
+ATMOSPHERE
+======================================================================
+
+Iris shaders on OpenGL, plus client-side sound mods. All of this is
+client-side and needs no code.
+
+SHADER. 26.2 added an experimental Vulkan renderer, and Iris on 26.2
+doesn't support Vulkan
+(https://modrinth.com/mod/iris/version/1y9HMMC6). If a friend switches
+the graphics API to Vulkan, shaders just turn off. Leave everyone on
+OpenGL. Complementary Reimagined
+(https://www.curseforge.com/minecraft/shaders/complementary-reimagined)
+supports 26.2 on Iris and is a good default: it stays close to vanilla
+and runs well. Photon (in use now) looks great but is dark; raise its
+light and exposure settings, since shaders ignore the brightness
+slider. Shader packs aren't mods, so they go in each player's
+shaderpacks folder.
+
+Important: use the "Fabric Loader 0.20.1 / 26.2" launcher profile. The
+"Iris & Sodium" profile made by the Iris installer loads mods from a
+different folder and the server will reject you.
+
+SOUND. Season 6 update: AmbientSounds (+ CreativeCore), Sound Physics
+Remastered (echo, muffling), Sounds (extra UI/item/block sounds) and
+Simple Music Control (shorter gaps between tracks; replaces Music Delay
+Reducer, which has no 26.2 build) are in the client pack.
+
+CUSTOM SOUNDTRACKS. Replacing or adding background music is a
+resource pack: new sound files plus a sounds.json mapping them to the
+music events. Since 1.21, jukebox songs are data-driven, so custom
+music discs need only a datapack plus the resource pack. Boss Music
+Mod has no 26.2 build (latest is 1.21.7); boss music for the Ender
+Dragon rework can be a custom sound event our mod plays when the fight
+starts. Use music you have the rights to, since the server pack gets
+shared.
+
+======================================================================
+ARCHITECTURE & BUILD ORDER
+======================================================================
+
+All custom work lives in one Fabric mod, season6 (season6-mod/ in the
+repo), with its datapack bundled inside. One jar is easy to ship, and
+shared pieces like the boat tiers can be used by both the boat and
+fishing features.
+
+CURRENT SETUP (Season 6):
+
+- Toolchain: Fabric Loom on Java 25, Fabric API, Minecraft 26.2 with
+  unobfuscated names. Build with ./gradlew build in season6-mod/.
+- Layout: one package per feature (volcano, seaworthy, disasterpiece).
+  Patches for other mods are mixins that only load when that mod is
+  installed, so removing a mod never crashes the server.
+- Data first: worldgen (volcano structure, ash sky biomes) is JSON in
+  the bundled datapack; Java is only for behaviour.
+- The jar runs on both server and clients, so it ships in the client
+  pack (Season6_mods.zip, shared via Google Drive during development).
+
+STILL TO ADD:
+
+- Config toggles per feature, so a feature can be switched off on the
+  live server without a rebuild.
+- GameTests for server-side logic like potion stacking and fishing
+  conditions. So far testing is done on throwaway server worlds.
+- Keep all gameplay logic on the server where possible. Exception
+  learned: boat movement runs on the client, so boat settings must be
+  in the jar, not a server config.
+
+SUGGESTED ORDER (each phase is playable on its own):
+
+1. Install pass. Add the existing mods from the table above, tune
+   their configs, and write the small datapacks (no-Mending elytra,
+   deep dark maps, trims, music). Partly done: boats, volcanoes,
+   terrain, sound, QoL and performance mods are in.
+2. Small builds. Weighted beacons, potion stacking and tiered bounce
+   blocks. Each is one or two mixins.
+3. Boats. Seaworthy is in with our patches. Remaining: boat
+   enchantments, and deciding whether fishing needs our own boat types.
+4. Fishing. New fish and rods, loot-table gating on boat and rod, and
+   a journal.
+5. Gear. Buff capes on Trinkets and animal-armor enchantments.
+6. Raids. Mod mobs in waves, plus reward chests that scale with omen
+   level and wave count.
+7. Ender Dragon. Crystal challenges, a second phase and boss music.
+   This is the biggest piece, so save it for last and use True Ending
+   and Dragons Revamped as references.
+8. Minecart junctions and dynamic weather, whenever there's time.
