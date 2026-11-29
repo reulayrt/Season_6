@@ -2,7 +2,7 @@
   "type": "minecraft:crafting_shaped",
   "category": "redstone",
   "key": {
-    "#": "season6:c4",
+    "#": "season6:grenade",
     "N": "minecraft:nether_star"
   },
   "pattern": [
