@@ -22,10 +22,10 @@ _Last updated: 2026-11-28_
 | Tectonic + Lithostitched | 3.0.28 / 1.8.0 | server | terrain overhaul (new chunks only) |
 
 ### season6 version
-- **Ayrton took 1.8.0** (Logan's 1.7.0 boat changes + explosives). `mods/season6-1.8.0.jar` is installed on the `ayrton` branch and `season6-1.4.0.jar` removed. Logan: don't also add `season6-1.7.0.jar` to `mods/` (two season6 jars = duplicate mod crash); 1.8.0 contains everything in 1.7.0. Next free version: 1.9.0.
-- Client zip still needs 1.8.0 (see Open items).
+- **Ayrton took 1.8.x** (Logan's 1.7.0 boat changes + explosives). Current: **1.8.1** (Bomb recipe uses grenades). `mods/season6-1.8.1.jar` is installed on the `ayrton` branch; 1.4.0 removed. Logan: don't also add `season6-1.7.0.jar` to `mods/` (two season6 jars = duplicate mod crash); 1.8.1 contains everything in 1.7.0. Next free version: 1.9.0.
+- Client zip still needs 1.8.1 (see Open items).
 
-### Explosives (season6 1.8.0)
+### Explosives (season6 1.8.1)
 TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by side"):
 
 | Block / item | Recipe | Power ("radius") | Damage | Fuse | Blocks |
@@ -33,7 +33,7 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 | Super TNT (diamond-blue TNT) | TNT pattern, diamonds instead of sand (5 gunpowder + 4 diamonds) | 8 | 2x TNT | 4 s | drop like TNT (gamerule) |
 | C4 (tan brick, detonator, antenna, red LED; beeps) | 9 Super TNT (3x3) | 16 | 4x TNT | 4 s | drop like TNT |
 | Grenade (item, thrown like a snowball) | 4 C4 in any 2x2 | 32 | 8x TNT | 5 s after the throw | vaporized |
-| Bomb (finned casing, radiation badge; beeps faster) | 8 C4 ring + nether star | 128 | 32x TNT | 10 s | vaporized |
+| Bomb (finned casing, radiation badge; beeps faster) | 8 Grenades in a ring around a nether star | 128 | 32x TNT | 10 s | vaporized |
 
 - **Damage**: vanilla's TNT damage formula at the same relative distance (distance / reach), times the multiplier, so it is exactly 2x/4x/8x/32x TNT; reach is 2 x power like vanilla (Bomb hurts out to 256 blocks). Knockback, blast protection, exposure raycasts are vanilla. Because vanilla adds +1 damage even fully behind cover inside the reach, the Bomb does at least 32 (x1.5 on hard) to everything within 256 blocks unless armour stops it.
 - **Blocks** (`BigExplosion`): same per-block costs as vanilla rays (air 0.75/block, solid = resistance + 1.05), computed for every block in reach instead of 1352 rays, so big blasts make round craters, obsidian/bedrock still stop them, water absorbs them. Strength per direction is power x 0.95..1.35 (vanilla's 0.7..1.3 per ray behaves like ~1.2 because many rays cross each block). Grenade/Bomb spread over ticks with an 18-22 ms/tick budget and break blocks outward as a shockwave; vaporized blocks skip per-block neighbour updates, then the crater edge gets one update pass (water flows in, sand falls). Containers still spill; explosives in range chain-prime.
@@ -43,7 +43,7 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 - Assets: `tools/make_explosive_assets.py` (pure Python, no Pillow) generates all textures (Super TNT = vanilla TNT palette swapped to diamond colours, read from the Loom cache jar) and the C4/Bomb block models. Rerun after editing it.
 
 ### Ayrton's machine
-- Ayrton plays with the launcher profile **"Season 6 (Fabric + mods)"**, game dir `%APPDATA%\.minecraft-season6` (NOT `%APPDATA%\.minecraft`, whose mods folder is an old incomplete set). That folder has the full pack; `season6-1.8.0.jar` installed 2026-11-28 (1.4.0 moved to `mods_backup\2026-11-28_16-26-27`).
+- Ayrton plays with the launcher profile **"Season 6 (Fabric + mods)"**, game dir `%APPDATA%\.minecraft-season6` (NOT `%APPDATA%\.minecraft`, whose mods folder is an old incomplete set). That folder has the full pack; `season6-1.8.1.jar` installed 2026-11-28 (older season6 jars in `mods_backup\`).
 - `server.properties` has uncommitted local edits: hard difficulty, view-distance 64, simulation-distance 32, max-players 69, spawn-protection 0, `level-name=Season 6`, `level-type=minecraft:hard`. `minecraft:hard` is not a vanilla level type (valid: `minecraft:normal`, `flat`, `large_biomes`, `amplified`); fix before committing. View 64 / simulation 32 is very heavy.
 
 ### Claude memory rule (Ayrton's sessions)
@@ -58,8 +58,8 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 - Visual checks that worked: minimal server copy (Fabric API + season6 only, flat, offline) + Loom `runClient --args="--quickPlayMultiplayer localhost:<port>"` + a temporary client hook that sends commands and calls `Screenshot.grab` on a tick schedule (removed after testing). A visible game window opens; keep hands off it.
 
 ### Open items
-- Logan (owns the zip): rebuild `dist/Season6_mods.zip` with `season6-1.8.0.jar` instead of 1.4.0/1.7.0. Clients without 1.8.0 can't join (new blocks/items).
-- In-game check with real players: grenade throw feel, how dark it gets under the cloud with Iris shaders on, Bomb balance (one bomb = 288 diamonds + a nether star).
+- Logan (owns the zip): rebuild `dist/Season6_mods.zip` with `season6-1.8.1.jar` instead of 1.4.0/1.7.0. Clients without 1.8.x can't join (new blocks/items).
+- In-game check with real players: grenade throw feel, how dark it gets under the cloud with Iris shaders on, Bomb balance (one bomb = 8 grenades = 32 C4 = 1,152 diamonds + a nether star).
 - Fix `level-type` in `server.properties`, then commit it.
 
 ## Log (append-only, newest at the bottom)
@@ -82,3 +82,7 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
   - 0 errors in log.
 - Visual check with the dev client: all models/textures render; C4/grenade/Bomb effects; mushroom cloud visible from 620 blocks; under the cloud it's night-dark with the sun hidden; outside it's normal daylight; cloud fades out by 2 min.
 - Joining with a client still on season6 1.4.0 fails with "Received 12 registry entries that are unknown to this client" (the new blocks/items/entity/particles). Fixed on Ayrton's client by installing 1.8.0 in `.minecraft-season6\mods`. Everyone needs 1.8.0.
+
+### 2026-11-28: Bomb recipe uses grenades (season6 1.8.1)
+- Bomb is now 8 Grenades in a ring around a nether star (was 8 C4). Recipe-book unlock triggers on holding a Grenade. Cost: 1,152 diamonds + nether star.
+- Verified on the test server with a vanilla Crafter: grenade ring + star crafts a Bomb, the old C4 ring crafts nothing, 0 errors. 1.8.1 installed in server `mods/` and Ayrton's `.minecraft-season6\mods` (1.8.0 backed up). Recipes come from the server and registries didn't change, so a 1.8.0 client can still join, but everyone should use 1.8.1.
