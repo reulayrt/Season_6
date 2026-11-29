@@ -1,0 +1,11 @@
+{
+	"required": true,
+	"package": "net.season6.no_elytra_mending.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"mixins": [
+		"EnchantmentMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

@@ -7,6 +7,7 @@ _Last updated: 2026-11-28_
 
 ## Areas owned
 - The initial QoL / performance / terrain server set: Alex's Mobs (+CodxLib), EasyShulkerBoxes (+PuzzlesLib, ForgeConfigAPIPort), Crops Love Rain, Lithium, Noisium, Tectonic + Lithostitched.
+- Anti-grief rules: No Enderman Grief, NoCropTrample, and the custom `no_elytra_mending` mod (`no_elytra_mending-mod/`).
 - `server.properties`.
 - The **`explosives` mod** (`explosives-mod/`, jar `explosives-<v>.jar`): `net.season6.explosives` (common), `.client` (effects), `.mixin` (+ `.mixin.client`), `assets/explosives`, `data/explosives`, `tools/make_explosive_assets.py`.
 
@@ -20,9 +21,13 @@ _Last updated: 2026-11-28_
 | Crops Love Rain | 3.2.2 | server | QoL |
 | Lithium, Noisium | 0.25.3 / 2.8.5 | server | performance |
 | Tectonic + Lithostitched | 3.0.28 / 1.8.0 | server | terrain overhaul (new chunks only) |
+| No Enderman Grief (Jodek, MIT) | 3.1.1 | server | data only: empties `#minecraft:enderman_holdable`, so endermen pick up nothing. Other mob griefing (creepers etc.) unchanged; `mobGriefing` stays on |
+| NoCropTrample (Murqin, MIT) | 1.5-26.2 | server | cancels farmland → dirt when an entity lands/jumps on it (players and mobs, crops and empty farmland). Water, lava, pistons, drying out still work. `config/nocroptrample.json` (all three `prevent*` true); `/nocroptrample` (ops) |
+| **no_elytra_mending** (ours) | 1.0.0 | server | `Enchantment.canEnchant` / `isSupportedItem` say no for Mending on an elytra (anvil, `/enchant`, loot). Elytras that already have Mending keep it. Creative players bypass anvil checks (vanilla) |
 
 ### Custom mod versions (on the `ayrton` branch)
 - **explosives 1.0.0** (Ayrton's own mod; versions are Ayrton's to bump). `mods/explosives-1.0.0.jar`.
+- **no_elytra_mending 1.0.0** (Ayrton). `mods/no_elytra_mending-1.0.0.jar`. Server-only (`environment: server`), not in the client zip.
 - **season6 1.9.0**: built by Ayrton only to take the explosives out; otherwise identical to 1.8.1 (Logan's 1.7.0 boats/volcano/ash code, untouched). `mods/season6-1.9.0.jar`; 1.8.1 removed. Logan: season6 is yours again; take 1.10.0+ for your next change, and don't add `season6-1.7.0.jar` (two season6 jars = duplicate mod crash). History: Ayrton used 1.8.0/1.8.1 for explosives-inside-season6.
 - `explosives` declares `breaks: season6 <1.9.0`, so an old season6 jar (which still contains the explosives) can't load next to it.
 - Client zip still needs both jars (see Open items).
@@ -63,7 +68,7 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 
 ### Open items
 - Logan (owns the zip): rebuild `dist/Season6_mods.zip` with `season6-1.9.0.jar` + `explosives-1.0.0.jar` (remove every other season6 jar). Clients without `explosives` can't join (unknown registry entries).
-- In-game check with real players: grenade throw feel, how dark it gets under the cloud with Iris shaders on, Bomb balance (one bomb = 8 grenades = 32 C4 = 1,152 diamonds + a nether star).
+- In-game check with real players: jumping on crops as a player (only mobs were tested headless), anvil with a Mending book + elytra (only `/enchant` was tested headless; both use `canEnchant`), grenade throw feel, how dark it gets under the cloud with Iris shaders on, Bomb balance (one bomb = 8 grenades = 32 C4 = 1,152 diamonds + a nether star).
 - Decide whether to commit the local `server.properties` edits (shared file: agree with Logan first).
 - Logan's open item about `.gitignore` runtime noise (`logs/`, `usercache.json`, `ops.json`, `.mixin.out/`) is still open; only `world/` was added.
 
@@ -100,3 +105,19 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 - Moved all explosives code, assets, data and the asset tool from `season6-mod/` to the new `explosives-mod/` (mod id `explosives`, package `net.season6.explosives`, `explosives.mixins.json`). IDs changed `season6:*` → `explosives:*`, with registry aliases for the old ones. season6 1.9.0 = 1.8.1 minus explosives (no client entrypoint any more).
 - Tested on a throwaway server (all server mods): a world saved with season6 1.8.1 (placed Super TNT/C4/Bomb, chest of explosives, a lit C4 entity) reopened with season6 1.9.0 + explosives 1.0.0 → all came back as `explosives:*` with facing kept; grenade-ring recipe crafts a Bomb; redstone primes Super TNT; grenade explodes on its fuse; 0 errors/warnings. Dev client (minimal server): blocks/grenade textured, C4/grenade/Bomb effects, mushroom cloud and darkness under it all render; no missing-resource lines in the client log.
 - Installed: server `mods/` (season6-1.8.1 removed) and `.minecraft-season6\mods` (1.8.1 backed up to `mods_backup\2026-11-28_20-02-52`).
+
+### 2026-11-28: no enderman grief, no crop trampling, no Mending on elytras
+- Modrinth first: No Enderman Grief 3.1.1 and NoCropTrample 1.5-26.2 fit (jars vetted: fabric.mod.json, tag file, mixin bytecode, config defaults). Nothing existed for elytra Mending → new custom mod `no_elytra_mending` 1.0.0 in its own `no_elytra_mending-mod/` (first mod made under the one-jar-per-mod rule). No vanilla setting does any of this without side effects (`mobGriefing=false` would also stop creepers, villagers farming, etc.).
+- All three are server-side only; clients and the zip don't change.
+- Tested on the throwaway server (all server mods), then again without the three jars as a baseline:
+
+| Check | With mods | Without (baseline) |
+| --- | --- | --- |
+| grass in `#enderman_holdable` | no | yes |
+| cows dropped 5 blocks on wheat / carrots / empty farmland (plus a zombie dropped 10 blocks on the wheat) | all stay farmland, crops intact | all trampled |
+| water / lava flowing into wheat | breaks it | breaks it |
+| `/enchant` Mending on elytra | "Elytra cannot support that enchantment" | applied |
+| Unbreaking on elytra, Mending on pickaxe | applied | applied |
+
+- 10 endermen penned on grass for 60 s picked up nothing either way (not a sensitive test); the tag check is what matters (vanilla `EnderMan` take-block goal requires that tag). 0 errors/warnings with the mods.
+- Installed in server `mods/` + `config/nocroptrample.json` (defaults).

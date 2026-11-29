@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "no_elytra_mending",
+	"version": "${version}",
+	"name": "No Elytra Mending",
+	"description": "Season 6: Mending can't be applied to an elytra (anvil, /enchant, loot). Server-side only.",
+	"authors": ["Ayrton"],
+	"license": "All-Rights-Reserved",
+	"environment": "server",
+	"entrypoints": {
+		"main": ["net.season6.no_elytra_mending.NoElytraMending"]
+	},
+	"mixins": ["no_elytra_mending.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"fabric-api": "*",
+		"minecraft": "~26.2",
+		"java": ">=25"
+	}
+}
