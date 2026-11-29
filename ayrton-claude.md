@@ -44,7 +44,8 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 
 ### Ayrton's machine
 - Ayrton plays with the launcher profile **"Season 6 (Fabric + mods)"**, game dir `%APPDATA%\.minecraft-season6` (NOT `%APPDATA%\.minecraft`, whose mods folder is an old incomplete set). That folder has the full pack; `season6-1.8.1.jar` installed 2026-11-28 (older season6 jars in `mods_backup\`).
-- `server.properties` has uncommitted local edits: hard difficulty, view-distance 64, simulation-distance 32, max-players 69, spawn-protection 0, `level-name=Season 6`, `level-type=minecraft:hard`. `minecraft:hard` is not a vanilla level type (valid: `minecraft:normal`, `flat`, `large_biomes`, `amplified`); fix before committing. View 64 / simulation 32 is very heavy.
+- `server.properties` has uncommitted local edits: hard difficulty, view-distance 64, simulation-distance 32, max-players 69, spawn-protection 0, entity-broadcast-range 1000%, chat/command spam threshold 1, motd "Season 6". `level-type` is back to `minecraft:normal` and `level-name` is `world` (same as committed). View 64 / simulation 32 is very heavy.
+- World folder is `world/` (gitignored). Each developer runs their own local world; it is never shared through git.
 
 ### Claude memory rule (Ayrton's sessions)
 - Season 6 knowledge lives only in the repo (`CLAUDE.md` + the developer files), never in Claude's local auto-memory (`~/.claude/projects/*/memory/`), because the other developer's Claude can't see it. Ayrton's global `~/.claude/CLAUDE.md` points every session here.
@@ -60,7 +61,8 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 ### Open items
 - Logan (owns the zip): rebuild `dist/Season6_mods.zip` with `season6-1.8.1.jar` instead of 1.4.0/1.7.0. Clients without 1.8.x can't join (new blocks/items).
 - In-game check with real players: grenade throw feel, how dark it gets under the cloud with Iris shaders on, Bomb balance (one bomb = 8 grenades = 32 C4 = 1,152 diamonds + a nether star).
-- Fix `level-type` in `server.properties`, then commit it.
+- Decide whether to commit the local `server.properties` edits (shared file: agree with Logan first).
+- Logan's open item about `.gitignore` runtime noise (`logs/`, `usercache.json`, `ops.json`, `.mixin.out/`) is still open; only `world/` was added.
 
 ## Log (append-only, newest at the bottom)
 
@@ -86,3 +88,6 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 ### 2026-11-28: Bomb recipe uses grenades (season6 1.8.1)
 - Bomb is now 8 Grenades in a ring around a nether star (was 8 C4). Recipe-book unlock triggers on holding a Grenade. Cost: 1,152 diamonds + nether star.
 - Verified on the test server with a vanilla Crafter: grenade ring + star crafts a Bomb, the old C4 ring crafts nothing, 0 errors. 1.8.1 installed in server `mods/` and Ayrton's `.minecraft-season6\mods` (1.8.0 backed up). Recipes come from the server and registries didn't change, so a 1.8.0 client can still join, but everyone should use 1.8.1.
+
+### 2026-11-28: world folder renamed, `world/` gitignored
+- Setting `level-name=Season 6` had made the server generate `Season 6/` in the repo root, which git doesn't ignore. Renamed it to `world/`, set `level-name=world` again, and added `world/` to `.gitignore`, so each developer keeps their own local world and it never gets committed. Note for Logan: if you ever change `level-name`, ignore that folder too.

@@ -1,2 +1,5 @@
 # Built client mod zip (uploaded to Google Drive, not committed)
 dist/
+
+# Server world (generated locally; each developer has their own, never committed)
+world/
