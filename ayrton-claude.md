@@ -43,7 +43,7 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 - Assets: `tools/make_explosive_assets.py` (pure Python, no Pillow) generates all textures (Super TNT = vanilla TNT palette swapped to diamond colours, read from the Loom cache jar) and the C4/Bomb block models. Rerun after editing it.
 
 ### Ayrton's machine
-- Client `%APPDATA%\.minecraft\mods` does NOT yet have Logan's pack (no season6, Seaworthy, Collective, Disasterpiece): install the latest `Season6_mods.zip` before joining, then swap in `season6-1.8.0.jar`.
+- Ayrton plays with the launcher profile **"Season 6 (Fabric + mods)"**, game dir `%APPDATA%\.minecraft-season6` (NOT `%APPDATA%\.minecraft`, whose mods folder is an old incomplete set). That folder has the full pack; `season6-1.8.0.jar` installed 2026-11-28 (1.4.0 moved to `mods_backup\2026-11-28_16-26-27`).
 - `server.properties` has uncommitted local edits: hard difficulty, view-distance 64, simulation-distance 32, max-players 69, spawn-protection 0, `level-name=Season 6`, `level-type=minecraft:hard`. `minecraft:hard` is not a vanilla level type (valid: `minecraft:normal`, `flat`, `large_biomes`, `amplified`); fix before committing. View 64 / simulation 32 is very heavy.
 
 ### Claude memory rule (Ayrton's sessions)
@@ -81,3 +81,4 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
   - Bomb on a Tectonic mountain top: 108,106 blocks over 100 ticks (scan 676 ms, destroy 190 ms, edges 98 ms total), server stayed at 5-7 ms avg tick, P99 91 ms.
   - 0 errors in log.
 - Visual check with the dev client: all models/textures render; C4/grenade/Bomb effects; mushroom cloud visible from 620 blocks; under the cloud it's night-dark with the sun hidden; outside it's normal daylight; cloud fades out by 2 min.
+- Joining with a client still on season6 1.4.0 fails with "Received 12 registry entries that are unknown to this client" (the new blocks/items/entity/particles). Fixed on Ayrton's client by installing 1.8.0 in `.minecraft-season6\mods`. Everyone needs 1.8.0.
