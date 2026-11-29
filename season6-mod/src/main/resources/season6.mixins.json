@@ -7,17 +7,8 @@
 		"disasterpiece.MobMixin",
 		"disasterpiece.MonsterMixin",
 		"disasterpiece.SkyMixin",
-		"explosives.FalloutMobMixin",
-		"explosives.FalloutMonsterMixin",
-		"explosives.PrimedTntMixin",
-		"explosives.TntBlockMixin",
 		"seaworthy.AbstractBoatMixin",
 		"seaworthy.BoatTierMixin"
-	],
-	"client": [
-		"explosives.client.CameraMixin",
-		"explosives.client.ClientLevelMixin",
-		"explosives.client.SkyRendererMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

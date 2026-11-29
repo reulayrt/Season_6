@@ -1,0 +1,7 @@
+{
+  "block.explosives.super_tnt": "Super TNT",
+  "block.explosives.c4": "C4",
+  "block.explosives.bomb": "Bomb",
+  "item.explosives.grenade": "Grenade",
+  "entity.explosives.grenade": "Grenade"
+}

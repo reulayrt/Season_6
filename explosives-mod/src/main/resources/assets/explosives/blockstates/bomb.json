@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "explosives:block/bomb"
+    },
+    "facing=east": {
+      "model": "explosives:block/bomb",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "explosives:block/bomb",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "explosives:block/bomb",
+      "y": 270
+    }
+  }
+}

@@ -8,7 +8,7 @@ _Last updated: 2026-11-28_
 ## Areas owned
 - The initial QoL / performance / terrain server set: Alex's Mobs (+CodxLib), EasyShulkerBoxes (+PuzzlesLib, ForgeConfigAPIPort), Crops Love Rain, Lithium, Noisium, Tectonic + Lithostitched.
 - `server.properties`.
-- Explosives in `season6-mod`: `net.season6.explosives` (common), `net.season6.client` (effects), `net.season6.mixin.explosives` (+ `.client`), assets/data JSON for them, `season6-mod/tools/make_explosive_assets.py`.
+- The **`explosives` mod** (`explosives-mod/`, jar `explosives-<v>.jar`): `net.season6.explosives` (common), `.client` (effects), `.mixin` (+ `.mixin.client`), `assets/explosives`, `data/explosives`, `tools/make_explosive_assets.py`.
 
 ## Current state
 
@@ -21,11 +21,13 @@ _Last updated: 2026-11-28_
 | Lithium, Noisium | 0.25.3 / 2.8.5 | server | performance |
 | Tectonic + Lithostitched | 3.0.28 / 1.8.0 | server | terrain overhaul (new chunks only) |
 
-### season6 version
-- **Ayrton took 1.8.x** (Logan's 1.7.0 boat changes + explosives). Current: **1.8.1** (Bomb recipe uses grenades). `mods/season6-1.8.1.jar` is installed on the `ayrton` branch; 1.4.0 removed. Logan: don't also add `season6-1.7.0.jar` to `mods/` (two season6 jars = duplicate mod crash); 1.8.1 contains everything in 1.7.0. Next free version: 1.9.0.
-- Client zip still needs 1.8.1 (see Open items).
+### Custom mod versions (on the `ayrton` branch)
+- **explosives 1.0.0** (Ayrton's own mod; versions are Ayrton's to bump). `mods/explosives-1.0.0.jar`.
+- **season6 1.9.0**: built by Ayrton only to take the explosives out; otherwise identical to 1.8.1 (Logan's 1.7.0 boats/volcano/ash code, untouched). `mods/season6-1.9.0.jar`; 1.8.1 removed. Logan: season6 is yours again; take 1.10.0+ for your next change, and don't add `season6-1.7.0.jar` (two season6 jars = duplicate mod crash). History: Ayrton used 1.8.0/1.8.1 for explosives-inside-season6.
+- `explosives` declares `breaks: season6 <1.9.0`, so an old season6 jar (which still contains the explosives) can't load next to it.
+- Client zip still needs both jars (see Open items).
 
-### Explosives (season6 1.8.1)
+### Explosives (explosives 1.0.0)
 TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by side"):
 
 | Block / item | Recipe | Power ("radius") | Damage | Fuse | Blocks |
@@ -40,10 +42,11 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 - **Ignition**: blocks extend `TntBlock`, so flint & steel, fire charge, redstone, fire spread, flaming arrows/projectiles, other explosions, dispensers all work. `TntBlockMixin` reroutes the static prime to keep our block state + fuse; lit ones are vanilla `PrimedTnt` carrying our block state (saved with the entity), and `PrimedTntMixin` swaps in our explosion.
 - **Effects** (client, `ExplosionEffects`): escalating flash, fireballs, shockwave dust rings, sparks, smoke columns, screen flash, camera shake that arrives with the blast wave, layered vanilla sounds delayed at the speed of sound. Custom particles use pipelines with `shaders/core/far_particle.fsh` (fog as if 4x closer) so huge smoke is visible past render distance; falls back to vanilla layers when an Iris shader pack is active.
 - **Mushroom cloud** (Bomb only, `MushroomCloud` + shared `CloudTimeline`): rises 30 s until the cap tops out 512 blocks above the bomb, hangs, thins out from 90 s, gone at 120 s. Under it (radius ~200) the sky/fog go smoky dark, sky light factor → 0 (night lighting), sun/moon/stars hidden (`ClientLevelMixin`, `SkyRendererMixin`); server side `Fallout` makes it night for monster spawning and stops undead burning (`FalloutMonsterMixin`, `FalloutMobMixin`). The darkness follows the viewer's position (standing under it), it is not a per-block shadow visible from outside. Clouds re-sync to players who join or change dimension.
-- Assets: `tools/make_explosive_assets.py` (pure Python, no Pillow) generates all textures (Super TNT = vanilla TNT palette swapped to diamond colours, read from the Loom cache jar) and the C4/Bomb block models. Rerun after editing it.
+- IDs are `explosives:super_tnt`, `explosives:c4`, `explosives:bomb`, `explosives:grenade` (item + entity). Up to season6 1.8.1 they were `season6:*`; `Explosives.init` registers Fabric registry aliases from the old IDs, so worlds saved with 1.8.x keep placed blocks, items and lit explosives.
+- Assets: `explosives-mod/tools/make_explosive_assets.py` (pure Python, no Pillow) generates all textures (Super TNT = vanilla TNT palette swapped to diamond colours, read from the Loom cache jar) and the C4/Bomb block models. Rerun after editing it.
 
 ### Ayrton's machine
-- Ayrton plays with the launcher profile **"Season 6 (Fabric + mods)"**, game dir `%APPDATA%\.minecraft-season6` (NOT `%APPDATA%\.minecraft`, whose mods folder is an old incomplete set). That folder has the full pack; `season6-1.8.1.jar` installed 2026-11-28 (older season6 jars in `mods_backup\`).
+- Ayrton plays with the launcher profile **"Season 6 (Fabric + mods)"**, game dir `%APPDATA%\.minecraft-season6` (NOT `%APPDATA%\.minecraft`, whose mods folder is an old incomplete set). That folder has the full pack; `season6-1.9.0.jar` + `explosives-1.0.0.jar` installed 2026-11-28 (older season6 jars in `mods_backup\`).
 - `server.properties` has uncommitted local edits: hard difficulty, view-distance 64, simulation-distance 32, max-players 69, spawn-protection 0, entity-broadcast-range 1000%, chat/command spam threshold 1, motd "Season 6". `level-type` is back to `minecraft:normal` and `level-name` is `world` (same as committed). View 64 / simulation 32 is very heavy.
 - World folder is `world/` (gitignored). Each developer runs their own local world; it is never shared through git.
 
@@ -56,10 +59,10 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 - 26.2 entity collision: `Entity.move` only zeroes/bounces collided velocity on the authoritative side (`restituteMovementAfterCollisions`, `getEntityBounciness`); detect collisions by comparing intended vs actual displacement.
 - 26.2 client: camera is `gameRenderer.mainCamera()`; HUD toggle is `gui.hud.toggle()`; `/execute if` prints `Test passed. Count: N`.
 - Headless tests: `/forceload add` takes at most 256 chunks per command; entities in chunks that aren't loaded/ticking (player teleported away, chunk freshly force-loaded) don't tick, so a lit explosive there just waits. Chunk generation stalls the server thread, so console commands batch up: sync on a `say <marker>` line.
-- Visual checks that worked: minimal server copy (Fabric API + season6 only, flat, offline) + Loom `runClient --args="--quickPlayMultiplayer localhost:<port>"` + a temporary client hook that sends commands and calls `Screenshot.grab` on a tick schedule (removed after testing). A visible game window opens; keep hands off it.
+- Visual checks that worked: minimal server copy (Fabric API + the custom jars only, flat, offline) + Loom `runClient --args="--quickPlayMultiplayer localhost:<port>"`, run in the mod's own folder (e.g. `explosives-mod`), + a temporary client hook that sends commands and calls `Screenshot.grab` on a tick schedule (removed after testing). A visible game window opens; keep hands off it.
 
 ### Open items
-- Logan (owns the zip): rebuild `dist/Season6_mods.zip` with `season6-1.8.1.jar` instead of 1.4.0/1.7.0. Clients without 1.8.x can't join (new blocks/items).
+- Logan (owns the zip): rebuild `dist/Season6_mods.zip` with `season6-1.9.0.jar` + `explosives-1.0.0.jar` (remove every other season6 jar). Clients without `explosives` can't join (unknown registry entries).
 - In-game check with real players: grenade throw feel, how dark it gets under the cloud with Iris shaders on, Bomb balance (one bomb = 8 grenades = 32 C4 = 1,152 diamonds + a nether star).
 - Decide whether to commit the local `server.properties` edits (shared file: agree with Logan first).
 - Logan's open item about `.gitignore` runtime noise (`logs/`, `usercache.json`, `ops.json`, `.mixin.out/`) is still open; only `world/` was added.
@@ -91,3 +94,9 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 
 ### 2026-11-28: world folder renamed, `world/` gitignored
 - Setting `level-name=Season 6` had made the server generate `Season 6/` in the repo root, which git doesn't ignore. Renamed it to `world/`, set `level-name=world` again, and added `world/` to `.gitignore`, so each developer keeps their own local world and it never gets committed. Note for Logan: if you ever change `level-name`, ignore that folder too.
+
+### 2026-11-28: explosives split into their own mod (explosives 1.0.0, season6 1.9.0)
+- Agreed rule (now in `CLAUDE.md`, "Custom mods: one jar per mod"): every new custom feature is its own mod in its own `<modid>-mod/` folder and jar; existing mods may be changed to integrate with it.
+- Moved all explosives code, assets, data and the asset tool from `season6-mod/` to the new `explosives-mod/` (mod id `explosives`, package `net.season6.explosives`, `explosives.mixins.json`). IDs changed `season6:*` → `explosives:*`, with registry aliases for the old ones. season6 1.9.0 = 1.8.1 minus explosives (no client entrypoint any more).
+- Tested on a throwaway server (all server mods): a world saved with season6 1.8.1 (placed Super TNT/C4/Bomb, chest of explosives, a lit C4 entity) reopened with season6 1.9.0 + explosives 1.0.0 → all came back as `explosives:*` with facing kept; grenade-ring recipe crafts a Bomb; redstone primes Super TNT; grenade explodes on its fuse; 0 errors/warnings. Dev client (minimal server): blocks/grenade textured, C4/grenade/Bomb effects, mushroom cloud and darkness under it all render; no missing-resource lines in the client log.
+- Installed: server `mods/` (season6-1.8.1 removed) and `.minecraft-season6\mods` (1.8.1 backed up to `mods_backup\2026-11-28_20-02-52`).
