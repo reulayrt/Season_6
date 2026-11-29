@@ -1,0 +1,24 @@
+{
+	"schemaVersion": 1,
+	"id": "explosives",
+	"version": "${version}",
+	"name": "Season 6 Explosives",
+	"description": "Super TNT, C4, Grenade and Bomb for the Season 6 server: exact damage scaling, round craters, custom explosion effects, and the Bomb's mushroom cloud that darkens the sky.",
+	"authors": ["Ayrton"],
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["net.season6.explosives.Explosives"],
+		"client": ["net.season6.explosives.client.ExplosivesClient"]
+	},
+	"mixins": ["explosives.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"fabric-api": "*",
+		"minecraft": "~26.2",
+		"java": ">=25"
+	},
+	"breaks": {
+		"season6": "<1.9.0"
+	}
+}

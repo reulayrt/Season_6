@@ -14,7 +14,7 @@ Rules:
 3. **Only edit your developer's file.** Never edit the other developer's file. This keeps merges conflict-free.
 4. **After every meaningful change** (mod added/removed/updated, config changed, custom-mod version bump, workflow decision): append a dated entry to the Log in your developer's file and update its "Current state" / "Open items". Commit it with the change.
 5. Edit this `CLAUDE.md` only for shared, stable rules both developers agree on (platform, workflow, gotchas). Keep it small.
-6. Shared resources touched by both (server `mods/`, `season6-mod/`, `dist/Season6_mods.zip`): record what you changed in your own file, and check the other file before changing something they own.
+6. Shared resources touched by both (server `mods/`, the custom mod folders `*-mod/`, `dist/Season6_mods.zip`): record what you changed in your own file, and check the other file before changing something they own.
 
 @logan-claude.md
 @ayrton-claude.md
@@ -23,7 +23,7 @@ Rules:
 
 - A modded Minecraft server run by Logan (Hoppy08) and Ayrton. Both are software engineers.
 - Repo: `reulayrt/Season_6`. Holds all server files EXCEPT the world folder.
-- The world is not in git (too big). We generate a fresh world for every test, so world data is disposable.
+- The world is not in git (too big). We generate a fresh world for every test, so world data is disposable. Keep `level-name=world`; `world/` is gitignored, so each developer has their own local world.
 - Players include less-technical friends, so client install must stay one-click (see Client distribution).
 
 ## Platform (do not change without asking)
@@ -53,13 +53,25 @@ Rules:
 - Prefer datapack JSON over Java for custom content where possible (enchantments, loot tables, trims, tags, advancements, worldgen are data-driven).
 - Back up or regenerate the world when testing mods that add content.
 
-## Custom mod (`season6-mod/`)
+## Custom mods: one jar per mod
 
-All custom code lives in ONE Fabric mod, `season6` (Loom, Java 25, Minecraft 26.2, unobfuscated Mojang names). Feature list lives in the owning developer's file.
-- Build: `cd season6-mod && ./gradlew build` → `build/libs/season6-<version>.jar`. Bump `version` in `season6-mod/gradle.properties` first. Copy the jar to server `mods/` AND client mods / the zip (`environment: *`); remove the old jar on both sides.
-- Patches for other mods go in `net.season6.mixin.<modid>` and are gated in `Season6MixinPlugin` by `isModLoaded`, so removing the target mod doesn't crash.
-- Inspect other mods with `javap -c -p -cp <jar> <class>`. Patched mods are `compileOnly files('../mods/...')` in `build.gradle`; when a patched mod updates, update that path, rebuild, retest.
-- Both developers may add features; coordinate version bumps (say which version you're taking in your file) to avoid two different jars with the same version.
+Each custom mod is its own Fabric project, mod id and jar, so `mods/` shows which jar holds what (Loom, Java 25, Minecraft 26.2, unobfuscated Mojang names). Feature lists live in the owning developer's file.
+
+| Folder | Mod id → jar | Contains | Owner |
+| --- | --- | --- | --- |
+| `season6-mod/` | `season6` → `season6-<v>.jar` | Seaworthy boat patches, volcano worldgen, Disasterpiece ash sky / ash night | Logan |
+| `explosives-mod/` | `explosives` → `explosives-<v>.jar` | Super TNT, C4, Grenade, Bomb, explosion effects, mushroom cloud | Ayrton |
+
+- **New feature = new mod.** Don't add a new feature to an existing custom mod. Create `<modid>-mod/` at the repo root (copy the Gradle scaffold from an existing one: `gradlew*`, `gradle/wrapper/`, `settings.gradle`, `build.gradle`, `gradle.properties`, `.gitignore`) and add a row to the table above. In it:
+  - mod id = jar name = resource namespace (`explosives` → `explosives-1.0.0.jar`, `explosives:bomb`, `assets/explosives/`, `data/explosives/`);
+  - Java package `net.season6.<modid>` (with `.client`, `.mixin` under it), mixin config `<modid>.mixins.json`, mixin handler prefix `<modid>$`;
+  - its own `version` in its `gradle.properties`, starting at 1.0.0.
+- **Changing an existing mod to integrate with a new one is fine** (e.g. a hook in `season6` for a new mod). Keep each jar loadable on its own: gate cross-mod code with `FabricLoader.isModLoaded` / a mixin plugin, and declare `depends` / `recommends` / `breaks` in `fabric.mod.json`.
+- **Moving content between mods changes its IDs.** Add Fabric's `Registry.addAlias(oldId, newId)` for moved blocks/items/entities so saved worlds keep them, and `breaks` the old version of the mod it left (see `Explosives.java`).
+- Build: `cd <modid>-mod && ./gradlew build` → `build/libs/<modid>-<version>.jar`. Bump that mod's `version` first. Copy the jar to server `mods/` AND client mods / the zip (`environment: *` for anything with blocks/items/entities); remove that mod's old jar on both sides. Two jars of the same mod = duplicate-mod crash.
+- Versions are per mod. Only coordinate a bump when both of you change the same mod (say which version you're taking in your file).
+- Patches for other mods go in `net.season6.<modid>.mixin.<target modid>` (`season6` keeps its existing `net.season6.mixin.<target modid>`) and are gated by `isModLoaded` in that mod's mixin plugin, so removing the target mod doesn't crash.
+- Inspect other mods with `javap -c -p -cp <jar> <class>`. Patched mods are `compileOnly files('../mods/...')` in that project's `build.gradle`; when a patched mod updates, update that path, rebuild, retest.
 
 ## Gotchas learned
 - Fabric's `javapath\java.exe` is a launcher shim: one server shows as two java processes.

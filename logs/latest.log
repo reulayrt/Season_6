@@ -1,9 +1,9 @@
-[17:22:33] [main/INFO]: Loading Minecraft 26.2 with Fabric Loader 0.20.1
-[17:22:33] [main/INFO]: Mappings not present!
-[17:22:33] [main/WARN]: Warnings were found!
+[19:32:04] [main/INFO]: Loading Minecraft 26.2 with Fabric Loader 0.20.1
+[19:32:04] [main/INFO]: Mappings not present!
+[19:32:04] [main/WARN]: Warnings were found!
  - Mod 'Forge Config API Port' (forgeconfigapiport) 26.2.1 recommends any version of modmenu, which is missing!
 	 - You should install any version of modmenu for the optimal experience.
-[17:22:33] [main/INFO]: Loading 61 mods:
+[19:32:04] [main/INFO]: Loading 61 mods:
 	- alexsmobs 2.3.0
 	- codxlib 1.6.1
 	- collective 8.67
@@ -62,47 +62,69 @@
 	- minecraft 26.2
 	- noisium 2.8.5+mc26.2-pre-2
 	- puzzleslib 26.2.5
-	- season6 1.4.0
+	- season6 1.8.1
 	- seaworthyboats 1.1
 	- tectonic 3.0.28
-[17:22:33] [main/INFO]: SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/C:/Users/hoppy/MinecraftServers/Season_6/libraries/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar Service=Knot/Fabric Env=SERVER
-[17:22:33] [main/INFO]: Loaded configuration file for Lithium: 171 options available, 0 override(s) found.
-[17:22:33] [main/INFO]: Initializing MixinExtras via com.llamalad7.mixinextras.service.MixinExtrasServiceImpl(version=0.5.5).
-[17:22:37] [main/INFO]: Alex's Mobs Continued: Fabric common init
-[17:22:37] [main/INFO]: [STDOUT]: codxlib: common init complete (v1.6.1).
-[17:22:37] [main/INFO]: Loading Collective version 8.67.
-[17:22:37] [main/INFO]: Constructing components for easyshulkerboxes:common
-[17:22:38] [main/INFO]: Constructing components for iteminteractions:common
-[17:22:38] [main/INFO]: Loading Noisium.
-[17:22:38] [main/INFO]: Loaded Noisium config from resource
-[17:22:38] [main/INFO]: Noisium config: noiseChunkGenerator=true, generationShapeConfig=true, chunkSection=true, chainedBlockSource=true, useGuiGraphics=true
-[17:22:38] [main/INFO]: Loaded Fabric config from .\config\noisium.json
-[17:22:38] [main/INFO]: Constructing components for puzzleslib:common
-[17:22:38] [main/INFO]: Environment: Environment[sessionHost=https://sessionserver.mojang.com, servicesHost=https://api.minecraftservices.com, profilesHost=https://api.mojang.com, name=PROD]
-[17:22:39] [main/INFO]: Loaded 1670 recipes
-[17:22:39] [main/INFO]: Loaded 1838 advancements
-[17:22:39] [main/INFO]: Applied 114 biome modifications to 114 of 114 new biomes in 19.43 ms
-[17:22:39] [Server thread/INFO]: Dispatching loading event for config iteminteractions-server.toml
-[17:22:39] [Server thread/INFO]: Starting minecraft server version 26.2
-[17:22:39] [Server thread/INFO]: Loading properties
-[17:22:39] [Server thread/INFO]: Default game type: SURVIVAL
-[17:22:39] [Server thread/INFO]: Generating keypair
-[17:22:39] [Server thread/INFO]: Starting Minecraft server on *:25565
-[17:22:39] [Server thread/INFO]: Preparing level "world"
-[17:22:39] [Server thread/INFO]: Loading 0 persistent chunks...
-[17:22:39] [Server thread/INFO]: Preparing spawn area: 100%
-[17:22:39] [Server thread/INFO]: Time elapsed: 48 ms
-[17:22:39] [Server thread/INFO]: Done (0.347s)! For help, type "help"
-[17:22:39] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:overworld
-[17:22:39] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_end
-[17:22:39] [Server thread/INFO]: Saving chunks for level 'ServerLevel[world]'/minecraft:the_nether
-[17:22:39] [Server thread/INFO]: ThreadedAnvilChunkStorage (world): All chunks are saved
-[17:22:39] [Server thread/INFO]: ThreadedAnvilChunkStorage (DIM1): All chunks are saved
-[17:22:39] [Server thread/INFO]: ThreadedAnvilChunkStorage (DIM-1): All chunks are saved
-[17:22:39] [Server thread/INFO]: ThreadedAnvilChunkStorage: All dimensions are saved
-[17:23:28] [User Authenticator #1/INFO]: UUID of player MrHeatmiser is 02870b0b-1da6-4011-b1a5-999064fb3383
-[17:23:29] [Server thread/INFO]: MrHeatmiser[/192.168.1.82:58335] logged in with entity id 249 at (-3304.300000011921, 63.7258394714403, -3099.611126237446)
-[17:23:29] [Server thread/INFO]: MrHeatmiser joined the game
-[17:23:56] [Server thread/INFO]: [MrHeatmiser: Set minecraft:overworld to time marker minecraft:day]
-[17:24:01] [Server thread/INFO]: MrHeatmiser has made the advancement [Stone Age]
-[17:25:32] [Server thread/INFO]: MrHeatmiser has made the advancement [It's an Emu!!!]
+[19:32:04] [main/INFO]: SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/F:/Season6/libraries/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar Service=Knot/Fabric Env=SERVER
+[19:32:04] [main/INFO]: Loaded configuration file for Lithium: 171 options available, 0 override(s) found.
+[19:32:06] [main/INFO]: Initializing MixinExtras via com.llamalad7.mixinextras.service.MixinExtrasServiceImpl(version=0.5.5).
+[19:32:14] [main/INFO]: Alex's Mobs Continued: Fabric common init
+[19:32:15] [main/INFO]: [STDOUT]: codxlib: common init complete (v1.6.1).
+[19:32:15] [main/INFO]: Loading Collective version 8.67.
+[19:32:15] [main/INFO]: Constructing components for easyshulkerboxes:common
+[19:32:15] [main/INFO]: Constructing components for iteminteractions:common
+[19:32:15] [main/INFO]: Loading Noisium.
+[19:32:15] [main/INFO]: Loaded Noisium config from resource
+[19:32:15] [main/INFO]: Noisium config: noiseChunkGenerator=true, generationShapeConfig=true, chunkSection=true, chainedBlockSource=true, useGuiGraphics=true
+[19:32:15] [main/INFO]: Loaded Fabric config from .\config\noisium.json
+[19:32:15] [main/INFO]: Constructing components for puzzleslib:common
+[19:32:16] [main/INFO]: Environment: Environment[sessionHost=https://sessionserver.mojang.com, servicesHost=https://api.minecraftservices.com, profilesHost=https://api.mojang.com, name=PROD]
+[19:32:18] [main/INFO]: Loaded 1674 recipes
+[19:32:18] [main/INFO]: Loaded 1842 advancements
+[19:32:18] [main/INFO]: Applied 114 biome modifications to 114 of 114 new biomes in 52.95 ms
+[19:32:18] [Server thread/INFO]: Dispatching loading event for config iteminteractions-server.toml
+[19:32:18] [Server thread/INFO]: Starting minecraft server version 26.2
+[19:32:18] [Server thread/INFO]: Loading properties
+[19:32:18] [Server thread/INFO]: Default game type: SURVIVAL
+[19:32:18] [Server thread/INFO]: Generating keypair
+[19:32:18] [Server thread/INFO]: Starting Minecraft server on *:25565
+[19:32:18] [Server thread/INFO]: Preparing level "Season 6"
+[19:32:19] [Server thread/INFO]: Loading 0 persistent chunks...
+[19:32:19] [Server thread/INFO]: Preparing spawn area: 100%
+[19:32:19] [Server thread/INFO]: Time elapsed: 94 ms
+[19:32:19] [Server thread/INFO]: Done (0.619s)! For help, type "help"
+[19:32:19] [Server thread/INFO]: Saving chunks for level 'ServerLevel[Season 6]'/minecraft:overworld
+[19:32:19] [Server thread/INFO]: Saving chunks for level 'ServerLevel[Season 6]'/minecraft:the_nether
+[19:32:19] [Server thread/INFO]: Saving chunks for level 'ServerLevel[Season 6]'/minecraft:the_end
+[19:32:19] [Server thread/INFO]: ThreadedAnvilChunkStorage (world): All chunks are saved
+[19:32:19] [Server thread/INFO]: ThreadedAnvilChunkStorage (DIM-1): All chunks are saved
+[19:32:19] [Server thread/INFO]: ThreadedAnvilChunkStorage (DIM1): All chunks are saved
+[19:32:19] [Server thread/INFO]: ThreadedAnvilChunkStorage: All dimensions are saved
+[19:33:16] [User Authenticator #1/INFO]: UUID of player sniperninja8ftw is 12c164a8-02b4-40ad-82f5-8ae06fb9edad
+[19:33:18] [Server thread/INFO]: sniperninja8ftw[/127.0.0.1:60428] logged in with entity id 282 at (-351.69999998807907, 157.0, -304.82907547333525)
+[19:33:18] [Server thread/INFO]: sniperninja8ftw joined the game
+[19:33:28] [Server thread/WARN]: sniperninja8ftw moved too quickly! 0.1763644959723365,3.8495050151186376,-10.016442194055514
+[19:33:34] [Server thread/INFO]: [sniperninja8ftw: Set minecraft:overworld to time marker minecraft:day]
+[19:33:37] [Server thread/WARN]: sniperninja8ftw moved too quickly! -7.217581801176777,0.0,-7.608788315117238
+[19:33:43] [Server thread/WARN]: sniperninja8ftw moved too quickly! -3.36497103096076,0.0,-9.823613194047425
+[19:33:52] [Server thread/WARN]: sniperninja8ftw moved too quickly! -3.226510945946302,0.0,-9.827701793364497
+[19:35:12] [Server thread/WARN]: sniperninja8ftw moved too quickly! 9.311267175902685,3.7498424210952948,-4.645945199173411
+[19:35:25] [Server thread/INFO]: GRENADE at -341, 112, -626 destroyed 11558 blocks over 12 ticks (scan 39 ms, destroy 52 ms, crater edges 14 ms)
+[19:36:21] [Server thread/INFO]: BOMB at -490, 147, -657 destroyed 195308 blocks over 104 ticks (scan 726 ms, destroy 523 ms, crater edges 120 ms)
+[19:37:37] [Server thread/INFO]: BOMB at -539, 166, -540 destroyed 198931 blocks over 99 ticks (scan 659 ms, destroy 452 ms, crater edges 74 ms)
+[19:38:15] [Server thread/INFO]: GRENADE at -898, 72, -404 destroyed 3108 blocks over 10 ticks (scan 14 ms, destroy 15 ms, crater edges 1 ms)
+[19:38:16] [Server thread/INFO]: GRENADE at -857, 69, -443 destroyed 12315 blocks over 10 ticks (scan 15 ms, destroy 111 ms, crater edges 5 ms)
+[19:38:22] [Server thread/INFO]: sniperninja8ftw lost connection: Disconnected
+[19:38:22] [Server thread/INFO]: sniperninja8ftw left the game
+[19:38:35] [Server thread/INFO]: Stopping the server
+[19:38:35] [Server thread/INFO]: Stopping server
+[19:38:35] [Server thread/INFO]: Saving players
+[19:38:35] [Server thread/INFO]: Saving worlds
+[19:38:35] [Server thread/INFO]: Saving chunks for level 'ServerLevel[Season 6]'/minecraft:overworld
+[19:38:35] [Server thread/INFO]: Saving chunks for level 'ServerLevel[Season 6]'/minecraft:the_nether
+[19:38:35] [Server thread/INFO]: Saving chunks for level 'ServerLevel[Season 6]'/minecraft:the_end
+[19:38:35] [Server thread/INFO]: ThreadedAnvilChunkStorage (world): All chunks are saved
+[19:38:35] [Server thread/INFO]: ThreadedAnvilChunkStorage (DIM-1): All chunks are saved
+[19:38:35] [Server thread/INFO]: ThreadedAnvilChunkStorage (DIM1): All chunks are saved
+[19:38:35] [Server thread/INFO]: ThreadedAnvilChunkStorage: All dimensions are saved
+[19:38:35] [Server thread/INFO]: Dispatching unloading event for config iteminteractions-server.toml
