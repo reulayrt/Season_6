@@ -118,7 +118,7 @@ disaster-seasons: true
 
 # Now and then a random disaster brings a twist: a second one strikes nearby, or it sets off the
 # kind that goes with it (a hurricane's flooding, a volcano's earthquake, a blizzard's avalanche).
-twists: true
+twists: false
 
 # Disasters leave something worth finding: a meteorite of ore in an impact crater, ores and
 # obsidian on a volcano's slopes, ores in a sinkhole's walls, treasure washed up by a tsunami,
@@ -169,7 +169,7 @@ escalation-max: 3.0
 random-disasters: true
 
 # Time between random disasters, in minutes: a random time in this range.
-random-every-minutes: 60-120
+random-every-minutes: 120-240
 
 # How far from the player they happen, in blocks: a random distance in this range.
 random-distance: 50-150
@@ -187,7 +187,7 @@ random-overworld-only: false
 random-types: [volcano]
 
 # Variants that never happen at random (see /disaster list), e.g. the world-ending ones.
-random-never: [extinction, mega, great, ef5, cat5, plinian]
+random-never: [extinction, mega, great, ef5, cat5]
 
 # No random disasters until the world has gone this many Minecraft days (0: from the start).
 random-start-day: 0
@@ -198,7 +198,7 @@ random-chances: []
 
 # Which biomes each disaster can happen in, by name or part of one: e.g. [tsunami=beach|ocean,
 # wildfire=forest|savanna]. Disasters not listed can happen anywhere they fit.
-random-biomes: [volcano=ocean|peaks]
+random-biomes: []
 
 # Which weather each disaster can happen in (clear, rain, thunder): e.g. [tornado=rain|thunder,
 # wildfire=clear]. Disasters not listed can happen in any weather.

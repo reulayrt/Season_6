@@ -59,7 +59,7 @@ Each custom mod is its own Fabric project, mod id and jar, so `mods/` shows whic
 
 | Folder | Mod id → jar | Contains | Owner |
 | --- | --- | --- | --- |
-| `season6-mod/` | `season6` → `season6-<v>.jar` | Seaworthy boat patches, volcano worldgen, Disasterpiece ash sky / ash night | Logan |
+| `season6-mod/` | `season6` → `season6-<v>.jar` | Seaworthy boat patches, volcano worldgen, volcanic ash cloud for Disasterpiece eruptions (column, canopy, dark sky + ashfall until morning, ash night) | Logan |
 | `explosives-mod/` | `explosives` → `explosives-<v>.jar` | Super TNT, C4, Grenade, Bomb, explosion effects, mushroom cloud | Ayrton |
 
 - **New feature = new mod.** Don't add a new feature to an existing custom mod. Create `<modid>-mod/` at the repo root (copy the Gradle scaffold from an existing one: `gradlew*`, `gradle/wrapper/`, `settings.gradle`, `build.gradle`, `gradle.properties`, `.gitignore`) and add a row to the table above. In it:
