@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "season6:block/bomb"
+    },
+    "facing=east": {
+      "model": "season6:block/bomb",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "season6:block/bomb",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "season6:block/bomb",
+      "y": 270
+    }
+  }
+}

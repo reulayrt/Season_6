@@ -8,7 +8,7 @@ _Last updated: 2026-11-28_
 ## Areas owned
 - The initial QoL / performance / terrain server set: Alex's Mobs (+CodxLib), EasyShulkerBoxes (+PuzzlesLib, ForgeConfigAPIPort), Crops Love Rain, Lithium, Noisium, Tectonic + Lithostitched.
 - `server.properties`.
-- Explosives in `season6-mod` (`net.season6.explosives`): Super TNT, C4, Grenade, Bomb (in progress, see Log).
+- Explosives in `season6-mod`: `net.season6.explosives` (common), `net.season6.client` (effects), `net.season6.mixin.explosives` (+ `.client`), assets/data JSON for them, `season6-mod/tools/make_explosive_assets.py`.
 
 ## Current state
 
@@ -21,18 +21,45 @@ _Last updated: 2026-11-28_
 | Lithium, Noisium | 0.25.3 / 2.8.5 | server | performance |
 | Tectonic + Lithostitched | 3.0.28 / 1.8.0 | server | terrain overhaul (new chunks only) |
 
+### season6 version
+- **Ayrton took 1.8.0** (Logan's 1.7.0 boat changes + explosives). `mods/season6-1.8.0.jar` is installed on the `ayrton` branch and `season6-1.4.0.jar` removed. Logan: don't also add `season6-1.7.0.jar` to `mods/` (two season6 jars = duplicate mod crash); 1.8.0 contains everything in 1.7.0. Next free version: 1.9.0.
+- Client zip still needs 1.8.0 (see Open items).
+
+### Explosives (season6 1.8.0)
+TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by side"):
+
+| Block / item | Recipe | Power ("radius") | Damage | Fuse | Blocks |
+| --- | --- | --- | --- | --- | --- |
+| Super TNT (diamond-blue TNT) | TNT pattern, diamonds instead of sand (5 gunpowder + 4 diamonds) | 8 | 2x TNT | 4 s | drop like TNT (gamerule) |
+| C4 (tan brick, detonator, antenna, red LED; beeps) | 9 Super TNT (3x3) | 16 | 4x TNT | 4 s | drop like TNT |
+| Grenade (item, thrown like a snowball) | 4 C4 in any 2x2 | 32 | 8x TNT | 5 s after the throw | vaporized |
+| Bomb (finned casing, radiation badge; beeps faster) | 8 C4 ring + nether star | 128 | 32x TNT | 10 s | vaporized |
+
+- **Damage**: vanilla's TNT damage formula at the same relative distance (distance / reach), times the multiplier, so it is exactly 2x/4x/8x/32x TNT; reach is 2 x power like vanilla (Bomb hurts out to 256 blocks). Knockback, blast protection, exposure raycasts are vanilla. Because vanilla adds +1 damage even fully behind cover inside the reach, the Bomb does at least 32 (x1.5 on hard) to everything within 256 blocks unless armour stops it.
+- **Blocks** (`BigExplosion`): same per-block costs as vanilla rays (air 0.75/block, solid = resistance + 1.05), computed for every block in reach instead of 1352 rays, so big blasts make round craters, obsidian/bedrock still stop them, water absorbs them. Strength per direction is power x 0.95..1.35 (vanilla's 0.7..1.3 per ray behaves like ~1.2 because many rays cross each block). Grenade/Bomb spread over ticks with an 18-22 ms/tick budget and break blocks outward as a shockwave; vaporized blocks skip per-block neighbour updates, then the crater edge gets one update pass (water flows in, sand falls). Containers still spill; explosives in range chain-prime.
+- **Ignition**: blocks extend `TntBlock`, so flint & steel, fire charge, redstone, fire spread, flaming arrows/projectiles, other explosions, dispensers all work. `TntBlockMixin` reroutes the static prime to keep our block state + fuse; lit ones are vanilla `PrimedTnt` carrying our block state (saved with the entity), and `PrimedTntMixin` swaps in our explosion.
+- **Effects** (client, `ExplosionEffects`): escalating flash, fireballs, shockwave dust rings, sparks, smoke columns, screen flash, camera shake that arrives with the blast wave, layered vanilla sounds delayed at the speed of sound. Custom particles use pipelines with `shaders/core/far_particle.fsh` (fog as if 4x closer) so huge smoke is visible past render distance; falls back to vanilla layers when an Iris shader pack is active.
+- **Mushroom cloud** (Bomb only, `MushroomCloud` + shared `CloudTimeline`): rises 30 s until the cap tops out 512 blocks above the bomb, hangs, thins out from 90 s, gone at 120 s. Under it (radius ~200) the sky/fog go smoky dark, sky light factor → 0 (night lighting), sun/moon/stars hidden (`ClientLevelMixin`, `SkyRendererMixin`); server side `Fallout` makes it night for monster spawning and stops undead burning (`FalloutMonsterMixin`, `FalloutMobMixin`). The darkness follows the viewer's position (standing under it), it is not a per-block shadow visible from outside. Clouds re-sync to players who join or change dimension.
+- Assets: `tools/make_explosive_assets.py` (pure Python, no Pillow) generates all textures (Super TNT = vanilla TNT palette swapped to diamond colours, read from the Loom cache jar) and the C4/Bomb block models. Rerun after editing it.
+
 ### Ayrton's machine
-- Client `%APPDATA%\.minecraft\mods` does NOT yet have Logan's pack (no season6, Seaworthy, Collective, Disasterpiece): install the latest `Season6_mods.zip` before joining.
+- Client `%APPDATA%\.minecraft\mods` does NOT yet have Logan's pack (no season6, Seaworthy, Collective, Disasterpiece): install the latest `Season6_mods.zip` before joining, then swap in `season6-1.8.0.jar`.
 - `server.properties` has uncommitted local edits: hard difficulty, view-distance 64, simulation-distance 32, max-players 69, spawn-protection 0, `level-name=Season 6`, `level-type=minecraft:hard`. `minecraft:hard` is not a vanilla level type (valid: `minecraft:normal`, `flat`, `large_biomes`, `amplified`); fix before committing. View 64 / simulation 32 is very heavy.
 
 ### Claude memory rule (Ayrton's sessions)
 - Season 6 knowledge lives only in the repo (`CLAUDE.md` + the developer files), never in Claude's local auto-memory (`~/.claude/projects/*/memory/`), because the other developer's Claude can't see it. Ayrton's global `~/.claude/CLAUDE.md` points every session here.
 
-### Notes / gotchas (carried over from Season 5, same 26.2/Fabric stack)
-- 26.2 datapacks: pack format **107.1**; data folders are singular (`function/`, `item_modifier/`, `tags/item/`).
-- Testing tricks that worked in Season 5: a small Python bot (offline-mode protocol client that can click, sneak, run commands) for server-side behaviour tests on a throwaway offline-mode server; Loom `runClient` + `--quickPlayMultiplayer <host>` + a temporary screenshot hook for visual checks.
+### Notes / gotchas
+- 26.2 datapacks: pack format **107.1**; data folders are singular (`function/`, `item_modifier/`, `tags/item/`). (Season 5)
+- **Lithium replaces the exposure raycast inside vanilla `ServerExplosion`** (`world.explosions.entity_raycast`). Vanilla TNT on this server then does less damage in some setups (target just above a floor: 6-7 instead of 29.4). Our tiers call vanilla's original `getSeenPercent`; in open air they're exactly 2x/4x TNT.
+- 26.2 entity collision: `Entity.move` only zeroes/bounces collided velocity on the authoritative side (`restituteMovementAfterCollisions`, `getEntityBounciness`); detect collisions by comparing intended vs actual displacement.
+- 26.2 client: camera is `gameRenderer.mainCamera()`; HUD toggle is `gui.hud.toggle()`; `/execute if` prints `Test passed. Count: N`.
+- Headless tests: `/forceload add` takes at most 256 chunks per command; entities in chunks that aren't loaded/ticking (player teleported away, chunk freshly force-loaded) don't tick, so a lit explosive there just waits. Chunk generation stalls the server thread, so console commands batch up: sync on a `say <marker>` line.
+- Visual checks that worked: minimal server copy (Fabric API + season6 only, flat, offline) + Loom `runClient --args="--quickPlayMultiplayer localhost:<port>"` + a temporary client hook that sends commands and calls `Screenshot.grab` on a tick schedule (removed after testing). A visible game window opens; keep hands off it.
 
 ### Open items
+- Logan (owns the zip): rebuild `dist/Season6_mods.zip` with `season6-1.8.0.jar` instead of 1.4.0/1.7.0. Clients without 1.8.0 can't join (new blocks/items).
+- In-game check with real players: grenade throw feel, how dark it gets under the cloud with Iris shaders on, Bomb balance (one bomb = 288 diamonds + a nether star).
 - Fix `level-type` in `server.properties`, then commit it.
 
 ## Log (append-only, newest at the bottom)
@@ -43,3 +70,14 @@ _Last updated: 2026-11-28_
 ### 2026-11-28: shared memory setup, merge of master
 - Ayrton's global `~/.claude/CLAUDE.md` now tells every session to read/update the repo docs instead of local Claude memory; local `F--Season6` memory only redirects here.
 - Merged `origin/master` (Logan's 1.7.0 boats, per-developer docs). An earlier Ayrton commit had edited `DEVLOG.md`; it was dropped in favour of this file and its content moved here.
+
+### 2026-11-28: explosives (season6 1.8.0)
+- No existing 26.2 mod fit (custom blocks with exact damage scaling + custom effects + mushroom cloud), so added to `season6`: Super TNT, C4, Grenade, Bomb (table above). Version 1.8.0; jar in `mods/`, 1.4.0 removed.
+- Tested on a throwaway copy of the server (all server mods, Tectonic world):
+  - Damage at relative distance 0.375: TNT 29.4375, Super TNT 58.875, C4 117.75 (exact 2x/4x; vanilla power-8 TNT gives 57.875).
+  - Crater in solid dirt (blocks cleared from center): TNT 3, Super TNT 5.3, C4 11.
+  - Ignition: redstone, flaming arrow (plain arrow doesn't), dispenser, chain reaction all prime the right tier; Bomb fuse 200.
+  - Grenade: arcs, lands, rolls to a stop, explodes at 5.0 s.
+  - Bomb on a Tectonic mountain top: 108,106 blocks over 100 ticks (scan 676 ms, destroy 190 ms, edges 98 ms total), server stayed at 5-7 ms avg tick, P99 91 ms.
+  - 0 errors in log.
+- Visual check with the dev client: all models/textures render; C4/grenade/Bomb effects; mushroom cloud visible from 620 blocks; under the cloud it's night-dark with the sun hidden; outside it's normal daylight; cloud fades out by 2 min.

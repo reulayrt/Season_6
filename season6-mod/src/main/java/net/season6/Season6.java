@@ -2,6 +2,7 @@ package net.season6;
 
 import net.fabricmc.api.ModInitializer;
 import net.minecraft.resources.Identifier;
+import net.season6.explosives.Explosives;
 import net.season6.volcano.VolcanoRegistry;
 
 public class Season6 implements ModInitializer {
@@ -14,5 +15,6 @@ public class Season6 implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		VolcanoRegistry.init();
+		Explosives.init();
 	}
 }
