@@ -1,0 +1,1 @@
+{"rod":"angling:deep_sea_rod","weight":1,"entity":"alexsmobs:cachalot_whale","boat_items":[{"id":"alexsmobs:ambergris","min":1,"max":2},{"id":"alexsmobs:cachalot_whale_tooth"}],"difficulty":{"stars":6,"clicks":60,"drain":0.07,"seconds":20},"conditions":{"biomes":["#minecraft:is_deep_ocean"]}}

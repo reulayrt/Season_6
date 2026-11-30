@@ -1,0 +1,1 @@
+{ "parent": "minecraft:item/handheld_rod", "textures": { "layer0": "angling:item/deep_sea_rod_cast" } }

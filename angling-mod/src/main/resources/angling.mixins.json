@@ -1,0 +1,12 @@
+{
+	"required": true,
+	"package": "net.season6.angling.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"mixins": [
+		"AbstractBoatMixin",
+		"FishingHookMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

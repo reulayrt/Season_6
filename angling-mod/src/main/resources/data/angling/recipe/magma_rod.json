@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": { "I": "minecraft:netherite_scrap", "#": "minecraft:blaze_rod", "X": "minecraft:string", "B": "minecraft:blaze_rod" },
+  "pattern": [ "I #", " #X", "B X" ],
+  "result": { "id": "angling:magma_rod" }
+}

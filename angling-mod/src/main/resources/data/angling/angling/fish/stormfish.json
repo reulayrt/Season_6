@@ -1,0 +1,1 @@
+{"rod":"angling:deep_sea_rod","weight":10,"loot_filter":{"table":"minecraft:gameplay/fishing/fish","items":["fishofthieves:stormfish"]},"difficulty":{"stars":4,"clicks":36,"drain":0.065,"seconds":13},"conditions":{"biomes":["#minecraft:is_ocean"],"weather":"thunder"}}

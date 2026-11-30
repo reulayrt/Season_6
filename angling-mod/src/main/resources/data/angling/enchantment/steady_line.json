@@ -1,0 +1,11 @@
+{
+  "anvil_cost": 2,
+  "description": { "translate": "enchantment.angling.steady_line" },
+  "effects": {},
+  "max_cost": { "base": 58, "per_level_above_first": 10 },
+  "max_level": 3,
+  "min_cost": { "base": 8, "per_level_above_first": 10 },
+  "slots": [ "mainhand", "offhand" ],
+  "supported_items": "#angling:special_rods",
+  "weight": 5
+}

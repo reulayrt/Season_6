@@ -1,0 +1,1 @@
+{"rod":"angling:freshwater_rod","weight":10,"name":"entity.alexsmobs.terrapin","item":{"id":"alexsmobs:terrapin_bucket"},"difficulty":{"stars":2,"clicks":20,"drain":0.04,"seconds":11},"conditions":{"not_biomes":["#minecraft:is_ocean","#minecraft:is_deep_ocean","#minecraft:is_beach"]}}

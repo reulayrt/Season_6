@@ -1,0 +1,1 @@
+{"rod":"angling:freshwater_rod","weight":4,"entity":"alexsmobs:alligator_snapping_turtle","boat_items":[{"id":"minecraft:turtle_scute","min":1,"max":2}],"difficulty":{"stars":5,"clicks":45,"drain":0.08,"seconds":15},"conditions":{"biomes":["minecraft:swamp","minecraft:mangrove_swamp"]}}

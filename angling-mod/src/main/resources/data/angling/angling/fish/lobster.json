@@ -1,0 +1,1 @@
+{"rod":"angling:reef_rod","weight":20,"name":"entity.alexsmobs.lobster","item":{"id":"alexsmobs:lobster_tail","min":1,"max":2},"difficulty":{"stars":2,"clicks":20,"drain":0.04,"seconds":11},"conditions":{"biomes":["#minecraft:is_ocean","#minecraft:is_beach"]}}

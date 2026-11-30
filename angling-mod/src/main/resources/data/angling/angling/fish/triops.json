@@ -1,0 +1,1 @@
+{"rod":"angling:freshwater_rod","weight":5,"name":"entity.alexsmobs.triops","item":{"id":"alexsmobs:triops_bucket"},"difficulty":{"stars":3,"clicks":28,"drain":0.05,"seconds":12},"conditions":{"not_biomes":["#minecraft:is_ocean","#minecraft:is_deep_ocean","#minecraft:is_beach"]}}

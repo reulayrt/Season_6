@@ -1,0 +1,1 @@
+{"rod":"angling:deep_sea_rod","weight":4,"entity":"alexsmobs:frilled_shark","boat_items":[{"id":"alexsmobs:serrated_shark_tooth"},{"id":"alexsmobs:shark_tooth","min":0,"max":2}],"difficulty":{"stars":5,"clicks":45,"drain":0.08,"seconds":15},"conditions":{"biomes":["#minecraft:is_ocean"]}}

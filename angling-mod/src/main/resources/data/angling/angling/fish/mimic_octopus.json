@@ -1,0 +1,1 @@
+{"rod":"angling:reef_rod","weight":6,"name":"entity.alexsmobs.mimic_octopus","item":{"id":"alexsmobs:mimic_octopus_bucket"},"difficulty":{"stars":5,"clicks":45,"drain":0.08,"seconds":15},"conditions":{"biomes":["minecraft:warm_ocean","minecraft:lukewarm_ocean","minecraft:deep_lukewarm_ocean","#minecraft:is_beach"]}}
