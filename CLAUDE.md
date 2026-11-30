@@ -62,11 +62,10 @@ Each custom mod is its own Fabric project, mod id and jar, so `mods/` shows whic
 | --- | --- | --- | --- |
 | `season6-mod/` | `season6` → `season6-<v>.jar` | Seaworthy boat patches, volcano worldgen (rare, ~8000 blocks apart), Disasterpiece patches (eruptions only at our volcanoes, plinian only), volcanic ash cloud (column, canopy, dark sky + ash snow until morning, ash night) | Logan |
 | `explosives-mod/` | `explosives` → `explosives-<v>.jar` | Super TNT, C4, Grenade, Bomb, explosion effects, mushroom cloud | Ayrton |
-<<<<<<< HEAD
 | `angling-mod/` | `angling` → `angling-<v>.jar` | Special fishing rods (Freshwater, Reef, Deep-Sea, Magma) for Alex's Mobs + Fish of Thieves fish, reel-fight minigame, rod enchantments, Live Well boat tank; fish defined in `data/angling/angling/fish/*.json` | Logan |
-=======
 | `no_elytra_mending-mod/` | `no_elytra_mending` → `no_elytra_mending-<v>.jar` | Mending can't be applied to an elytra (server only) | Ayrton |
->>>>>>> 4495a58 (No enderman grief, no crop trampling, no Mending on elytras)
+| `backpack-mod/` | `backpack` → `backpack-<v>.jar` | 27-slot personal backpack (`/backpack`, `/bp`, sneak + F, overflow pickup, drops on death); on modded clients a panel above the inventory screen and beside chest/shulker/hopper/dispenser screens (port of the Season 5 backpack) | Ayrton |
+| `wide_hotbar-mod/` | `wide_hotbar` → `wide_hotbar-<v>.jar` | 15-slot hotbar (6 extra real slots right of slot 9) + 6 tool slots above its left end (tools only: `#wide_hotbar:tool_slot`), wider HUD with hearts/armour above the tool row and food at the right end, panels in the inventory, creative and chest-type screens, keys 1 = tool slot 1, 2..0 = hotbar 1-9; clients without the jar keep 9 slots | Ayrton |
 
 - **New feature = new mod.** Don't add a new feature to an existing custom mod. Create `<modid>-mod/` at the repo root (copy the Gradle scaffold from an existing one: `gradlew*`, `gradle/wrapper/`, `settings.gradle`, `build.gradle`, `gradle.properties`, `.gitignore`) and add a row to the table above. In it:
   - mod id = jar name = resource namespace (`explosives` → `explosives-1.0.0.jar`, `explosives:bomb`, `assets/explosives/`, `data/explosives/`);
@@ -88,6 +87,8 @@ Each custom mod is its own Fabric project, mod id and jar, so `mods/` shows whic
 - Shader packs draw their own sky and lighting: environment-attribute changes (`SKY_COLOR`, `FOG_COLOR`, `SKY_LIGHT_FACTOR`, as used by the mushroom cloud / ash cloud darkness) don't show with Photon. Photon follows weather: Iris's `rainStrength` (`CommonUniforms.getRainStrength`; season6's `mixin.client.iris.CommonUniformsMixin` raises it under the ash cloud, shader only). Logan plays with Photon.
 - 26.2 particles: each `ParticleRenderType` group holds at most 16,384 particles and refuses new ones at random above 12,288; all vanilla-style quad particles share one group, so a big effect (Disasterpiece eruption, explosions) can starve others. A custom `ParticleRenderType` gets its own group but only renders if added to `ParticleEngine.RENDER_ORDER` (see season6 `AshGroups` + `mixin.client.ParticleEngineMixin`; Iris, Particle Rain, Subtle Effects and BadOptimizations also patch `ParticleEngine`, so use MixinExtras `@ModifyExpressionValue`, not `@Redirect`).
 - Disasterpiece: `/disaster summon <category> <type> <variant> [x y z]`; coordinates need a variant word first. "Lahars", "Earthquake swarm" etc. are traits (`disaster-traits`), not types; `twists` = "a second one strikes nearby".
+- Mods that append slots to the player's `InventoryMenu` (backpack: 46..72, wide_hotbar: 73..84) must add them in the same order on client and server; mixin config order isn't fixed, so order them with mixin `priority` (backpack default 1000, wide_hotbar 1100).
+- Mixin `@At("TAIL")` is the method's last `return`: an early `return` skips it (e.g. `AbstractContainerScreen.extractTooltip` returns early for empty slots). Use HEAD, or check the bytecode with `javap -c`.
 - 26.2 code: `Items.COPPER_BLOCK` is a `WeatheringCopperCollection` (use `.asList()`); `CompoundTag.getInt` returns Optional (use `getIntOr`); `Identifier`, not `ResourceLocation`.
 - Pushing needs collaborator access on `reulayrt/Season_6`; a 403 means the account isn't a collaborator (or the cached token lacks repo scope).
 

@@ -1,0 +1,15 @@
+{
+	"key.wide_hotbar.slot_10": "Hotbar Slot 10",
+	"key.wide_hotbar.slot_11": "Hotbar Slot 11",
+	"key.wide_hotbar.slot_12": "Hotbar Slot 12",
+	"key.wide_hotbar.slot_13": "Hotbar Slot 13",
+	"key.wide_hotbar.slot_14": "Hotbar Slot 14",
+	"key.wide_hotbar.slot_15": "Hotbar Slot 15",
+	"key.wide_hotbar.tool_1": "Tool Slot 1",
+	"key.wide_hotbar.tool_2": "Tool Slot 2",
+	"key.wide_hotbar.tool_3": "Tool Slot 3",
+	"key.wide_hotbar.tool_4": "Tool Slot 4",
+	"key.wide_hotbar.tool_5": "Tool Slot 5",
+	"key.wide_hotbar.tool_6": "Tool Slot 6",
+	"wide_hotbar.tool_slot.empty": "Empty Tool Slot"
+}
