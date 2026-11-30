@@ -3,13 +3,14 @@
 Owner: **Ayrton**, GitHub `reulayrt` ("Ayrton Reulet"), branch `ayrton`. Only Ayrton's Claude sessions edit this file.
 Logan's sessions: read it for context; don't edit it (put notes in `logan-claude.md` or tell Ayrton).
 
-_Last updated: 2026-11-28_
+_Last updated: 2026-11-29_
 
 ## Areas owned
 - The initial QoL / performance / terrain server set: Alex's Mobs (+CodxLib), EasyShulkerBoxes (+PuzzlesLib, ForgeConfigAPIPort), Crops Love Rain, Lithium, Noisium, Tectonic + Lithostitched.
 - Anti-grief rules: No Enderman Grief, NoCropTrample, and the custom `no_elytra_mending` mod (`no_elytra_mending-mod/`).
 - `server.properties`.
 - The **`explosives` mod** (`explosives-mod/`, jar `explosives-<v>.jar`): `net.season6.explosives` (common), `.client` (effects), `.mixin` (+ `.mixin.client`), `assets/explosives`, `data/explosives`, `tools/make_explosive_assets.py`.
+- The **`backpack` mod** (`backpack-mod/`, jar `backpack-<v>.jar`): `net.season6.backpack`, `.client`, `.mixin` (+ `.mixin.client`), `assets/backpack`. Ported from the Season 5 mod (`F:\Season5\mod-source`, `season5.backpack`).
 
 ## Current state
 
@@ -28,9 +29,9 @@ _Last updated: 2026-11-28_
 ### Custom mod versions (on the `ayrton` branch)
 - **explosives 1.0.0** (Ayrton's own mod; versions are Ayrton's to bump). `mods/explosives-1.0.0.jar`.
 - **no_elytra_mending 1.0.0** (Ayrton). `mods/no_elytra_mending-1.0.0.jar`. Server-only (`environment: server`), not in the client zip.
-- **season6 1.9.0**: built by Ayrton only to take the explosives out; otherwise identical to 1.8.1 (Logan's 1.7.0 boats/volcano/ash code, untouched). `mods/season6-1.9.0.jar`; 1.8.1 removed. Logan: season6 is yours again; take 1.10.0+ for your next change, and don't add `season6-1.7.0.jar` (two season6 jars = duplicate mod crash). History: Ayrton used 1.8.0/1.8.1 for explosives-inside-season6.
+- **backpack 1.0.0** (Ayrton). `mods/backpack-1.0.0.jar`. `environment: *`: required on the server, optional on clients (no registry entries, so clients without it can still join).
+- **season6** is Logan's again (1.14.0 on master; see `logan-claude.md`). History: Ayrton built 1.8.0/1.8.1 (explosives inside season6) and 1.9.0 (explosives taken out). Never keep two season6 jars side by side (duplicate mod crash).
 - `explosives` declares `breaks: season6 <1.9.0`, so an old season6 jar (which still contains the explosives) can't load next to it.
-- Client zip still needs both jars (see Open items).
 
 ### Explosives (explosives 1.0.0)
 TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by side"):
@@ -50,9 +51,19 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 - IDs are `explosives:super_tnt`, `explosives:c4`, `explosives:bomb`, `explosives:grenade` (item + entity). Up to season6 1.8.1 they were `season6:*`; `Explosives.init` registers Fabric registry aliases from the old IDs, so worlds saved with 1.8.x keep placed blocks, items and lit explosives.
 - Assets: `explosives-mod/tools/make_explosive_assets.py` (pure Python, no Pillow) generates all textures (Super TNT = vanilla TNT palette swapped to diamond colours, read from the Loom cache jar) and the C4/Bomb block models. Rerun after editing it.
 
+### Backpack (backpack 1.0.0)
+Port of the Season 5 mod's backpack (`F:\Season5\mod-source`, package `season5.backpack`), same behaviour, renamed to the Season 6 conventions (`net.season6.backpack`, `backpack$` prefix, channel `backpack:hello_v1`, save key `backpack_items`, lang `container.backpack.backpack`). The Season 5 world isn't carried over, so there's no data migration.
+- Every player has a personal 27-slot backpack, saved in their player data (`backpack_items`).
+- Open it as a chest window with `/backpack`, `/bp`, or **sneak + F** (swap-hands key; the swap is cancelled). Works for vanilla clients too.
+- **Overflow pickup** (`ItemEntityMixin`, `@WrapOperation` on `Inventory.add` in `ItemEntity.playerTouch`): items that don't fit in the inventory go into the backpack.
+- **Death**: backpack contents drop like the inventory (Curse of Vanishing items vanish); kept with `keepInventory`; carried over on respawn / End exit (`ServerPlayerMixin.restoreFrom`).
+- **Panel** (modded clients only): the 27 slots are appended to the player's `InventoryMenu` after vanilla's slot 45 (menu slots 46..72), drawn as a chest-style panel above the E screen (`InventoryScreenMixin`; the window moves down 37 px, recipe book + button follow). Shift-click moves backpack ↔ inventory; armour/shields still equip first; with a full backpack it falls back to vanilla inventory ↔ hotbar. During login the server sends `backpack:hello_v1` only to clients that registered the channel, and both sides add the slots only then, so vanilla clients (or mismatched versions) keep the vanilla menu. Bump the channel name if the slot layout ever changes.
+- Creative inventory: the "Survival Inventory" tab hides the backpack slots and shift-click stays vanilla; creative players use `/backpack`.
+- Other mods hooking the same places coexist: Collective `@Inject`s at the same `Inventory.add` call, PuzzlesLib wraps `playerTouch`, ImmersiveUI/ShatterLib only change per-slot rendering in `AbstractContainerScreen`.
+
 ### Ayrton's machine
-- Ayrton plays with the launcher profile **"Season 6 (Fabric + mods)"**, game dir `%APPDATA%\.minecraft-season6` (NOT `%APPDATA%\.minecraft`, whose mods folder is an old incomplete set). That folder has the full pack; `season6-1.9.0.jar` + `explosives-1.0.0.jar` installed 2026-11-28 (older season6 jars in `mods_backup\`).
-- `server.properties` has uncommitted local edits: hard difficulty, view-distance 64, simulation-distance 32, max-players 69, spawn-protection 0, entity-broadcast-range 1000%, chat/command spam threshold 1, motd "Season 6". `level-type` is back to `minecraft:normal` and `level-name` is `world` (same as committed). View 64 / simulation 32 is very heavy.
+- Ayrton plays with the launcher profile **"Season 6 (Fabric + mods)"**, game dir `%APPDATA%\.minecraft-season6` (NOT `%APPDATA%\.minecraft`, whose mods folder is an old incomplete set). That folder has the full pack (older season6 jars in `mods_backup\`).
+- `server.properties` (committed in `32ffc61`): hard difficulty, view-distance 32, simulation-distance 16, max-players 69, spawn-protection 0, entity-broadcast-range 1000%, chat/command spam threshold 1, motd "Season 6", `level-name=world`. Only the auto-written timestamp line changes when the server runs.
 - World folder is `world/` (gitignored). Each developer runs their own local world; it is never shared through git.
 
 ### Claude memory rule (Ayrton's sessions)
@@ -64,12 +75,11 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 - 26.2 entity collision: `Entity.move` only zeroes/bounces collided velocity on the authoritative side (`restituteMovementAfterCollisions`, `getEntityBounciness`); detect collisions by comparing intended vs actual displacement.
 - 26.2 client: camera is `gameRenderer.mainCamera()`; HUD toggle is `gui.hud.toggle()`; `/execute if` prints `Test passed. Count: N`.
 - Headless tests: `/forceload add` takes at most 256 chunks per command; entities in chunks that aren't loaded/ticking (player teleported away, chunk freshly force-loaded) don't tick, so a lit explosive there just waits. Chunk generation stalls the server thread, so console commands batch up: sync on a `say <marker>` line.
-- Visual checks that worked: minimal server copy (Fabric API + the custom jars only, flat, offline) + Loom `runClient --args="--quickPlayMultiplayer localhost:<port>"`, run in the mod's own folder (e.g. `explosives-mod`), + a temporary client hook that sends commands and calls `Screenshot.grab` on a tick schedule (removed after testing). A visible game window opens; keep hands off it.
+- Visual checks that worked: minimal server copy (Fabric API + the custom jars only, flat, offline) + Loom `runClient --args="--quickPlayMultiplayer localhost:<port>"`, run in the mod's own folder (e.g. `explosives-mod`), + a temporary client hook that sends commands and calls `Screenshot.grab` on a tick schedule (removed after testing). A visible game window opens; keep hands off it. Production client jars work in the dev client (26.x is unobfuscated): copy the pack into `run/mods` (minus fabric-api, which Loom provides) to test against the real client set. `run/options.txt` needs `onboardAccessibility:false` or quick-play never starts. 26.2 client names: `gui.setScreen` / `gui.screen()`, `gameMode.handleContainerInput(..., ContainerInput.QUICK_MOVE, ...)`, `gameRenderer.mainRenderTarget()`.
 
 ### Open items
-- Logan (owns the zip): rebuild `dist/Season6_mods.zip` with `season6-1.9.0.jar` + `explosives-1.0.0.jar` (remove every other season6 jar). Clients without `explosives` can't join (unknown registry entries).
-- In-game check with real players: jumping on crops as a player (only mobs were tested headless), anvil with a Mending book + elytra (only `/enchant` was tested headless; both use `canEnchant`), grenade throw feel, how dark it gets under the cloud with Iris shaders on, Bomb balance (one bomb = 8 grenades = 32 C4 = 1,152 diamonds + a nether star).
-- Decide whether to commit the local `server.properties` edits (shared file: agree with Logan first).
+- Logan (owns the zip): add `backpack-1.0.0.jar` to `dist/Season6_mods.zip` (optional on clients: without it you can still join and use `/backpack`, but there's no panel in the E screen).
+- In-game check with real players: jumping on crops as a player (only mobs were tested headless), anvil with a Mending book + elytra (only `/enchant` was tested headless; both use `canEnchant`), backpack with a vanilla client (should get no panel and still use `/backpack`) and the creative inventory tab (both untested in Season 6), grenade throw feel, how dark it gets under the cloud with Iris shaders on, Bomb balance (one bomb = 8 grenades = 32 C4 = 1,152 diamonds + a nether star).
 - Logan's open item about `.gitignore` runtime noise (`logs/`, `usercache.json`, `ops.json`, `.mixin.out/`) is still open; only `world/` was added.
 
 ## Log (append-only, newest at the bottom)
@@ -121,3 +131,18 @@ TNT stays vanilla. Each tier is TNT scaled by numbers (not "several TNT side by 
 
 - 10 endermen penned on grass for 60 s picked up nothing either way (not a sensitive test); the tag check is what matters (vanilla `EnderMan` take-block goal requires that tag). 0 errors/warnings with the mods.
 - Installed in server `mods/` + `config/nocroptrample.json` (defaults).
+
+### 2026-11-29: backpack mod (backpack 1.0.0), CLAUDE.md conflict fix
+- Rebased `ayrton` on master (Logan's angling + volcano work). The rebase left conflict markers in `CLAUDE.md`'s custom-mod table, and they were committed and pushed in `f874535`. Fixed: the table now has season6, explosives, angling, no_elytra_mending and backpack.
+- Ported the Season 5 backpack into its own mod `backpack` (`backpack-mod/`, see "Backpack" above). Mixin targets were checked against every Season 6 server and client mod first (Collective, PuzzlesLib, Alex's Mobs, Lithium, ImmersiveUI, ShatterLib, CreativeCore, EclipseUI): no conflicts.
+- Tested with a throwaway server (scratch folder, port 25566, all Season 6 server mods plus backpack) and a Loom dev client running the full `.minecraft-season6` client pack (minus fabric-api), scripted by a temporary tick hook (removed afterwards). All checks passed, 0 errors:
+  - Handshake: the client menu has 73 slots.
+  - Overflow: with the inventory full of stone, `/give` diamonds + golden apples landed in backpack slots 0-1, and `data get entity @s backpack_items` showed them.
+  - Shift-click: backpack → inventory (blocked while the inventory is full) and inventory → backpack both work; an iron chestplate still equips.
+  - `/backpack` and sneak + F open a 27-slot chest window, and F doesn't swap hands.
+  - Death: the backpack's diamonds and golden apples dropped, the Curse of Vanishing sword didn't, and the backpack was empty after respawn.
+  - Restart: 7 emeralds in the backpack survived `/stop` and a new server start.
+  - Screenshots: the panel renders above the inventory with ImmersiveUI/EclipseUI/Sodium/Iris loaded.
+- The dev client's `run/` needs `options.txt` with `onboardAccessibility:false`. With a fresh `run/`, the accessibility onboarding screen blocks `--quickPlayMultiplayer` (the client sits on the title screen forever). The explosives `run/options.txt` works.
+- Installed: server `mods/backpack-1.0.0.jar`; `.minecraft-season6\mods` + `backpack-1.0.0.jar`. Also removed a stale `season6-1.9.0.jar` that sat next to `season6-1.14.0.jar` there (duplicate mod crash), backed up to `mods_backup\2026-11-29_21-15-41`.
+- Piping `stop` into the server console logs "An unexpected error occurred while trying to execute that command" after the save. It already happened before the backpack (2026-11-27 log) and is harmless.

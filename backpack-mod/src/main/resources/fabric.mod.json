@@ -1,0 +1,21 @@
+{
+	"schemaVersion": 1,
+	"id": "backpack",
+	"version": "${version}",
+	"name": "Season 6 Backpack",
+	"description": "A personal 27-slot backpack per player: /backpack, /bp or sneak + F, items that don't fit in the inventory go into it, drops on death. With the mod on the client too, the backpack is a panel above the inventory screen.",
+	"authors": ["Ayrton"],
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["net.season6.backpack.BackpackMod"],
+		"client": ["net.season6.backpack.client.BackpackClient"]
+	},
+	"mixins": ["backpack.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"fabric-api": "*",
+		"minecraft": "~26.2",
+		"java": ">=25"
+	}
+}
