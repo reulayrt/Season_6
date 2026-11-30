@@ -1,0 +1,1 @@
+{"rod":"angling:freshwater_rod","weight":30,"name":"angling.fish.small_catfish","item":{"id":"alexsmobs:raw_catfish"},"difficulty":{"stars":1,"clicks":12,"drain":0.03,"seconds":10},"conditions":{"not_biomes":["#minecraft:is_ocean","#minecraft:is_deep_ocean","#minecraft:is_beach"]}}

@@ -1,0 +1,1 @@
+{"rod":"angling:reef_rod","weight":8,"loot_filter":{"table":"minecraft:gameplay/fishing/fish","items":["fishofthieves:ancientscale"]},"difficulty":{"stars":4,"clicks":36,"drain":0.065,"seconds":13},"conditions":{"biomes":["#minecraft:is_ocean","#minecraft:is_beach"]}}

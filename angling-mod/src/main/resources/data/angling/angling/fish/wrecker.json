@@ -1,0 +1,1 @@
+{"rod":"angling:deep_sea_rod","weight":12,"loot_filter":{"table":"minecraft:gameplay/fishing/fish","items":["fishofthieves:wrecker"]},"difficulty":{"stars":3,"clicks":28,"drain":0.05,"seconds":12},"conditions":{"biomes":["#minecraft:is_ocean","#minecraft:is_beach"]}}

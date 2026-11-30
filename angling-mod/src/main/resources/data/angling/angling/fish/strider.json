@@ -1,0 +1,1 @@
+{"rod":"angling:magma_rod","weight":10,"entity":"minecraft:strider","difficulty":{"stars":3,"clicks":28,"drain":0.05,"seconds":12},"conditions":{"fluid":"lava","biomes":["#minecraft:is_nether"]}}

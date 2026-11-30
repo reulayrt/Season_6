@@ -1,0 +1,1 @@
+{"rod":"angling:reef_rod","weight":25,"loot_filter":{"table":"minecraft:gameplay/fishing/fish","items":["fishofthieves:splashtail"]},"difficulty":{"stars":1,"clicks":12,"drain":0.03,"seconds":10},"conditions":{"biomes":["#minecraft:is_ocean","#minecraft:is_beach"]}}

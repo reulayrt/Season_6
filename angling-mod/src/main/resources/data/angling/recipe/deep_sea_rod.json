@@ -1,0 +1,8 @@
+{
+  "fabric:load_conditions": [ { "condition": "fabric:all_mods_loaded", "values": [ "alexsmobs" ] } ],
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": { "I": "minecraft:diamond", "#": "minecraft:stick", "X": "minecraft:string", "B": "alexsmobs:shark_tooth" },
+  "pattern": [ "I #", " #X", "B X" ],
+  "result": { "id": "angling:deep_sea_rod" }
+}

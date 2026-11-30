@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": { "I": "minecraft:iron_ingot", "#": "minecraft:stick", "X": "minecraft:string", "B": "minecraft:stick" },
+  "pattern": [ "I #", " #X", "B X" ],
+  "result": { "id": "angling:freshwater_rod" }
+}

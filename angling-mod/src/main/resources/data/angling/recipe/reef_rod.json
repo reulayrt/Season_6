@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": { "I": "minecraft:gold_ingot", "#": "minecraft:stick", "X": "minecraft:string", "B": "minecraft:prismarine_shard" },
+  "pattern": [ "I #", " #X", "B X" ],
+  "result": { "id": "angling:reef_rod" }
+}

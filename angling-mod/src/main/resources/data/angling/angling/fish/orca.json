@@ -1,0 +1,1 @@
+{"rod":"angling:deep_sea_rod","weight":5,"entity":"alexsmobs:orca","boat_items":[{"id":"minecraft:cod","min":3,"max":6},{"id":"minecraft:salmon","min":2,"max":4}],"difficulty":{"stars":5,"clicks":45,"drain":0.08,"seconds":15},"conditions":{"biomes":["minecraft:cold_ocean","minecraft:deep_cold_ocean","minecraft:frozen_ocean","minecraft:deep_frozen_ocean"]}}

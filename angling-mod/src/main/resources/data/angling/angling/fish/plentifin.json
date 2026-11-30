@@ -1,0 +1,1 @@
+{"rod":"angling:reef_rod","weight":15,"loot_filter":{"table":"minecraft:gameplay/fishing/fish","items":["fishofthieves:plentifin"]},"difficulty":{"stars":2,"clicks":20,"drain":0.04,"seconds":11},"conditions":{"biomes":["#minecraft:is_ocean","#minecraft:is_beach"]}}

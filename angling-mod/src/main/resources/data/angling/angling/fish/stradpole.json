@@ -1,0 +1,1 @@
+{"rod":"angling:magma_rod","weight":20,"name":"entity.alexsmobs.stradpole","item":{"id":"alexsmobs:stradpole_bucket"},"difficulty":{"stars":2,"clicks":20,"drain":0.04,"seconds":11},"conditions":{"fluid":"lava","biomes":["#minecraft:is_nether"]}}

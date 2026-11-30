@@ -50,6 +50,7 @@ Rules:
 - **Vet every jar**: read `fabric.mod.json` (`environment`, `depends` minecraft/fabricloader/fabric-api, library deps) before installing.
 - **Test directly on the server** (no single-player step; git is the safety net): drop into `mods/`, boot, read the log. Restart the server for any mod/config change.
 - **Headless boot tests use a throwaway world**, never the real `world/`: `java -Xmx8G -jar fabric-server-launch.jar --universe <scratch dir> --world <name> nogui`, feed commands on stdin (`locate`, `forceload`, `execute if block`, marker entities + `data get` for heights), then `stop`. `kill @e[type=marker]` between runs.
+  - Run it from a **scratch server folder**, not the repo root: copy `fabric-server-launch.jar`, `fabric-server-launcher.properties`, `server.jar`, `eula.txt`, junction `libraries/ versions/ mods/ config/` to the repo (`New-Item -ItemType Junction`), and give it its own `server.properties` with `server-port=25566`, `pause-when-empty-seconds=0`, `online-mode=false`. From the repo root a test server takes port 25565 and locks `logs/latest.log` (the real server then fails with "FAILED TO BIND TO PORT"), and with no players the server pauses after 60 s, freezing anything you're testing (disasters, timers).
 - Prefer datapack JSON over Java for custom content where possible (enchantments, loot tables, trims, tags, advancements, worldgen are data-driven).
 - Back up or regenerate the world when testing mods that add content.
 
@@ -59,8 +60,9 @@ Each custom mod is its own Fabric project, mod id and jar, so `mods/` shows whic
 
 | Folder | Mod id → jar | Contains | Owner |
 | --- | --- | --- | --- |
-| `season6-mod/` | `season6` → `season6-<v>.jar` | Seaworthy boat patches, volcano worldgen, volcanic ash cloud for Disasterpiece eruptions (column, canopy, dark sky + ashfall until morning, ash night) | Logan |
+| `season6-mod/` | `season6` → `season6-<v>.jar` | Seaworthy boat patches, volcano worldgen (rare, ~8000 blocks apart), Disasterpiece patches (eruptions only at our volcanoes, plinian only), volcanic ash cloud (column, canopy, dark sky + ash snow until morning, ash night) | Logan |
 | `explosives-mod/` | `explosives` → `explosives-<v>.jar` | Super TNT, C4, Grenade, Bomb, explosion effects, mushroom cloud | Ayrton |
+| `angling-mod/` | `angling` → `angling-<v>.jar` | Special fishing rods (Freshwater, Reef, Deep-Sea, Magma) for Alex's Mobs + Fish of Thieves fish, reel-fight minigame, rod enchantments, Live Well boat tank; fish defined in `data/angling/angling/fish/*.json` | Logan |
 
 - **New feature = new mod.** Don't add a new feature to an existing custom mod. Create `<modid>-mod/` at the repo root (copy the Gradle scaffold from an existing one: `gradlew*`, `gradle/wrapper/`, `settings.gradle`, `build.gradle`, `gradle.properties`, `.gitignore`) and add a row to the table above. In it:
   - mod id = jar name = resource namespace (`explosives` → `explosives-1.0.0.jar`, `explosives:bomb`, `assets/explosives/`, `data/explosives/`);
@@ -79,6 +81,9 @@ Each custom mod is its own Fabric project, mod id and jar, so `mods/` shows whic
 - A leftover hidden client `javaw.exe` can lock `.minecraft\libraries` and break the Fabric installer: end it in Task Manager → Details.
 - `meta.fabricmc.net` occasionally times out; just retry.
 - Shaders (e.g. Photon) ignore the brightness slider; adjust in the shader's settings.
+- Shader packs draw their own sky and lighting: environment-attribute changes (`SKY_COLOR`, `FOG_COLOR`, `SKY_LIGHT_FACTOR`, as used by the mushroom cloud / ash cloud darkness) don't show with Photon. Photon follows weather: Iris's `rainStrength` (`CommonUniforms.getRainStrength`; season6's `mixin.client.iris.CommonUniformsMixin` raises it under the ash cloud, shader only). Logan plays with Photon.
+- 26.2 particles: each `ParticleRenderType` group holds at most 16,384 particles and refuses new ones at random above 12,288; all vanilla-style quad particles share one group, so a big effect (Disasterpiece eruption, explosions) can starve others. A custom `ParticleRenderType` gets its own group but only renders if added to `ParticleEngine.RENDER_ORDER` (see season6 `AshGroups` + `mixin.client.ParticleEngineMixin`; Iris, Particle Rain, Subtle Effects and BadOptimizations also patch `ParticleEngine`, so use MixinExtras `@ModifyExpressionValue`, not `@Redirect`).
+- Disasterpiece: `/disaster summon <category> <type> <variant> [x y z]`; coordinates need a variant word first. "Lahars", "Earthquake swarm" etc. are traits (`disaster-traits`), not types; `twists` = "a second one strikes nearby".
 - 26.2 code: `Items.COPPER_BLOCK` is a `WeatheringCopperCollection` (use `.asList()`); `CompoundTag.getInt` returns Optional (use `getIntOr`); `Identifier`, not `ResourceLocation`.
 - Pushing needs collaborator access on `reulayrt/Season_6`; a 403 means the account isn't a collaborator (or the cached token lacks repo scope).
 

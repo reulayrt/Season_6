@@ -1,0 +1,8 @@
+{
+  "model": {
+    "type": "minecraft:condition",
+    "property": "minecraft:fishing_rod/cast",
+    "on_false": { "type": "minecraft:model", "model": "angling:item/magma_rod" },
+    "on_true": { "type": "minecraft:model", "model": "angling:item/magma_rod_cast" }
+  }
+}
