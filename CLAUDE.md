@@ -62,7 +62,11 @@ Each custom mod is its own Fabric project, mod id and jar, so `mods/` shows whic
 | --- | --- | --- | --- |
 | `season6-mod/` | `season6` → `season6-<v>.jar` | Seaworthy boat patches, volcano worldgen (rare, ~8000 blocks apart), Disasterpiece patches (eruptions only at our volcanoes, plinian only), volcanic ash cloud (column, canopy, dark sky + ash snow until morning, ash night) | Logan |
 | `explosives-mod/` | `explosives` → `explosives-<v>.jar` | Super TNT, C4, Grenade, Bomb, explosion effects, mushroom cloud | Ayrton |
+<<<<<<< HEAD
 | `angling-mod/` | `angling` → `angling-<v>.jar` | Special fishing rods (Freshwater, Reef, Deep-Sea, Magma) for Alex's Mobs + Fish of Thieves fish, reel-fight minigame, rod enchantments, Live Well boat tank; fish defined in `data/angling/angling/fish/*.json` | Logan |
+=======
+| `no_elytra_mending-mod/` | `no_elytra_mending` → `no_elytra_mending-<v>.jar` | Mending can't be applied to an elytra (server only) | Ayrton |
+>>>>>>> 4495a58 (No enderman grief, no crop trampling, no Mending on elytras)
 
 - **New feature = new mod.** Don't add a new feature to an existing custom mod. Create `<modid>-mod/` at the repo root (copy the Gradle scaffold from an existing one: `gradlew*`, `gradle/wrapper/`, `settings.gradle`, `build.gradle`, `gradle.properties`, `.gitignore`) and add a row to the table above. In it:
   - mod id = jar name = resource namespace (`explosives` → `explosives-1.0.0.jar`, `explosives:bomb`, `assets/explosives/`, `data/explosives/`);
