@@ -1,0 +1,21 @@
+{
+	"schemaVersion": 1,
+	"id": "wide_hotbar",
+	"version": "${version}",
+	"name": "Season 6 Wide Hotbar",
+	"description": "The hotbar has 15 slots instead of 9: six extra slots on the right of the hotbar, drawn wider on screen. Works in survival and creative. Needs the mod on the server and the client; players without it keep the vanilla 9-slot hotbar.",
+	"authors": ["Ayrton"],
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["net.season6.wide_hotbar.WideHotbarMod"],
+		"client": ["net.season6.wide_hotbar.client.WideHotbarClient"]
+	},
+	"mixins": ["wide_hotbar.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"fabric-api": "*",
+		"minecraft": "~26.2",
+		"java": ">=25"
+	}
+}
