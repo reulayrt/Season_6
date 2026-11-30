@@ -1,22 +1,60 @@
 package net.season6.wide_hotbar.mixin;
 
 import net.minecraft.core.NonNullList;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.season6.wide_hotbar.ExtraMenuHolder;
+import net.season6.wide_hotbar.ToolSlot;
 import net.season6.wide_hotbar.WideHotbar;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(AbstractContainerMenu.class)
-abstract class AbstractContainerMenuMixin {
+/** Priority 1100: our storage-menu slots go after the backpack's (default priority) on client and server alike. */
+@Mixin(value = AbstractContainerMenu.class, priority = 1100)
+abstract class AbstractContainerMenuMixin implements ExtraMenuHolder {
+	@Unique
+	private int wide_hotbar$firstExtraSlot = -1;
+
+	@Shadow
+	protected abstract Slot addSlot(Slot slot);
+
+	@Override
+	public int wide_hotbar$getFirstExtraSlot() {
+		return this.wide_hotbar$firstExtraSlot;
+	}
+
+	@Override
+	public void wide_hotbar$setFirstExtraSlot(final int slot) {
+		this.wide_hotbar$firstExtraSlot = slot;
+	}
+
+	/** Storage menus (chests etc.) get hotbar slots 10-15 and the tool slots after the player inventory (and backpack). */
+	@Inject(method = "addStandardInventorySlots", at = @At("RETURN"))
+	private void wide_hotbar$addStorageSlots(final Container container, final int left, final int top, final CallbackInfo ci) {
+		AbstractContainerMenu self = (AbstractContainerMenu) (Object) this;
+		if (!WideHotbar.isStorageMenu(self) || !(container instanceof Inventory inventory) || !WideHotbar.enabled(inventory.player)) {
+			return;
+		}
+		this.wide_hotbar$firstExtraSlot = self.slots.size();
+		// Real positions are set by the screen.
+		for (int i = 0; i < WideHotbar.EXTRA_SIZE; i++) {
+			this.addSlot(new Slot(inventory, WideHotbar.FIRST_EXTRA_INDEX + i, -2000, -2000));
+		}
+		for (int i = 0; i < WideHotbar.TOOL_SIZE; i++) {
+			this.addSlot(new ToolSlot(inventory, WideHotbar.FIRST_TOOL_INDEX + i, -2000, -2000));
+		}
+	}
+
 	@Shadow
 	@Final
 	public NonNullList<Slot> slots;

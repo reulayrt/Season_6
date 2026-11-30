@@ -24,7 +24,7 @@ import net.minecraft.world.entity.player.Player;
  */
 public final class BackpackNetworking {
 	/** Bump the channel name whenever the slot layout changes, so mismatched versions fall back to vanilla. */
-	public static final Identifier HELLO_ID = Identifier.fromNamespaceAndPath(BackpackMod.MOD_ID, "hello_v1");
+	public static final Identifier HELLO_ID = Identifier.fromNamespaceAndPath(BackpackMod.MOD_ID, "hello_v2");
 
 	/** Players whose client has the mod (server side). */
 	private static final Set<UUID> MODDED_CLIENTS = ConcurrentHashMap.newKeySet();

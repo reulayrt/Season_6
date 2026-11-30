@@ -8,13 +8,18 @@
 		"ItemEntityMixin",
 		"PlayerMixin",
 		"ServerGamePacketListenerImplMixin",
-		"ServerPlayerMixin"
+		"ServerPlayerMixin",
+		"SlotAccessor",
+		"StorageMenuMixin",
+		"StorageQuickMoveMixin"
 	],
 	"client": [
 		"client.AbstractContainerScreenMixin",
 		"client.AbstractRecipeBookScreenMixin",
 		"client.CreativeModeInventoryScreenMixin",
-		"client.InventoryScreenMixin"
+		"client.InventoryScreenMixin",
+		"client.MenuScreensMixin",
+		"client.StorageScreenBackgroundMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

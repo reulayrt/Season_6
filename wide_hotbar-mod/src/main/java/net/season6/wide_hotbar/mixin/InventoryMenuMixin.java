@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * slots 10-15 are 73..78 and tool slots 79..84 with the backpack (46..57 without it).
  */
 @Mixin(value = InventoryMenu.class, priority = 1100)
-abstract class InventoryMenuMixin implements ExtraMenuHolder {
+abstract class InventoryMenuMixin {
 	/** Slot position in the survival inventory screen; the screen moves them to wherever the panel fits. */
 	@Unique
 	private static final int SLOT_X = 176 + 2 + 8;
@@ -31,21 +31,13 @@ abstract class InventoryMenuMixin implements ExtraMenuHolder {
 	@Unique
 	private static final int TOOL_Y = 30;
 
-	@Unique
-	private int wide_hotbar$firstExtraSlot = -1;
-
-	@Override
-	public int wide_hotbar$getFirstExtraSlot() {
-		return this.wide_hotbar$firstExtraSlot;
-	}
-
 	@Inject(method = "<init>", at = @At("TAIL"))
 	private void wide_hotbar$addExtraSlots(final Inventory inventory, final boolean active, final Player owner, final CallbackInfo ci) {
 		if (!WideHotbar.enabled(owner)) {
 			return;
 		}
 		InventoryMenu self = (InventoryMenu) (Object) this;
-		this.wide_hotbar$firstExtraSlot = self.slots.size();
+		((ExtraMenuHolder) this).wide_hotbar$setFirstExtraSlot(self.slots.size());
 		AbstractContainerMenuAccessor menu = (AbstractContainerMenuAccessor) this;
 		for (int i = 0; i < WideHotbar.EXTRA_SIZE; i++) {
 			menu.wide_hotbar$addSlot(new Slot(inventory, WideHotbar.FIRST_EXTRA_INDEX + i, SLOT_X + i * 18, SLOT_Y));

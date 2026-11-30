@@ -8,7 +8,10 @@ import net.minecraft.world.ItemStackWithSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.DispenserMenu;
+import net.minecraft.world.inventory.HopperMenu;
+import net.minecraft.world.inventory.ShulkerBoxMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.ValueInput;
@@ -122,9 +125,17 @@ public final class WideHotbar {
 		return ((ExtraSlotsHolder) inventory).wide_hotbar$getExtras();
 	}
 
-	/** Menu index of the first added slot in this player's InventoryMenu (hotbar 10-15, then tools 1-6), or -1. */
+	/** Menu index of the first added slot (hotbar 10-15, then tools 1-6) in an InventoryMenu or storage menu, or -1. */
 	public static int firstMenuSlot(final AbstractContainerMenu menu) {
-		return menu instanceof InventoryMenu && menu instanceof ExtraMenuHolder holder ? holder.wide_hotbar$getFirstExtraSlot() : -1;
+		return ((ExtraMenuHolder) menu).wide_hotbar$getFirstExtraSlot();
+	}
+
+	/**
+	 * Storage screens that also show the added slots: chests of every size (incl. ender chest, barrel, chest
+	 * boats/minecarts), shulker boxes, hoppers, dispensers/droppers. Same list as the backpack mod's.
+	 */
+	public static boolean isStorageMenu(final AbstractContainerMenu menu) {
+		return menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu || menu instanceof HopperMenu || menu instanceof DispenserMenu;
 	}
 
 	public static boolean isAddedMenuSlot(final AbstractContainerMenu menu, final int slot) {

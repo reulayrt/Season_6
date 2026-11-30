@@ -14,7 +14,8 @@ import net.season6.wide_hotbar.mixin.SlotAccessor;
  * <li>hotbar slots 10-15: attached to the right of the window on the hotbar row. If a 6-wide row doesn't fit on
  * screen (e.g. recipe book open at a high GUI scale) it becomes 3x2, then 2x3, then one column, filled left to right,
  * top to bottom, last row on the hotbar row;</li>
- * <li>tool slots 1-6: a column left of the window (and left of the recipe book's tabs when the book is open).</li>
+ * <li>tool slots 1-6: one column left of the window, its last slot on the hotbar row (and left of the recipe book's
+ * tabs when the book is open).</li>
  * </ul>
  * Slot positions are set every frame ({@code Slot.x/y} made mutable by {@link SlotAccessor}).
  */
@@ -56,9 +57,11 @@ public final class SlotPanels {
 		}
 	}
 
-	/** Implemented by the screens that show panels: the current ones (empty = none). */
+	/** Implemented by every AbstractContainerScreen through a mixin: the panels currently shown (empty = none). */
 	public interface Holder {
 		List<Layout> wide_hotbar$getPanels();
+
+		void wide_hotbar$setPanels(List<Layout> panels);
 	}
 
 	/** Implemented by AbstractRecipeBookScreen. */
@@ -91,6 +94,11 @@ public final class SlotPanels {
 	public static int toolColumnX(final int leftPos, final int leftmost) {
 		int screenX = Math.min(leftPos, leftmost) - GAP - COLUMN_WIDTH;
 		return Math.max(screenX, 0) - leftPos;
+	}
+
+	/** The tool column: 6 slots, the last one on the hotbar row. */
+	public static Layout toolColumn(final int leftPos, final int leftmost, final int hotbarY) {
+		return Layout.column(toolColumnX(leftPos, leftmost), hotbarY - (WideHotbar.TOOL_SIZE - 1) * 18, WideHotbar.TOOL_SIZE);
 	}
 
 	public static void place(final Slot slot, final Layout layout, final int n) {

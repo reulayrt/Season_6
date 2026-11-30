@@ -30,7 +30,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * would put elsewhere, so they are moved every frame.
  */
 @Mixin(CreativeModeInventoryScreen.class)
-abstract class CreativeModeInventoryScreenMixin extends AbstractContainerScreen<CreativeModeInventoryScreen.ItemPickerMenu> implements SlotPanels.Holder {
+abstract class CreativeModeInventoryScreenMixin extends AbstractContainerScreen<CreativeModeInventoryScreen.ItemPickerMenu> {
 	/** y of the creative window's hotbar row. */
 	@Unique
 	private static final int HOTBAR_Y = 112;
@@ -45,28 +45,19 @@ abstract class CreativeModeInventoryScreenMixin extends AbstractContainerScreen<
 	@Shadow
 	private boolean hasClickedOutside;
 
-	@Unique
-	private List<SlotPanels.Layout> wide_hotbar$panels = List.of();
-
 	private CreativeModeInventoryScreenMixin(final CreativeModeInventoryScreen.ItemPickerMenu menu, final Inventory inventory, final Component title) {
 		super(menu, inventory, title);
 	}
 
-	@Override
-	public List<SlotPanels.Layout> wide_hotbar$getPanels() {
-		return this.wide_hotbar$panels;
-	}
-
 	@Inject(method = "extractBackground", at = @At("TAIL"))
 	private void wide_hotbar$drawPanels(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a, final CallbackInfo ci) {
+		SlotPanels.Holder holder = (SlotPanels.Holder) this;
 		if (!WideHotbarClient.enabled() || this.minecraft.player == null) {
-			this.wide_hotbar$panels = List.of();
+			holder.wide_hotbar$setPanels(List.of());
 			return;
 		}
 		SlotPanels.Layout wing = SlotPanels.hotbarWing(this.width, this.leftPos, this.imageWidth, HOTBAR_Y);
-		SlotPanels.Layout tools = SlotPanels.Layout.column(
-			SlotPanels.toolColumnX(this.leftPos, Integer.MAX_VALUE), HOTBAR_Y - (WideHotbar.TOOL_SIZE - 1) * 18, WideHotbar.TOOL_SIZE
-		);
+		SlotPanels.Layout tools = SlotPanels.toolColumn(this.leftPos, Integer.MAX_VALUE, HOTBAR_Y);
 		boolean placed = false;
 		boolean inventoryTab = selectedTab.getType() == CreativeModeTab.Type.INVENTORY;
 		int first = WideHotbar.firstMenuSlot(this.minecraft.player.inventoryMenu);
@@ -86,15 +77,15 @@ abstract class CreativeModeInventoryScreenMixin extends AbstractContainerScreen<
 			}
 			placed = true;
 		}
-		this.wide_hotbar$panels = placed ? List.of(wing, tools) : List.of();
-		for (SlotPanels.Layout panel : this.wide_hotbar$panels) {
+		holder.wide_hotbar$setPanels(placed ? List.of(wing, tools) : List.of());
+		for (SlotPanels.Layout panel : holder.wide_hotbar$getPanels()) {
 			SlotPanels.draw(graphics, panel, this.leftPos, this.topPos);
 		}
 	}
 
 	@Inject(method = "hasClickedOutside", at = @At("HEAD"), cancellable = true)
 	private void wide_hotbar$panelsAreInside(final double mx, final double my, final int xo, final int yo, final CallbackInfoReturnable<Boolean> cir) {
-		if (SlotPanels.anyContains(this.wide_hotbar$panels, mx, my, xo, yo)) {
+		if (SlotPanels.anyContains(((SlotPanels.Holder) this).wide_hotbar$getPanels(), mx, my, xo, yo)) {
 			this.hasClickedOutside = false;
 			cir.setReturnValue(false);
 		}

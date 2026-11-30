@@ -6,7 +6,11 @@ import net.minecraft.world.ItemStackWithSlot;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.DispenserMenu;
+import net.minecraft.world.inventory.HopperMenu;
+import net.minecraft.world.inventory.ShulkerBoxMenu;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
@@ -44,6 +48,26 @@ public final class Backpack {
 	public static SimpleContainer get(final Player player) {
 		return ((BackpackHolder) player).backpack$getBackpack();
 	}
+
+	/**
+	 * Storage screens that also show the backpack (as a panel right of the window): chests of every size (incl. ender
+	 * chest, barrel, chest boats/minecarts), shulker boxes, hoppers, dispensers/droppers.
+	 */
+	public static boolean isStorageMenu(final AbstractContainerMenu menu) {
+		return menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu || menu instanceof HopperMenu || menu instanceof DispenserMenu;
+	}
+
+	/** Menu index of the first backpack slot in a storage menu, or -1. */
+	public static int firstStorageMenuSlot(final AbstractContainerMenu menu) {
+		return ((BackpackMenu) menu).backpack$getFirstSlot();
+	}
+
+	/**
+	 * Set on the client while it builds the menu for a screen titled with our backpack title (the /backpack chest
+	 * window): that chest already shows the backpack, so it gets no second backpack panel. The server decides the same
+	 * by the chest's container.
+	 */
+	public static volatile boolean openingOwnBackpackScreen = false;
 
 	public static boolean menuHasBackpack(final InventoryMenu menu) {
 		return menu.slots.size() >= END_MENU_SLOT;
