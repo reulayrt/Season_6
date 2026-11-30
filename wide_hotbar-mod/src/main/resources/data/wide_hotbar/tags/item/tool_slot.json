@@ -1,0 +1,22 @@
+{
+	"replace": false,
+	"values": [
+		"#minecraft:pickaxes",
+		"#minecraft:axes",
+		"#minecraft:shovels",
+		"#minecraft:hoes",
+		"#minecraft:swords",
+		"#minecraft:spears",
+		"minecraft:mace",
+		"minecraft:bow",
+		"minecraft:crossbow",
+		"minecraft:trident",
+		"minecraft:fishing_rod",
+		"minecraft:shears",
+		"minecraft:brush",
+		{"id": "angling:freshwater_rod", "required": false},
+		{"id": "angling:reef_rod", "required": false},
+		{"id": "angling:deep_sea_rod", "required": false},
+		{"id": "angling:magma_rod", "required": false}
+	]
+}

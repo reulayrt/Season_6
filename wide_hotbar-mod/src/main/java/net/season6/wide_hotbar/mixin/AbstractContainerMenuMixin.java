@@ -22,14 +22,15 @@ abstract class AbstractContainerMenuMixin {
 	public NonNullList<Slot> slots;
 
 	/**
-	 * Hotbar keys for slots 10-15 over a slot in any container: vanilla only accepts buttons 0..8 and 40 (offhand) for
-	 * a swap, so do the same swap with the extra slot's inventory index (copy of vanilla's SWAP branch).
+	 * Hotbar keys for slots 10-15 and the tool slots over a slot in any container: vanilla only accepts buttons 0..8 and
+	 * 40 (offhand) for a swap, so do the same swap with the added slot's inventory index (copy of vanilla's SWAP
+	 * branch). A tool slot never receives a non-tool.
 	 */
 	@Inject(method = "doClick", at = @At("HEAD"), cancellable = true)
 	private void wide_hotbar$swapWithExtraSlot(
 		final int slotIndex, final int buttonNum, final ContainerInput containerInput, final Player player, final CallbackInfo ci
 	) {
-		if (containerInput != ContainerInput.SWAP || !WideHotbar.isExtra(buttonNum) || !WideHotbar.enabled(player)) {
+		if (containerInput != ContainerInput.SWAP || !WideHotbar.isAdded(buttonNum) || !WideHotbar.enabled(player)) {
 			return;
 		}
 		ci.cancel();
@@ -41,6 +42,9 @@ abstract class AbstractContainerMenuMixin {
 		Slot target = this.slots.get(slotIndex);
 		ItemStack targetItemStack = target.getItem();
 		if (source.isEmpty() && targetItemStack.isEmpty()) {
+			return;
+		}
+		if (WideHotbar.isTool(buttonNum) && !targetItemStack.isEmpty() && !WideHotbar.isToolItem(targetItemStack)) {
 			return;
 		}
 		if (source.isEmpty()) {

@@ -17,9 +17,11 @@
 		"client.ClientPacketListenerMixin",
 		"client.CreativeModeInventoryScreenMixin",
 		"client.HudAccessor",
+		"client.HudMixin",
 		"client.InventoryScreenMixin",
 		"client.ItemPickerMenuMixin",
-		"client.MouseHandlerMixin"
+		"client.MouseHandlerMixin",
+		"client.OptionsMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

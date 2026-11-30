@@ -27,12 +27,12 @@ abstract class PlayerMixin {
 		WideHotbar.load(this.getInventory(), input);
 	}
 
-	/** A player who last played with the mod but joins without it (or with an old version) starts on slot 1. */
+	/** A player who last played with the mod but joins without it (or with an old version) starts on hotbar slot 1. */
 	@ModifyArg(
 		method = "readAdditionalSaveData",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Inventory;setSelectedSlot(I)V")
 	)
 	private int wide_hotbar$loadSelectedSlot(final int slot) {
-		return WideHotbar.isExtra(slot) && !WideHotbar.enabled((Player) (Object) this) ? 0 : slot;
+		return WideHotbar.isAdded(slot) && !WideHotbar.enabled((Player) (Object) this) ? 0 : slot;
 	}
 }
