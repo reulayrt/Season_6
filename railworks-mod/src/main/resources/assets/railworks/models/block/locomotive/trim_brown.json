@@ -1,0 +1,1 @@
+{ "parent": "railworks:block/locomotive/trim_template", "textures": { "band": "minecraft:block/brown_concrete", "roof": "minecraft:block/brown_concrete" } }

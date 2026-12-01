@@ -1,0 +1,6 @@
+{
+  "locomotive.horn": {
+    "sounds": [ { "name": "railworks:locomotive_horn" } ],
+    "subtitle": "subtitles.railworks.locomotive.horn"
+  }
+}

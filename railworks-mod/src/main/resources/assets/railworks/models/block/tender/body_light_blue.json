@@ -1,0 +1,1 @@
+{ "parent": "railworks:block/tender/body_template", "textures": { "paint": "minecraft:block/light_blue_concrete" } }

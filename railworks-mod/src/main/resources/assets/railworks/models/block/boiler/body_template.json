@@ -1,0 +1,5 @@
+{ "textures": { "particle": "#paint" },
+  "elements": [
+    { "from": [2, 3, -2], "to": [14, 16, 18], "faces": { "down": { "texture": "#paint" }, "up": { "texture": "#paint" }, "north": { "texture": "#paint" }, "south": { "texture": "#paint" }, "west": { "texture": "#paint" }, "east": { "texture": "#paint" } } }
+  ]
+}

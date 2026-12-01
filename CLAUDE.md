@@ -66,6 +66,7 @@ Each custom mod is its own Fabric project, mod id and jar, so `mods/` shows whic
 | `no_elytra_mending-mod/` | `no_elytra_mending` → `no_elytra_mending-<v>.jar` | Mending can't be applied to an elytra (server only) | Ayrton |
 | `backpack-mod/` | `backpack` → `backpack-<v>.jar` | 27-slot personal backpack (`/backpack`, `/bp`, sneak + F, overflow pickup, drops on death); on modded clients a panel above the inventory screen and beside chest/shulker/hopper/dispenser screens (port of the Season 5 backpack) | Ayrton |
 | `wide_hotbar-mod/` | `wide_hotbar` → `wide_hotbar-<v>.jar` | 15-slot hotbar (6 extra real slots right of slot 9) + 6 tool slots above its left end (tools only: `#wide_hotbar:tool_slot`), wider HUD with hearts/armour above the tool row and food at the right end, panels in the inventory, creative and chest-type screens, keys 1 = tool slot 1, 2..0 = hotbar 1-9; clients without the jar keep 9 slots | Ayrton |
+| `railworks-mod/` | `railworks` → `railworks-<v>.jar` | Faster minecarts (improved minecart physics for every cart, 60 b/s cap, speed-based drag, Momentum I-IV enchantment) and trains (locomotive, boiler car, tender, cargo car, passenger car, chain coupling, station rail) | Logan |
 
 - **New feature = new mod.** Don't add a new feature to an existing custom mod. Create `<modid>-mod/` at the repo root (copy the Gradle scaffold from an existing one: `gradlew*`, `gradle/wrapper/`, `settings.gradle`, `build.gradle`, `gradle.properties`, `.gitignore`) and add a row to the table above. In it:
   - mod id = jar name = resource namespace (`explosives` → `explosives-1.0.0.jar`, `explosives:bomb`, `assets/explosives/`, `data/explosives/`);
@@ -90,6 +91,7 @@ Each custom mod is its own Fabric project, mod id and jar, so `mods/` shows whic
 - Mods that append slots to the player's `InventoryMenu` (backpack: 46..72, wide_hotbar: 73..84) must add them in the same order on client and server; mixin config order isn't fixed, so order them with mixin `priority` (backpack default 1000, wide_hotbar 1100).
 - Mixin `@At("TAIL")` is the method's last `return`: an early `return` skips it (e.g. `AbstractContainerScreen.extractTooltip` returns early for empty slots). Use HEAD, or check the bytecode with `javap -c`.
 - 26.2 code: `Items.COPPER_BLOCK` is a `WeatheringCopperCollection` (use `.asList()`); `CompoundTag.getInt` returns Optional (use `getIntOr`); `Identifier`, not `ResourceLocation`.
+- 26.2 minecarts: vanilla's improved physics (`NewMinecartBehavior`, the `minecart_improvements` experiment) is chosen per cart by `AbstractMinecart.useExperimentalMovement`; railworks forces it on for every cart. Under it the powered-rail boost (+0.06 b/t) and the slowdown (×0.997 ridden / ×0.975 empty) apply at most once per tick, and the cap is `getMaxSpeed`. The server sends each cart's `lerpSteps` (sub-tick positions) to clients, then clears them. `data get` shows a passenger's Pos with its vehicle's x/z; use `execute ... at @s run summon marker` for the real position.
 - Pushing needs collaborator access on `reulayrt/Season_6`; a 403 means the account isn't a collaborator (or the cached token lacks repo scope).
 
 ## Client distribution
@@ -202,3 +204,5 @@ The script has not been run on a real Windows machine yet; test it before sharin
 - We are software engineers; skip basics, be direct.
 - Before adding a mod, check its `fabric.mod.json` (environment, Minecraft range, dependencies).
 - Back up / regenerate the world when testing mods that add content.
+
+

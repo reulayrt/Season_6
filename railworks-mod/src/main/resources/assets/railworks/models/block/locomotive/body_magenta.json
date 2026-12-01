@@ -1,0 +1,1 @@
+{ "parent": "railworks:block/locomotive/body_template", "textures": { "paint": "minecraft:block/magenta_concrete" } }

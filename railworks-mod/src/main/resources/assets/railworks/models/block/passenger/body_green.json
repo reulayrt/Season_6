@@ -1,0 +1,1 @@
+{ "parent": "railworks:block/passenger/body_template", "textures": { "paint": "minecraft:block/green_concrete" } }

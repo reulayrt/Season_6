@@ -1,0 +1,1 @@
+{ "parent": "railworks:block/boiler/trim_template", "textures": { "band": "minecraft:block/gray_concrete" } }

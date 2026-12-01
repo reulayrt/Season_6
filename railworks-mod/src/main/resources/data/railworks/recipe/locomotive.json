@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": { "I": "minecraft:iron_ingot", "F": "minecraft:blast_furnace", "M": "minecraft:minecart" },
+  "pattern": [ "IFI", "IMI" ],
+  "result": { "id": "railworks:locomotive", "count": 1 }
+}

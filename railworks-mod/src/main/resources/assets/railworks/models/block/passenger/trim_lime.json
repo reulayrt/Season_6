@@ -1,0 +1,1 @@
+{ "parent": "railworks:block/passenger/trim_template", "textures": { "cushion": "minecraft:block/lime_wool", "roof": "minecraft:block/lime_concrete" } }

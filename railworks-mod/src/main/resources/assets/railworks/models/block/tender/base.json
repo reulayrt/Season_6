@@ -1,0 +1,7 @@
+{ "textures": { "particle": "minecraft:block/dark_oak_planks", "frame": "minecraft:block/polished_blackstone", "coal": "minecraft:block/coal_block" },
+  "elements": [
+    { "from": [0, 0, -3], "to": [16, 3, 19], "faces": { "down": { "texture": "#frame" }, "up": { "texture": "#frame" }, "north": { "texture": "#frame" }, "south": { "texture": "#frame" }, "west": { "texture": "#frame" }, "east": { "texture": "#frame" } } },
+    { "from": [2, 14, 0], "to": [14, 17, 16], "faces": { "down": { "texture": "#coal" }, "up": { "texture": "#coal" }, "north": { "texture": "#coal" }, "south": { "texture": "#coal" }, "west": { "texture": "#coal" }, "east": { "texture": "#coal" } } },
+    { "from": [4, 17, 3], "to": [12, 19, 13], "faces": { "down": { "texture": "#coal" }, "up": { "texture": "#coal" }, "north": { "texture": "#coal" }, "south": { "texture": "#coal" }, "west": { "texture": "#coal" }, "east": { "texture": "#coal" } } }
+  ]
+}
