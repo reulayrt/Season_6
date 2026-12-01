@@ -1,5 +1,7 @@
 package net.season6.wide_hotbar.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.NonNullList;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
@@ -9,6 +11,7 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.season6.wide_hotbar.ExtraMenuHolder;
+import net.season6.wide_hotbar.QuickMoveProxy;
 import net.season6.wide_hotbar.ToolSlot;
 import net.season6.wide_hotbar.WideHotbar;
 import org.spongepowered.asm.mixin.Final;
@@ -25,6 +28,9 @@ abstract class AbstractContainerMenuMixin implements ExtraMenuHolder {
 	@Unique
 	private int wide_hotbar$firstExtraSlot = -1;
 
+	@Unique
+	private boolean wide_hotbar$otherMenu = false;
+
 	@Shadow
 	protected abstract Slot addSlot(Slot slot);
 
@@ -38,14 +44,30 @@ abstract class AbstractContainerMenuMixin implements ExtraMenuHolder {
 		this.wide_hotbar$firstExtraSlot = slot;
 	}
 
-	/** Storage menus (chests etc.) get hotbar slots 10-15 and the tool slots after the player inventory (and backpack). */
+	@Override
+	public boolean wide_hotbar$isOtherMenu() {
+		return this.wide_hotbar$otherMenu;
+	}
+
+	/**
+	 * Every menu that shows the player inventory (see {@link WideHotbar#addsInventoryLast}) gets hotbar slots 10-15 and
+	 * the tool slots after the player inventory (and the backpack).
+	 */
 	@Inject(method = "addStandardInventorySlots", at = @At("RETURN"))
-	private void wide_hotbar$addStorageSlots(final Container container, final int left, final int top, final CallbackInfo ci) {
-		AbstractContainerMenu self = (AbstractContainerMenu) (Object) this;
-		if (!WideHotbar.isStorageMenu(self) || !(container instanceof Inventory inventory) || !WideHotbar.enabled(inventory.player)) {
+	private void wide_hotbar$addMenuSlots(final Container container, final int left, final int top, final CallbackInfo ci) {
+		if (WideHotbar.addsInventoryLast((AbstractContainerMenu) (Object) this) && container instanceof Inventory inventory) {
+			this.wide_hotbar$appendSlots(inventory.player);
+		}
+	}
+
+	@Override
+	public void wide_hotbar$appendSlots(final Player player) {
+		if (this.wide_hotbar$firstExtraSlot >= 0 || !WideHotbar.enabled(player)) {
 			return;
 		}
-		this.wide_hotbar$firstExtraSlot = self.slots.size();
+		Inventory inventory = player.getInventory();
+		this.wide_hotbar$firstExtraSlot = this.slots.size();
+		this.wide_hotbar$otherMenu = true;
 		// Real positions are set by the screen.
 		for (int i = 0; i < WideHotbar.EXTRA_SIZE; i++) {
 			this.addSlot(new Slot(inventory, WideHotbar.FIRST_EXTRA_INDEX + i, -2000, -2000));
@@ -53,6 +75,26 @@ abstract class AbstractContainerMenuMixin implements ExtraMenuHolder {
 		for (int i = 0; i < WideHotbar.TOOL_SIZE; i++) {
 			this.addSlot(new ToolSlot(inventory, WideHotbar.FIRST_TOOL_INDEX + i, -2000, -2000));
 		}
+	}
+
+	/**
+	 * Shift-click from one of our slots in a chest, furnace, villager... screen: moved by the menu's own rules, as if it
+	 * were in the hotbar ({@link QuickMoveProxy}). The player's own inventory has its own shift-click code.
+	 */
+	@WrapOperation(
+		method = "doClick",
+		at = @At(
+			value = "INVOKE",
+			target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;quickMoveStack(Lnet/minecraft/world/entity/player/Player;I)Lnet/minecraft/world/item/ItemStack;"
+		)
+	)
+	private ItemStack wide_hotbar$quickMoveFromAddedSlot(
+		final AbstractContainerMenu menu, final Player player, final int slotIndex, final Operation<ItemStack> original
+	) {
+		if (WideHotbar.isOtherMenu(menu) && WideHotbar.isAddedMenuSlot(menu, slotIndex)) {
+			return QuickMoveProxy.quickMove(menu, player, slotIndex, original);
+		}
+		return original.call(menu, player, slotIndex);
 	}
 
 	@Shadow

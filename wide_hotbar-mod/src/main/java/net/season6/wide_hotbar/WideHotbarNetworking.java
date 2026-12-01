@@ -24,7 +24,7 @@ import net.minecraft.world.entity.player.Player;
  */
 public final class WideHotbarNetworking {
 	/** Bump the channel name whenever the slot layout changes, so mismatched versions fall back to vanilla. */
-	public static final Identifier HELLO_ID = Identifier.fromNamespaceAndPath(WideHotbar.MOD_ID, "hello_v3");
+	public static final Identifier HELLO_ID = Identifier.fromNamespaceAndPath(WideHotbar.MOD_ID, "hello_v4");
 
 	/** Players whose client has the mod (server side). */
 	private static final Set<UUID> MODDED_CLIENTS = ConcurrentHashMap.newKeySet();

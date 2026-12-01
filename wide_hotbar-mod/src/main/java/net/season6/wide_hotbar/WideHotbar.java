@@ -8,10 +8,22 @@ import net.minecraft.world.ItemStackWithSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.AbstractFurnaceMenu;
+import net.minecraft.world.inventory.AbstractMountInventoryMenu;
+import net.minecraft.world.inventory.BeaconMenu;
+import net.minecraft.world.inventory.BrewingStandMenu;
+import net.minecraft.world.inventory.CartographyTableMenu;
 import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.DispenserMenu;
+import net.minecraft.world.inventory.EnchantmentMenu;
+import net.minecraft.world.inventory.GrindstoneMenu;
 import net.minecraft.world.inventory.HopperMenu;
+import net.minecraft.world.inventory.ItemCombinerMenu;
+import net.minecraft.world.inventory.LoomMenu;
+import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.inventory.ShulkerBoxMenu;
+import net.minecraft.world.inventory.StonecutterMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.ValueInput;
@@ -125,17 +137,45 @@ public final class WideHotbar {
 		return ((ExtraSlotsHolder) inventory).wide_hotbar$getExtras();
 	}
 
-	/** Menu index of the first added slot (hotbar 10-15, then tools 1-6) in an InventoryMenu or storage menu, or -1. */
+	/** Menu index of the first added slot (hotbar 10-15, then tools 1-6) in a menu, or -1. */
 	public static int firstMenuSlot(final AbstractContainerMenu menu) {
 		return ((ExtraMenuHolder) menu).wide_hotbar$getFirstExtraSlot();
 	}
 
 	/**
-	 * Storage screens that also show the added slots: chests of every size (incl. ender chest, barrel, chest
-	 * boats/minecarts), shulker boxes, hoppers, dispensers/droppers. Same list as the backpack mod's.
+	 * Every vanilla menu that shows the player inventory and adds it last with {@code addStandardInventorySlots}, so our
+	 * slots can go at the end without changing the menu's own slot numbers: chests of every size (incl. ender chest,
+	 * barrel, chest boats/minecarts), shulker boxes, hoppers, dispensers/droppers, furnace / blast furnace / smoker,
+	 * beacon, brewing stand, cartography table, crafting table, enchanting table, grindstone, horse / donkey / llama /
+	 * camel / nautilus inventories, anvil, smithing table, loom, villager / wandering trader trading, stonecutter. The
+	 * crafter adds a slot after the inventory ({@code CrafterMenuMixin}); Alex's Mobs' transmutation table adds the
+	 * inventory with its own loop ({@code TransmutationTableMenuMixin}). Same list as the backpack mod's.
 	 */
-	public static boolean isStorageMenu(final AbstractContainerMenu menu) {
-		return menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu || menu instanceof HopperMenu || menu instanceof DispenserMenu;
+	public static boolean addsInventoryLast(final AbstractContainerMenu menu) {
+		return menu instanceof ChestMenu
+			|| menu instanceof ShulkerBoxMenu
+			|| menu instanceof HopperMenu
+			|| menu instanceof DispenserMenu
+			|| menu instanceof AbstractFurnaceMenu
+			|| menu instanceof BeaconMenu
+			|| menu instanceof BrewingStandMenu
+			|| menu instanceof CartographyTableMenu
+			|| menu instanceof CraftingMenu
+			|| menu instanceof EnchantmentMenu
+			|| menu instanceof GrindstoneMenu
+			|| menu instanceof AbstractMountInventoryMenu
+			|| menu instanceof ItemCombinerMenu
+			|| menu instanceof LoomMenu
+			|| menu instanceof MerchantMenu
+			|| menu instanceof StonecutterMenu;
+	}
+
+	/**
+	 * A menu other than the player's own inventory (and creative's) that got our slots appended: chests, furnaces,
+	 * villagers etc. Its screen shows them in panels beside the window.
+	 */
+	public static boolean isOtherMenu(final AbstractContainerMenu menu) {
+		return ((ExtraMenuHolder) menu).wide_hotbar$isOtherMenu();
 	}
 
 	public static boolean isAddedMenuSlot(final AbstractContainerMenu menu, final int slot) {

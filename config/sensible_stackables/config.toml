@@ -1,0 +1,13 @@
+# Don't change this! Version used to track needed updates.
+version = 2
+items = [
+    [ "minecraft:saddle", 16 ],
+    [ "minecraft:snowball", 64 ],
+    [ "#c:eggs", 64 ],
+    [ "minecraft:ender_pearl", 64 ],
+    [ "#c:potions", 16 ],
+    [ "#stacking:filled_buckets", 16 ]
+]
+splashPotionCooldown = 0
+uncapStackSize = true
+commonStackSize = 128

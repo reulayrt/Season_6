@@ -1,0 +1,27 @@
+{
+	"replace": false,
+	"values": [
+		"#c:buckets/water",
+		"#c:buckets/lava",
+		"#c:buckets/milk",
+		"#c:buckets/powder_snow",
+		"#c:buckets/entity_water",
+		"#c:buckets/entity_dry",
+		{"id": "alexsmobs:blobfish_bucket", "required": false},
+		{"id": "alexsmobs:comb_jelly_bucket", "required": false},
+		{"id": "alexsmobs:cosmic_cod_bucket", "required": false},
+		{"id": "alexsmobs:devils_hole_pupfish_bucket", "required": false},
+		{"id": "alexsmobs:flying_fish_bucket", "required": false},
+		{"id": "alexsmobs:frilled_shark_bucket", "required": false},
+		{"id": "alexsmobs:large_catfish_bucket", "required": false},
+		{"id": "alexsmobs:lobster_bucket", "required": false},
+		{"id": "alexsmobs:medium_catfish_bucket", "required": false},
+		{"id": "alexsmobs:mimic_octopus_bucket", "required": false},
+		{"id": "alexsmobs:mudskipper_bucket", "required": false},
+		{"id": "alexsmobs:platypus_bucket", "required": false},
+		{"id": "alexsmobs:small_catfish_bucket", "required": false},
+		{"id": "alexsmobs:stradpole_bucket", "required": false},
+		{"id": "alexsmobs:terrapin_bucket", "required": false},
+		{"id": "alexsmobs:triops_bucket", "required": false}
+	]
+}
