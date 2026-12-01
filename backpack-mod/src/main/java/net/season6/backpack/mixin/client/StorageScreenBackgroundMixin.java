@@ -11,7 +11,8 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 /**
  * These screens draw their window texture at the screen centre instead of at leftPos; follow leftPos when the window
- * was moved left to make room for the backpack panel.
+ * was moved left to make room for the backpack panel. (Their panel is always on the right, so the window never moves
+ * down.)
  */
 @Mixin({ContainerScreen.class, ShulkerBoxScreen.class, HopperScreen.class, DispenserScreen.class})
 abstract class StorageScreenBackgroundMixin {
@@ -24,6 +25,6 @@ abstract class StorageScreenBackgroundMixin {
 		index = 2
 	)
 	private int backpack$followLeftPos(final int x) {
-		return x + ((StoragePanel.Shifted) this).backpack$windowShift();
+		return x + ((StoragePanel.Host) this).backpack$windowShiftX();
 	}
 }

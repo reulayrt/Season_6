@@ -63,23 +63,26 @@ abstract class AbstractContainerScreenMixin implements SlotPanels.Holder {
 	}
 
 	/**
-	 * Storage screens (chests etc.): hotbar slots 10-15 right of the window on the hotbar row (below the backpack
-	 * panel), tool slots in a column left of the window ending on the hotbar row. The survival inventory and creative
-	 * screens do their own layout.
+	 * Every other screen that shows the player inventory (chests, furnaces, anvil, enchanting table, villager trading
+	 * ...): hotbar slots 10-15 right of the window on the hotbar row (below the backpack panel when that is on the
+	 * right), tool slots in a column left of the window ending on the hotbar row (left of the recipe book when that is
+	 * open). The survival inventory and creative screens do their own layout.
 	 */
 	@Inject(method = "extractContents", at = @At("HEAD"))
-	private void wide_hotbar$storagePanels(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a, final CallbackInfo ci) {
-		if (!WideHotbar.isStorageMenu(this.menu)) {
+	private void wide_hotbar$menuPanels(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a, final CallbackInfo ci) {
+		if (!WideHotbar.isOtherMenu(this.menu)) {
 			return;
 		}
 		int first = WideHotbar.firstMenuSlot(this.menu);
 		int hotbarY = wide_hotbar$hotbarY(this.menu);
-		if (first < 0 || hotbarY < 0) {
+		SlotPanels.RecipeBookSide book = (Object) this instanceof SlotPanels.RecipeBookSide side ? side : null;
+		if (first < 0 || hotbarY < 0 || book != null && book.wide_hotbar$bookCoversWindow()) {
 			this.wide_hotbar$panels = List.of();
 			return;
 		}
+		int leftmost = book != null ? book.wide_hotbar$bookLeft() : Integer.MAX_VALUE;
 		SlotPanels.Layout wing = SlotPanels.hotbarWing(((Screen) (Object) this).width, this.leftPos, this.imageWidth, hotbarY);
-		SlotPanels.Layout tools = SlotPanels.toolColumn(this.leftPos, Integer.MAX_VALUE, hotbarY);
+		SlotPanels.Layout tools = SlotPanels.toolColumn(this.leftPos, leftmost, hotbarY);
 		for (int i = 0; i < WideHotbar.EXTRA_SIZE; i++) {
 			SlotPanels.place(this.menu.slots.get(first + i), wing, i);
 		}

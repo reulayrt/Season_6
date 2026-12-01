@@ -5,12 +5,15 @@
 	"mixins": [
 		"AbstractContainerMenuAccessor",
 		"AbstractContainerMenuMixin",
+		"CrafterMenuMixin",
 		"InventoryMenuMixin",
 		"InventoryMixin",
+		"MerchantMenuMixin",
 		"PlayerMixin",
 		"ServerGamePacketListenerImplMixin",
 		"SlotAccessor",
-		"StorageQuickMoveMixin"
+		"StorageQuickMoveMixin",
+		"TransmutationTableMenuMixin"
 	],
 	"client": [
 		"client.AbstractContainerScreenMixin",

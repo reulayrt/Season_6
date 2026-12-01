@@ -4,21 +4,27 @@
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [
 		"AbstractContainerMenuAccessor",
+		"CrafterMenuMixin",
 		"InventoryMenuMixin",
+		"InventoryMixin",
 		"ItemEntityMixin",
+		"MerchantMenuMixin",
 		"PlayerMixin",
 		"ServerGamePacketListenerImplMixin",
 		"ServerPlayerMixin",
 		"SlotAccessor",
 		"StorageMenuMixin",
-		"StorageQuickMoveMixin"
+		"StorageQuickMoveMixin",
+		"TransmutationTableMenuMixin"
 	],
 	"client": [
 		"client.AbstractContainerScreenMixin",
 		"client.AbstractRecipeBookScreenMixin",
+		"client.CenteredScreenMixin",
 		"client.CreativeModeInventoryScreenMixin",
 		"client.InventoryScreenMixin",
 		"client.MenuScreensMixin",
+		"client.RecipeBookScreensMixin",
 		"client.StorageScreenBackgroundMixin"
 	],
 	"injectors": {
