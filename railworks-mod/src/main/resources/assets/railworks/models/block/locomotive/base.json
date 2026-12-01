@@ -1,0 +1,11 @@
+{ "textures": { "particle": "minecraft:block/red_terracotta", "frame": "minecraft:block/polished_blackstone", "boiler": "minecraft:block/black_concrete", "front": "minecraft:block/iron_block", "lamp": "minecraft:block/glowstone", "stack": "minecraft:block/blackstone", "cap": "minecraft:block/polished_blackstone_bricks", "dome": "minecraft:block/gold_block" },
+  "elements": [
+    { "from": [0, 0, -4], "to": [16, 3, 20], "faces": { "down": { "texture": "#frame" }, "up": { "texture": "#frame" }, "north": { "texture": "#frame" }, "south": { "texture": "#frame" }, "west": { "texture": "#frame" }, "east": { "texture": "#frame" } } },
+    { "from": [3, 3, -4], "to": [13, 13, 12], "faces": { "down": { "texture": "#boiler" }, "up": { "texture": "#boiler" }, "north": { "texture": "#boiler" }, "south": { "texture": "#boiler" }, "west": { "texture": "#boiler" }, "east": { "texture": "#boiler" } } },
+    { "from": [3.5, 3.5, -5], "to": [12.5, 12.5, -4], "faces": { "down": { "texture": "#front" }, "up": { "texture": "#front" }, "north": { "texture": "#front" }, "south": { "texture": "#front" }, "west": { "texture": "#front" }, "east": { "texture": "#front" } } },
+    { "from": [6, 8, -5.5], "to": [10, 12, -5], "light_emission": 15, "faces": { "down": { "texture": "#lamp" }, "up": { "texture": "#lamp" }, "north": { "texture": "#lamp" }, "south": { "texture": "#lamp" }, "west": { "texture": "#lamp" }, "east": { "texture": "#lamp" } } },
+    { "from": [6, 13, -3], "to": [10, 25, 1], "faces": { "down": { "texture": "#stack" }, "up": { "texture": "#stack" }, "north": { "texture": "#stack" }, "south": { "texture": "#stack" }, "west": { "texture": "#stack" }, "east": { "texture": "#stack" } } },
+    { "from": [5, 25, -4], "to": [11, 27, 2], "faces": { "down": { "texture": "#cap" }, "up": { "texture": "#cap" }, "north": { "texture": "#cap" }, "south": { "texture": "#cap" }, "west": { "texture": "#cap" }, "east": { "texture": "#cap" } } },
+    { "from": [6, 13, 4], "to": [10, 16, 8], "faces": { "down": { "texture": "#dome" }, "up": { "texture": "#dome" }, "north": { "texture": "#dome" }, "south": { "texture": "#dome" }, "west": { "texture": "#dome" }, "east": { "texture": "#dome" } } }
+  ]
+}

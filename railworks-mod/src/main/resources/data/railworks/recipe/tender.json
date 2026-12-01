@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": { "I": "minecraft:iron_ingot", "B": "minecraft:barrel", "M": "minecraft:minecart" },
+  "pattern": [ "IBI", " M " ],
+  "result": { "id": "railworks:tender", "count": 1 }
+}

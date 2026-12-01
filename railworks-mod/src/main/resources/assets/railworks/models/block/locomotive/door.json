@@ -1,0 +1,5 @@
+{ "textures": { "particle": "minecraft:block/blast_furnace_front", "fire": "minecraft:block/blast_furnace_front" },
+  "elements": [
+    { "from": [0.9, 4, 14], "to": [15.1, 10, 18], "faces": { "west": { "texture": "#fire" }, "east": { "texture": "#fire" } } }
+  ]
+}

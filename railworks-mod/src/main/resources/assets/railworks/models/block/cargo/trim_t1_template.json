@@ -1,0 +1,5 @@
+{ "textures": { "particle": "#band" },
+  "elements": [
+    { "from": [0.8, 9, -2.2], "to": [15.2, 10, 18.2], "faces": { "down": { "texture": "#band" }, "up": { "texture": "#band" }, "north": { "texture": "#band" }, "south": { "texture": "#band" }, "west": { "texture": "#band" }, "east": { "texture": "#band" } } }
+  ]
+}

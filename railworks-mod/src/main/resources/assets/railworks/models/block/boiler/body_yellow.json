@@ -1,0 +1,1 @@
+{ "parent": "railworks:block/boiler/body_template", "textures": { "paint": "minecraft:block/yellow_concrete" } }

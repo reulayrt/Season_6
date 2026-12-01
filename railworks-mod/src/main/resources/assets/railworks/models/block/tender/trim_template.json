@@ -1,0 +1,6 @@
+{ "textures": { "particle": "#band" },
+  "elements": [
+    { "from": [0.5, 13, -2.5], "to": [15.5, 14.5, -1], "faces": { "down": { "texture": "#band" }, "up": { "texture": "#band" }, "north": { "texture": "#band" }, "south": { "texture": "#band" }, "west": { "texture": "#band" }, "east": { "texture": "#band" } } },
+    { "from": [0.5, 13, 17], "to": [15.5, 14.5, 18.5], "faces": { "down": { "texture": "#band" }, "up": { "texture": "#band" }, "north": { "texture": "#band" }, "south": { "texture": "#band" }, "west": { "texture": "#band" }, "east": { "texture": "#band" } } }
+  ]
+}

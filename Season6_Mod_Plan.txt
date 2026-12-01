@@ -74,7 +74,7 @@ No mobs griefing crops        | Damage Incorporated; Convenient           | Inst
                               | mobGriefing                               |                                 |        |
 Shader                        | Iris + Complementary Reimagined (Photon,  | Install                         | S      |
                               | BSL also in use)                          |                                 |        |
-Ambient sounds                | AmbientSounds; Sound Physics Remastered;  | Install                         | S      |
+Ambient sounds                | AmbientSounds; Sound Physics Remastered;  | Install                         | S      | DONE
                               | Sounds                                    |                                 |        |
 Music tweaks (shorter gaps)   | Simple Music Control                      | Install                         | S      |
 Boss music                    | Boss Music Mod (no 26.2 build yet)        | Install when ported, or Build   | S-M    |
@@ -88,18 +88,18 @@ Animal balancing              | Alex's Mobs Continued config              | Conf
 Tiered boats                  | Seaworthy Boats                           | Install + Build (patches)       | M      | DONE
 Boat speed / upgrade tuning   | None (Seaworthy config isn't synced)      | Build (season6 mixins)          | S      |
 Boat enchantments             | None found                                | Build                           | M      |
-Faster minecarts              | Audaki Cart Engine                        | Install                         | S      |
+Faster minecarts              | Audaki Cart Engine                        | Install                         | S      | In Progress
 Multidirectional minecarts    | None found                                | Build                           | L      |
 Extra armor slots, buff capes | Trinkets Updated; Dungeons Cape Relics    | Install + Build capes           | M      |
 Expanded, scalable raids      | More Raids; Ravents                       | Install + Build                 | L      |
 Rideable rare dragons         | Dragons (Skywyrms); Useless Reptile       | Install + config                | M      |
 Harder Ender Dragon           | Better Vanilla Dragon Fight; True Ending  | Install, then Build             | L-XL   |
-Fishing tied to boats/rods    | Gone Fishing; A Better Fishing            | Datapack + Build                | L      | In Progress
+Fishing tied to boats/rods    | Gone Fishing; A Better Fishing            | Datapack + Build                | L      | DONE
 Landscape overhaul            | Tectonic + Lithostitched (Terralith not   | Install (fresh world)           | M      | DONE
                               | added)                                    |                                 |        | 
 Volcano terrain               | None for 26.2                             | Build (season6 structure)       | M      | DONE 
-Volcano eruptions             | Disasterpiece                             | Install + config                | S      | Pending Shader Finalization
-Volcanic ash cloud / ash=night| Disasterpiece (light version)             | Build (season6 mixins)          | M      | Pending Shader Finalization
+Volcano eruptions             | Disasterpiece                             | Install + config                | S      | DONE
+Volcanic ash cloud / ash=night| Disasterpiece (light version)             | Build (season6 mixins)          | M      | DONE
 Deep dark locations earnable  | None needed                               | Datapack                        | S-M    | 
 QoL: shulker box handling     | EasyShulkerBoxes                          | Install                         | S      |
 QoL: crops grow in rain       | Crops Love Rain                           | Install                         | S      |

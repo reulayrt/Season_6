@@ -1,0 +1,1 @@
+{ "parent": "railworks:block/cargo/trim_t2_template", "textures": { "band": "minecraft:block/yellow_concrete" } }

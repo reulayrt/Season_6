@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": { "I": "minecraft:iron_ingot", "C": "minecraft:clock", "R": "minecraft:redstone" },
+  "pattern": [ "I I", "ICI", "IRI" ],
+  "result": { "id": "railworks:station_rail", "count": 6 }
+}
