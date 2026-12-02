@@ -1,0 +1,17 @@
+{
+	"schemaVersion": 1,
+	"id": "no_speed_fov",
+	"version": "${version}",
+	"name": "No Speed FOV",
+	"description": "Season 6: the Speed effect no longer zooms the field of view out. Sprinting, flying, bows and other FOV changes stay. Client-side only.",
+	"authors": ["Ayrton"],
+	"license": "All-Rights-Reserved",
+	"environment": "client",
+	"mixins": ["no_speed_fov.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"fabric-api": "*",
+		"minecraft": "~26.2",
+		"java": ">=25"
+	}
+}

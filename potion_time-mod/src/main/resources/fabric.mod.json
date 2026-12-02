@@ -1,0 +1,17 @@
+{
+	"schemaVersion": 1,
+	"id": "potion_time",
+	"version": "${version}",
+	"name": "Potion Time",
+	"description": "Season 6: drinking a potion, or being hit by a splash potion a player threw or a dispenser fired, adds its time to the same effect you already have (same level), up to 2 hours. Effects from mobs (witch potions too), beacons, lingering clouds and food keep vanilla's rules; potion items are unchanged. Server-side only.",
+	"authors": ["Ayrton"],
+	"license": "All-Rights-Reserved",
+	"environment": "server",
+	"mixins": ["potion_time.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"fabric-api": "*",
+		"minecraft": "~26.2",
+		"java": ">=25"
+	}
+}

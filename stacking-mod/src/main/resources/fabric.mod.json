@@ -3,7 +3,7 @@
 	"id": "stacking",
 	"version": "${version}",
 	"name": "Season 6 Stacking",
-	"description": "Season 6: makes stacked filled buckets work where vanilla would replace the whole stack (powder snow, Alex's Mobs cosmic cod, Fish of Thieves fish plaque) and provides the #stacking:filled_buckets item tag. Stack sizes themselves come from Sensible Stackables' config.",
+	"description": "Season 6: makes stacked filled buckets work where vanilla would replace the whole stack (powder snow, Alex's Mobs cosmic cod, Fish of Thieves fish plaque) and provides the #stacking:filled_buckets item tag; potions of Healing and Harming stack to 1 (#stacking:single_instant_potions). Stack sizes themselves come from Sensible Stackables' config.",
 	"authors": ["Ayrton"],
 	"license": "All-Rights-Reserved",
 	"environment": "*",
