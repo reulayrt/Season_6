@@ -16,10 +16,12 @@
 		"TransmutationTableMenuMixin"
 	],
 	"client": [
+		"client.AbstractContainerScreenAccessor",
 		"client.AbstractContainerScreenMixin",
 		"client.AbstractRecipeBookScreenMixin",
 		"client.ClientPacketListenerMixin",
 		"client.CreativeModeInventoryScreenMixin",
+		"client.EffectsInInventoryMixin",
 		"client.HudAccessor",
 		"client.HudMixin",
 		"client.InventoryScreenMixin",
