@@ -1,0 +1,1 @@
+{ "type": "minecraft:crafting_shaped", "category": "misc", "key": { "G": "minecraft:glass_pane", "D": "minecraft:diamond", "R": "minecraft:redstone" }, "pattern": [ "GGG", "RDR" ], "result": { "id": "lumen:led_strip", "count": 8 } }

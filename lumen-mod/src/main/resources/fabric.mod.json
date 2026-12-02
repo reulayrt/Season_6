@@ -1,0 +1,23 @@
+{
+	"schemaVersion": 1,
+	"id": "lumen",
+	"version": "${version}",
+	"name": "Lumen",
+	"description": "Programmable decorative and stage lights (LED strips and panels, Nanoleaf-style tiles, bulbs and string lights, moving heads, lasers, strobes, fog), a light console for beat-synced light shows that can follow a Phonon speaker's song, and a beat machine with synthesized EDM drums, bass and FX.",
+	"authors": ["Hoppy08"],
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["net.season6.lumen.Lumen"],
+		"client": ["net.season6.lumen.client.LumenClient"]
+	},
+	"suggests": {
+		"phonon": ">=0.4.0"
+	},
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"fabric-api": "*",
+		"minecraft": "~26.2",
+		"java": ">=25"
+	}
+}
