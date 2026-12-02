@@ -3,6 +3,7 @@
 	"package": "net.season6.stacking.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [
+		"ItemInstanceMixin",
 		"SolidBucketItemMixin",
 		"alexsmobs.CosmicCodBucketMixin",
 		"fishofthieves.FishPlaqueBlockMixin"
