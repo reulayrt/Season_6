@@ -1,0 +1,1 @@
+{ "type": "minecraft:crafting_shaped", "category": "misc", "key": { "S": "minecraft:string", "L": "minecraft:glowstone_dust", "D": "minecraft:diamond" }, "pattern": [ "SLS", " D " ], "result": { "id": "lumen:string_lights", "count": 2 } }

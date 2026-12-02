@@ -1,0 +1,1 @@
+{ "type": "minecraft:crafting_shaped", "category": "misc", "key": { "N": "minecraft:iron_nugget", "G": "minecraft:glass_pane", "L": "minecraft:glowstone_dust", "D": "minecraft:diamond" }, "pattern": [ " N ", "GLG", " D " ], "result": { "id": "lumen:light_bulb", "count": 4 } }
