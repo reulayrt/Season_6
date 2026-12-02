@@ -1,0 +1,10 @@
+{ "parent": "minecraft:block/block", "textures": { "particle": "minecraft:block/gray_concrete", "frame": "minecraft:block/gray_concrete", "dark": "minecraft:block/black_concrete", "glow": "lumen:block/glow", "metal": "minecraft:block/iron_block", "lens": "minecraft:block/glass" },
+  "elements": [
+    { "from": [1, 0, 1], "to": [15, 1.5, 5], "faces": { "down": { "texture": "#dark" }, "up": { "texture": "#dark" }, "north": { "texture": "#dark" }, "south": { "texture": "#dark" }, "west": { "texture": "#dark" }, "east": { "texture": "#dark" } } },
+    { "from": [3.5, 0, 5], "to": [12.5, 1.5, 10], "faces": { "down": { "texture": "#dark" }, "up": { "texture": "#dark" }, "north": { "texture": "#dark" }, "south": { "texture": "#dark" }, "west": { "texture": "#dark" }, "east": { "texture": "#dark" } } },
+    { "from": [6, 0, 10], "to": [10, 1.5, 15], "faces": { "down": { "texture": "#dark" }, "up": { "texture": "#dark" }, "north": { "texture": "#dark" }, "south": { "texture": "#dark" }, "west": { "texture": "#dark" }, "east": { "texture": "#dark" } } },
+    { "from": [2, 1.5, 2], "to": [14, 1.55, 4.5], "faces": { "down": { "texture": "#glow" }, "up": { "texture": "#glow" }, "north": { "texture": "#glow" }, "south": { "texture": "#glow" }, "west": { "texture": "#glow" }, "east": { "texture": "#glow" } } },
+    { "from": [4.5, 1.5, 4.5], "to": [11.5, 1.55, 9.5], "faces": { "down": { "texture": "#glow" }, "up": { "texture": "#glow" }, "north": { "texture": "#glow" }, "south": { "texture": "#glow" }, "west": { "texture": "#glow" }, "east": { "texture": "#glow" } } },
+    { "from": [6.8, 1.5, 9.5], "to": [9.2, 1.55, 13.5], "faces": { "down": { "texture": "#glow" }, "up": { "texture": "#glow" }, "north": { "texture": "#glow" }, "south": { "texture": "#glow" }, "west": { "texture": "#glow" }, "east": { "texture": "#glow" } } }
+  ]
+}

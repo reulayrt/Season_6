@@ -3,3 +3,6 @@ dist/
 
 # Server world (generated locally; each developer has their own, never committed)
 world/
+
+# Phonon audio tools (yt-dlp, FFmpeg, Deno; downloaded by the server on first use). Songs live in world/ (ignored).
+phonon/

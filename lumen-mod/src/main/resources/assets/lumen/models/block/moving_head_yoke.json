@@ -1,0 +1,7 @@
+{ "parent": "minecraft:block/block", "textures": { "particle": "minecraft:block/gray_concrete", "frame": "minecraft:block/gray_concrete", "dark": "minecraft:block/black_concrete", "glow": "lumen:block/glow", "metal": "minecraft:block/iron_block", "lens": "minecraft:block/glass" },
+  "elements": [
+    { "from": [3, 0, 6.5], "to": [13, 1.5, 9.5], "faces": { "down": { "texture": "#dark" }, "up": { "texture": "#dark" }, "north": { "texture": "#dark" }, "south": { "texture": "#dark" }, "west": { "texture": "#dark" }, "east": { "texture": "#dark" } } },
+    { "from": [3, 0, 6.5], "to": [4.5, 8, 9.5], "faces": { "down": { "texture": "#dark" }, "up": { "texture": "#dark" }, "north": { "texture": "#dark" }, "south": { "texture": "#dark" }, "west": { "texture": "#dark" }, "east": { "texture": "#dark" } } },
+    { "from": [11.5, 0, 6.5], "to": [13, 8, 9.5], "faces": { "down": { "texture": "#dark" }, "up": { "texture": "#dark" }, "north": { "texture": "#dark" }, "south": { "texture": "#dark" }, "west": { "texture": "#dark" }, "east": { "texture": "#dark" } } }
+  ]
+}

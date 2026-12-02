@@ -1,0 +1,28 @@
+{
+  "transfer": {
+    "chunkSize": 262144,
+    "maxBytesPerTick": 524288,
+    "maxBytesPerPlayerPerTick": 262144
+  },
+  "download": {
+    "connectTimeoutSeconds": 30,
+    "readTimeoutSeconds": 300,
+    "maxAudioSizeMB": 512,
+    "audioQuality": 5
+  },
+  "tools": {
+    "allowToolInstall": true,
+    "autoUpdateYtDlp": false,
+    "downloadProxy": "",
+    "cookiesFile": ""
+  },
+  "permissions": {
+    "ownerOnlySpeakers": false,
+    "anyoneCanAddTracks": false,
+    "anyoneCanControlStations": false
+  },
+  "sound": {
+    "muffleBehindWalls": true,
+    "hearingDistance": 64
+  }
+}

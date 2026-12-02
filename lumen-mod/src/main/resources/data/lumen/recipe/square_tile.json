@@ -1,0 +1,1 @@
+{ "type": "minecraft:crafting_shaped", "category": "misc", "key": { "G": "minecraft:glass_pane", "L": "minecraft:glowstone_dust", "D": "minecraft:diamond" }, "pattern": [ "GGG", "LDL", "GGG" ], "result": { "id": "lumen:square_tile", "count": 4 } }
