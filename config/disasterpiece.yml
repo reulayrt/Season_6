@@ -96,7 +96,7 @@ cloud-quality: medium
 # 1908, Pompeii 79, Mount St. Helens 1980, the Tri-State Tornado 1925, the 2004 Indian Ocean
 # tsunami, Lake Nyos 1986 and more. Start one with /disaster summon historical <event>; they also
 # join /chaos and random disasters.
-historic-disasters: false
+historic-disasters: true
 
 # Random disasters give warning signs for a minute or so first, as real ones do: animals panicking
 # and fleeing, foreshocks, steam and warm ground before an eruption, the sky turning dark and then
@@ -169,7 +169,7 @@ escalation-max: 3.0
 random-disasters: true
 
 # Time between random disasters, in minutes: a random time in this range.
-random-every-minutes: 360-600
+random-every-minutes: 1-1
 
 # How far from the player they happen, in blocks: a random distance in this range.
 random-distance: 50-150
