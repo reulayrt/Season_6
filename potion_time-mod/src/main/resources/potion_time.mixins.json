@@ -5,7 +5,8 @@
 	"mixins": [
 		"LivingEntityMixin",
 		"MobEffectInstanceAccessor",
-		"PotionContentsMixin"
+		"PotionContentsMixin",
+		"ThrownSplashPotionMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

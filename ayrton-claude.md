@@ -13,7 +13,7 @@ _Last updated: 2026-12-01_
 - The **`backpack` mod** (`backpack-mod/`, jar `backpack-<v>.jar`): `net.season6.backpack`, `.client`, `.mixin` (+ `.mixin.client`), `assets/backpack`. Ported from the Season 5 mod (`F:\Season5\mod-source`, `season5.backpack`).
 - The **`wide_hotbar` mod** (`wide_hotbar-mod/`, jar `wide_hotbar-<v>.jar`): `net.season6.wide_hotbar`, `.client`, `.mixin` (+ `.mixin.client`), `assets/wide_hotbar`.
 - **Stack sizes**: Sensible Stackables (+ its libraries Fzzy Config and Fabric Language Kotlin on the server), its config `config/sensible_stackables/config.toml`, and the **`stacking` mod** (`stacking-mod/`, jar `stacking-<v>.jar`): `net.season6.stacking`, `.mixin` (+ `.mixin.alexsmobs`, `.mixin.fishofthieves`), `data/stacking`.
-- The **`potion_time` mod** (`potion_time-mod/`, jar `potion_time-<v>.jar`): `net.season6.potion_time`, `.mixin`. Drunk potions add their time up to 2 hours.
+- The **`potion_time` mod** (`potion_time-mod/`, jar `potion_time-<v>.jar`): `net.season6.potion_time`, `.mixin`. Drunk and splash potions add their time up to 2 hours.
 
 ## Current state
 
@@ -31,14 +31,14 @@ _Last updated: 2026-12-01_
 | Sensible Stackables (pajic, MIT) | 3.1.2+26.2 | both | stack sizes, see "Stack sizes" below. Server sends its sizes to clients |
 | Fzzy Config + Fabric Language Kotlin | 0.7.7 / 1.14.2 | both | libraries for Sensible Stackables (were already in the client pack for other mods; new on the server) |
 | **stacking** (ours) | 1.1.0 | both | stacked filled buckets that vanilla would replace whole, `#stacking:filled_buckets` tag; potions of Healing / Harming stack to 1 (`#stacking:single_instant_potions`) |
-| **potion_time** (ours) | 1.0.0 | server | drinking a potion adds its time to the same effect + level, capped at 2 h; see "Potion time" below |
+| **potion_time** (ours) | 1.1.0 | server | drinking a potion, or a splash potion from a player / dispenser, adds its time to the same effect + level, capped at 2 h; see "Potion time" below |
 
 ### Custom mod versions (on the `ayrton` branch)
 - **explosives 1.0.0** (Ayrton's own mod; versions are Ayrton's to bump). `mods/explosives-1.0.0.jar`.
 - **no_elytra_mending 1.0.0** (Ayrton). `mods/no_elytra_mending-1.0.0.jar`. Server-only (`environment: server`), not in the client zip.
 - **backpack 1.2.0** (Ayrton). `mods/backpack-1.2.0.jar`. `environment: *`: required on the server, optional on clients (no registry entries, so clients without it, or with an older version, can still join and use `/backpack`).
 - **stacking 1.1.0** (Ayrton). `mods/stacking-1.1.0.jar`. `environment: *`, no registry entries (optional on clients; the bucket fixes and the Healing/Harming stack size run on the server, clients only predict).
-- **potion_time 1.0.0** (Ayrton). `mods/potion_time-1.0.0.jar`. Server-only (`environment: server`), not in the client zip.
+- **potion_time 1.1.0** (Ayrton). `mods/potion_time-1.1.0.jar`. Server-only (`environment: server`), not in the client zip.
 - **wide_hotbar 1.3.0** (Ayrton). `mods/wide_hotbar-1.3.0.jar`. `environment: *`: needed on both sides for the 15-slot hotbar and tool slots; a client without it (or with an older version) can still join and keeps 9 slots (same handshake idea as the backpack).
 - **season6** is Logan's again (1.14.0 on master; see `logan-claude.md`). History: Ayrton built 1.8.0/1.8.1 (explosives inside season6) and 1.9.0 (explosives taken out). Never keep two season6 jars side by side (duplicate mod crash).
 - `explosives` declares `breaks: season6 <1.9.0`, so an old season6 jar (which still contains the explosives) can't load next to it.
@@ -102,9 +102,11 @@ Ayrton asked for: everything that stacks to 64 → 128 (bottle o' enchanting inc
 - First join after the stack sizes change: Fzzy Config syncs the server's config to the client, saves it and, because `uncapStackSize` needs a restart, shows a "restart required" prompt and disconnects; after one game restart it works. Shipping the same `config/sensible_stackables/config.toml` in the client's game folder avoids that (done for Ayrton's `.minecraft-season6`).
 - `/item replace ... <count>` only takes counts up to 99 (command argument); `/give` and block NBT take 128.
 
-### Potion time (potion_time 1.0.0)
-Ayrton asked for: drinking more potions adds up their time (90 s left + a 90 s potion = ~3 min), capped at 2 hours for every potion; the potions themselves keep their vanilla durations; effects from mobs (shulker levitation, guardian mining fatigue) must not stack.
-- Hook: `PotionContents.onConsume` is the only caller of `applyToLivingEntity` (checked in 26.2 bytecode), i.e. drinking. `PotionContentsMixin` (`@WrapMethod`) marks the drinker while it runs, only for a `ServerPlayer`; `LivingEntityMixin` (`@ModifyVariable` at the head of `addEffect(MobEffectInstance, Entity)`) then calls `PotionTime.stacked`. Splash and lingering potions, tipped arrows, witches/wandering traders drinking, mob attacks, beacons, conduits, food (golden apples, suspicious stew), ominous bottles and `/effect` all use other paths: vanilla rules.
+### Potion time (potion_time 1.1.0)
+Ayrton asked for: drinking more potions adds up their time (90 s left + a 90 s potion = ~3 min), capped at 2 hours for every potion; the potions themselves keep their vanilla durations; effects from mobs (shulker levitation, guardian mining fatigue) must not stack. 1.1.0: splash potions add time too.
+- Hook: `PotionContents.onConsume` is the only caller of `applyToLivingEntity` (checked in 26.2 bytecode), i.e. drinking. `PotionContentsMixin` (`@WrapMethod`) marks the drinker while it runs, only for a `ServerPlayer`; `LivingEntityMixin` (`@ModifyVariable` at the head of `addEffect(MobEffectInstance, Entity)`) then calls `PotionTime.stacked`.
+- Splash (1.1.0): `ThrownSplashPotion.onHitAsPotion` gives every entity in range the effects (already scaled by distance) via `addEffect`. `ThrownSplashPotionMixin` (`@WrapMethod`) lets all of them add time when the potion's owner is a player or there is none (dispensers, `/summon`); a witch's (or any other mob's) splash potion keeps vanilla's rules. Any entity hit counts (yourself, other players, mobs: e.g. Slowness can be stacked on someone in PvP).
+- Not counted: lingering potions (area effect cloud, re-applies every second), tipped arrows, witches/wandering traders drinking, mob attacks, beacons, conduits, food (golden apples, suspicious stew), ominous bottles and `/effect` all use other paths: vanilla rules.
 - Rule: same effect at the same amplifier: the potion's duration is added (`min(current + potion, 2 h)`, never less than the potion alone; effects already over 2 h from commands aren't shortened; infinite ones are left alone). The sum goes through vanilla's `MobEffectInstance.update` (same level, longer), so the client gets the normal update packet. A different level keeps vanilla's rules (stronger level replaces, weaker one waits underneath as the "hidden effect"); a potion matching a waiting weaker level adds to that one directly (`MobEffectInstanceAccessor`), e.g. Swiftness I drunk during Swiftness II adds up and runs after II ends. Each effect of a multi-effect potion (Turtle Master) adds separately; instant effects (Healing/Harming) have no time.
 - The cap is `PotionTime.MAX_TICKS` (144,000). Effects over an hour show as `HH:MM:SS` in the HUD (vanilla `StringUtil.formatTickDuration`).
 
@@ -129,7 +131,7 @@ Ayrton asked for: drinking more potions adds up their time (90 s left + a 90 s p
 
 ### Open items
 - Logan (owns the zip): add `sensible_stackables-fabric-3.1.2+26.2.jar` and `stacking-1.1.0.jar` (not 1.0.0) to `dist/Season6_mods.zip` (Fzzy Config 0.7.7 and Fabric Language Kotlin 1.14.2 are already in it). A client without Sensible Stackables gets no 128 stacks (desyncs when it moves big stacks); on the first join with it the game asks for one restart (see "Stack sizes"), unless `config/sensible_stackables/config.toml` is put in the game folder too. Worth adding that config file to the install script later.
-- Potion time / Healing-Harming stacks, still to try in game: drinking from a stack with a real client (HUD timer jumps, e.g. past `1:00:00`), a Strength I potion drunk during Strength II, a client with stacking 1.0.0 picking up two Healing potions (server should keep them in separate slots, client resyncs).
+- Potion time / Healing-Harming stacks, still to try in game: throwing splash potions at your feet with a real client, drinking from a stack with a real client (HUD timer jumps, e.g. past `1:00:00`), a Strength I potion drunk during Strength II, a client with stacking 1.0.0 picking up two Healing potions (server should keep them in separate slots, client resyncs).
 - Stack sizes, still to try by hand: shift-clicking and splitting 128 stacks in chests / shulker boxes / the backpack / hotbar 10-15, crafting with 128 stacks, a lava bucket stack in a furnace, villager trades with 128 stacks, how the "128" count looks in the HUD.
 - Logan (owns the zip): add `backpack-1.2.0.jar` and `wide_hotbar-1.3.0.jar` to `dist/Season6_mods.zip` (older backpack/wide_hotbar jars in it must go: their handshake no longer matches the server, so those clients get no panels) (both optional for joining: without backpack there's no panel in the E screen, only `/backpack`; without wide_hotbar the player has 9 slots and no tool slots). On first launch with 1.1.0 the hotbar keys move (1 = tool slot 1, 2 = hotbar slot 1, ...).
 - Logan: the angling reel-fight bar (`FightHud`, 182 wide centred at bottom-72) now overlaps the raised armour row by ~3 px at its left end while fighting a fish with armour on. Move it up ~10 px if it bothers you.
@@ -285,3 +287,12 @@ Ayrton asked for: drinking more potions adds up their time (90 s left + a 90 s p
   - Mob path (`addEffect` without drinking): levitation 10 s twice = 10 s; mining fatigue III 5 min twice = 5 min. Speed 5 s from a "mob" + a Swiftness potion = 3:05; the mob's 5 s again = still 3:05. Infinite Speed + potion = still infinite. A zombie drinking 3 Swiftness potions = 3:00 (players only).
   - Stack sizes: Healing, Strong Healing, Harming, Strong Harming as potion / splash / lingering = 1; tipped arrows of them 128; Swiftness, Water, Turtle Master potions 16; a custom potion with an Instant Health effect 1. `/item replace` with 2 Healing: "can only stack up to 1" (splash Strong Harming too); 5 Healing given to the fake player took 5 slots, 5 Swiftness 1 slot; a hopper put a Healing potion into a new chest slot instead of onto the chest's Healing potion.
 - Installed: server `mods/` stacking 1.0.0 -> 1.1.0 + `potion_time-1.0.0.jar`; `.minecraft-season6\mods` stacking 1.0.0 -> 1.1.0 (old jar in `mods_backup\2026-12-01_stacking`). potion_time stays off clients.
+
+### 2026-12-01: splash potions add time too (potion_time 1.1.0)
+- Ayrton: splash potions should also add time; splash potions stack to 16 except Healing/Harming (already the case: Sensible Stackables `#c:potions` 16, stacking 1.1.0 caps Healing/Harming at 1; the earlier test showed splash Swiftness/Water/Turtle Master 16).
+- `ThrownSplashPotionMixin` on `onHitAsPotion` (only place splash effects are applied; no other server/client jar touches it). Counted when thrown by a player or with no owner (dispenser); witch-thrown keeps vanilla, so mob-given effects still never add up. Lingering clouds stay vanilla.
+- Tested (scratch server, test mod calling the real `onHitAsPotion` on NoAI pigs). 0 errors:
+  - Player-thrown Swiftness 3:00 + Swiftness = 6:00, + Long Swiftness = 14:00.
+  - Witch-thrown Swiftness twice = 3:00; a player's Swiftness on top = 6:00. No owner twice = 6:00. Drinking 2 Swiftness still = 6:00.
+  - Real dispenser (16 splash Swiftness in one slot) firing down at a pig twice: 3,564 ticks after the first, 7,084 after the second, 14 left.
+- Installed: server `mods/` potion_time 1.0.0 -> 1.1.0 (server only, clients unchanged).

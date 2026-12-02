@@ -6,10 +6,15 @@ import net.season6.potion_time.mixin.MobEffectInstanceAccessor;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Drinking a potion adds its time to the same effect at the same level instead of only topping it up to the
- * potion's own duration (vanilla), up to {@link #MAX_TICKS}. Only drunk potions (players, {@code PotionContents.onConsume})
- * add time: effects from mobs (shulker levitation, guardian mining fatigue, witch potions), beacons, splash and
- * lingering potions, food and commands keep vanilla's rules. The potion items themselves are unchanged.
+ * A potion adds its time to the same effect at the same level instead of only topping it up to the potion's own
+ * duration (vanilla), up to {@link #MAX_TICKS}. Only potions used by players add time:
+ * <ul>
+ * <li>drunk by a player ({@code PotionContents.onConsume});</li>
+ * <li>splash potions thrown by a player or fired from a dispenser (no thrower), on every entity they hit
+ * ({@code ThrownSplashPotion.onHitAsPotion}).</li>
+ * </ul>
+ * Effects from mobs (shulker levitation, guardian mining fatigue, witch splash potions), beacons, lingering clouds,
+ * food and commands keep vanilla's rules. The potion items themselves are unchanged.
  */
 public final class PotionTime {
 	public static final String MOD_ID = "potion_time";
@@ -19,6 +24,9 @@ public final class PotionTime {
 
 	/** The player whose drunk potion is being applied right now, else null. Server thread only. */
 	private static @Nullable LivingEntity drinker;
+
+	/** True while a player's (or dispenser's) splash potion applies its effects. Server thread only. */
+	private static boolean splashing;
 
 	private PotionTime() {
 	}
@@ -34,9 +42,20 @@ public final class PotionTime {
 		drinker = previous;
 	}
 
+	/** Lets every entity hit add time until {@link #stopSplash}; returns the previous state to restore. */
+	public static boolean startSplash(boolean adds) {
+		boolean previous = splashing;
+		splashing = adds;
+		return previous;
+	}
+
+	public static void stopSplash(boolean previous) {
+		splashing = previous;
+	}
+
 	/**
-	 * Called at the head of {@code LivingEntity.addEffect}. While {@code entity} drinks a potion, adds the potion's
-	 * duration to the effect it already has at the same amplifier:
+	 * Called at the head of {@code LivingEntity.addEffect}. While {@code entity} drinks a potion or is hit by a
+	 * counted splash potion, adds the potion's duration to the effect it already has at the same amplifier:
 	 * <ul>
 	 * <li>the active effect: returns a copy of {@code incoming} with the summed duration, so vanilla's
 	 * {@code MobEffectInstance.update} takes it (same level, longer) and sends the update to the client;</li>
@@ -46,7 +65,8 @@ public final class PotionTime {
 	 * A different level with nothing to add to, a new effect, infinite durations and instant effects keep vanilla's rules.
 	 */
 	public static MobEffectInstance stacked(LivingEntity entity, MobEffectInstance incoming) {
-		if (entity != drinker || incoming.isInfiniteDuration() || incoming.getEffect().value().isInstantaneous()) {
+		if ((entity != drinker && !splashing) || incoming.isInfiniteDuration()
+				|| incoming.getEffect().value().isInstantaneous()) {
 			return incoming;
 		}
 		MobEffectInstance active = entity.getEffect(incoming.getEffect());

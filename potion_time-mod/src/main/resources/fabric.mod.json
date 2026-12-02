@@ -3,7 +3,7 @@
 	"id": "potion_time",
 	"version": "${version}",
 	"name": "Potion Time",
-	"description": "Season 6: drinking a potion adds its time to the same effect you already have (same level), up to 2 hours. Effects from mobs, beacons, splash/lingering potions and food keep vanilla's rules; potion items are unchanged. Server-side only.",
+	"description": "Season 6: drinking a potion, or being hit by a splash potion a player threw or a dispenser fired, adds its time to the same effect you already have (same level), up to 2 hours. Effects from mobs (witch potions too), beacons, lingering clouds and food keep vanilla's rules; potion items are unchanged. Server-side only.",
 	"authors": ["Ayrton"],
 	"license": "All-Rights-Reserved",
 	"environment": "server",
