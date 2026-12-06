@@ -1,0 +1,12 @@
+{
+	"required": true,
+	"package": "net.season6.beacons.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"mixins": [
+		"BeaconAccessor",
+		"BeaconBlockEntityMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

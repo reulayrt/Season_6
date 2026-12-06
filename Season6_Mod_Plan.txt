@@ -66,11 +66,11 @@ Not started, Dropped, etc.).
 
 Idea                          | Best existing 26.2 option                 | Approach                        | Effort | Status
 ------------------------------|-------------------------------------------|---------------------------------|--------|-------------
-Beacon range, per-block scale | Beyond Basic Beacons; Beacon & Conduit    | Install + config, or small Build| S      |
+Beacon range, per-block scale | Beyond Basic Beacons; Beacon & Conduit    | Install + config, or small Build| S      | DONE
                               | Tweaks                                    |                                 |        |
-Potion durations add up       | Additive Statuses                         | Build (small mixin)             | S      |
-No Mending on elytra          | None needed                               | Datapack                        | S      |
-No mobs griefing crops        | Damage Incorporated; Convenient           | Install + gamerules             | S      |
+Potion durations add up       | Additive Statuses                         | Build (small mixin)             | S      | DONE
+No Mending on elytra          | None needed                               | Datapack                        | S      | DONE
+No mobs griefing crops        | Damage Incorporated; Convenient           | Install + gamerules             | S      | DONE
                               | mobGriefing                               |                                 |        |
 Shader                        | Iris + Complementary Reimagined (Photon,  | Install                         | S      |
                               | BSL also in use)                          |                                 |        |
@@ -78,8 +78,8 @@ Ambient sounds                | AmbientSounds; Sound Physics Remastered;  | Inst
                               | Sounds                                    |                                 |        |
 Music tweaks (shorter gaps)   | Simple Music Control                      | Install                         | S      |
 Boss music                    | Boss Music Mod (no 26.2 build yet)        | Install when ported, or Build   | S-M    |
-Custom soundtracks            | None needed                               | Resource pack + datapack        | S      |
-New armor trims               | None needed                               | Datapack + resource pack        | S-M    |
+Custom soundtracks            | None needed                               | Resource pack + datapack        | S      | DONE
+New armor trims               | None needed                               | Datapack + resource pack        | S-M    | 
 Enchantment overhaul + range  | Enchancement; KS Enchantments;            | Install + Datapack              | M      |
                               | Enchantments X                            |                                 |        |
 Dog/horse armor enchants      | None found                                | Datapack + Build                | M      |
@@ -101,8 +101,8 @@ Volcano terrain               | None for 26.2                             | Buil
 Volcano eruptions             | Disasterpiece                             | Install + config                | S      | DONE
 Volcanic ash cloud / ash=night| Disasterpiece (light version)             | Build (season6 mixins)          | M      | DONE
 Deep dark locations earnable  | None needed                               | Datapack                        | S-M    | 
-QoL: shulker box handling     | EasyShulkerBoxes                          | Install                         | S      |
-QoL: crops grow in rain       | Crops Love Rain                           | Install                         | S      |
+QoL: shulker box handling     | EasyShulkerBoxes                          | Install                         | S      | DONE
+QoL: crops grow in rain       | Crops Love Rain                           | Install                         | S      | DONE
 Server performance            | Lithium; Noisium                          | Install                         | S      |
 Client performance / visuals  | Sodium; ImmediatelyFast; EntityCulling;   | Install (client pack)           | S      |
                               | Particle Rain; Subtle Effects; Wakes; etc.|                                 |        |
