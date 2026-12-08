@@ -5,6 +5,7 @@ import java.util.function.DoubleFunction;
 
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
@@ -210,7 +211,7 @@ public class RemoteScreen extends Screen {
 		g.fill(left - 2, top - 2, left + W + 2, top + H + 2, 0xE0101014);
 		g.outline(left - 2, top - 2, W + 4, H + 4, 0xFF505060);
 		super.extractRenderState(g, mouseX, mouseY, partial);
-		g.centeredText(font, title, left + W / 2, top + 7, 0xFFFFFFFF);
+		g.text(font, title, left + 10, top + 7, 0xFFFFFFFF, false);
 		int x = left + 10, y = top + 22;
 		for (int i = 0; i < 16; i++) {
 			int sx = x + (i % 8) * 23, sy = y + 24 + (i / 8) * 18;
@@ -229,6 +230,12 @@ public class RemoteScreen extends Screen {
 			int c = s.pattern().color(s, seconds, i, i * 31L);
 			g.fill(x + 196 + i * (cell + 1), py + 12, x + 196 + i * (cell + 1) + cell, py + 26, 0xFF000000 | c);
 		}
+		// which console's groups this remote sets (title row, right)
+		Minecraft mc = Minecraft.getInstance();
+		BlockPos linked = mc.player == null || mc.level == null ? null : LightRemoteItem.console(mc.player.getItemInHand(hand), mc.level);
+		Component link = linked != null ? Component.translatable("lumen.screen.linked", linked.getX(), linked.getY(), linked.getZ())
+				: Component.translatable("lumen.screen.unlinked");
+		g.text(font, link, left + W - 10 - font.width(link), top + 7, linked != null ? 0xFF80C0FF : 0xFFFFB040, false);
 	}
 
 	@Override

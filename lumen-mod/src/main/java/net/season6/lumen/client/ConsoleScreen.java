@@ -443,7 +443,9 @@ public class ConsoleScreen extends Screen {
 	private void countLights() {
 		java.util.Arrays.fill(groupCounts, 0);
 		if (minecraft.level == null) return;
-		for (LightBlockEntity light : LightScan.near(minecraft.level, pos, ConsoleBlockEntity.RANGE, -1)) groupCounts[light.group()]++;
+		for (LightBlockEntity light : LightScan.near(minecraft.level, pos, ConsoleBlockEntity.RANGE, -1)) {
+			if (light.belongsTo(pos)) groupCounts[light.group()]++; // only this console's groups
+		}
 	}
 
 	@Override

@@ -1,5 +1,7 @@
 package net.season6.lumen.client;
 
+import java.util.Objects;
+
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -25,7 +27,7 @@ import net.season6.lumen.item.LightRemoteItem;
 
 public class LumenClient implements ClientModInitializer {
 	private static BlockPos shownFor;
-	private static int shownGroup = -1, shownMode = -2;
+	private static int shownState;
 
 	@Override
 	public void onInitializeClient() {
@@ -60,13 +62,16 @@ public class LumenClient implements ClientModInitializer {
 		}
 		// a remote set to "group only" never changes a light's look: say so, it is easy to forget
 		int mode = LightRemoteItem.groupOnly(remote) ? LightRemoteItem.group(remote) : -1;
-		if (light.getBlockPos().equals(shownFor) && light.group() == shownGroup && mode == shownMode) return;
+		BlockPos linked = LightRemoteItem.console(remote, mc.level);
+		int state = Objects.hash(light.group(), light.console(), mode, linked, LightRemoteItem.group(remote));
+		if (light.getBlockPos().equals(shownFor) && state == shownState) return;
 		shownFor = light.getBlockPos();
-		shownGroup = light.group();
-		shownMode = mode;
-		MutableComponent info = Component.translatable("lumen.info", light.getBlockState().getBlock().getName(), LightRemoteItem.groupName(light.group()))
+		shownState = state;
+		MutableComponent info = Component.translatable("lumen.info", light.getBlockState().getBlock().getName(), LightRemoteItem.groupOf(light))
 				.withStyle(ChatFormatting.GRAY);
 		if (mode >= 0) info.append(Component.translatable("lumen.info.group_only", LightRemoteItem.groupName(mode)).withStyle(ChatFormatting.GOLD));
+		// the remote sets groups but isn't linked: clicking will be refused
+		if (LightRemoteItem.group(remote) > 0 && linked == null) info.append(Component.translatable("lumen.info.unlinked").withStyle(ChatFormatting.GOLD));
 		mc.gui.hud.setOverlayMessage(info, false);
 	}
 }

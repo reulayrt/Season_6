@@ -4,11 +4,13 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -65,6 +67,28 @@ public class LightRemoteItem extends Item {
 		return group(stack) >= 0 && Boolean.TRUE.equals(stack.get(Lumen.REMOTE_GROUP_ONLY));
 	}
 
+	/** The linked console's position, or null (not linked, or linked to a console in another dimension). */
+	public static BlockPos console(ItemStack stack, Level level) {
+		GlobalPos linked = stack.get(Lumen.REMOTE_CONSOLE);
+		return linked != null && linked.dimension() == level.dimension() ? linked.pos() : null;
+	}
+
+	public static boolean linkedTo(ItemStack stack, Level level, BlockPos consolePos) {
+		return consolePos.equals(console(stack, level));
+	}
+
+	/** Server: links the remote to the console at {@code consolePos}. */
+	public static void link(Level level, Player player, ItemStack stack, BlockPos consolePos) {
+		stack.set(Lumen.REMOTE_CONSOLE, GlobalPos.of(level.dimension(), consolePos.immutable()));
+		say(player, Component.translatable("lumen.remote.linked", consoleName(consolePos)));
+		level.playSound(null, consolePos, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.BLOCKS, 0.5F, 1.8F);
+	}
+
+	/** "the console at 12, 64, -5". */
+	public static Component consoleName(BlockPos consolePos) {
+		return Component.translatable("lumen.console_at", consolePos.getX(), consolePos.getY(), consolePos.getZ());
+	}
+
 	@Override
 	public InteractionResult use(Level level, Player player, InteractionHand hand) {
 		if (level.isClientSide()) openScreen.accept(hand);
@@ -90,24 +114,33 @@ public class LightRemoteItem extends Item {
 		BlockPos pos = light.getBlockPos();
 		if (copy) {
 			stack.set(Lumen.REMOTE_SETTINGS, light.settings());
-			say(player, Component.translatable("lumen.remote.copied_from", groupName(light.group())));
+			say(player, Component.translatable("lumen.remote.copied_from", groupOf(light)));
 			level.playSound(null, pos, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.BLOCKS, 0.4F, 1.6F);
 			return;
 		}
 		LightSettings settings = settings(stack);
-		List<LightBlockEntity> targets = switch (target(stack)) {
-			case TARGET_CONNECTED -> connectedLights(level, light);
-			case TARGET_GROUP -> light.group() > 0 ? LightScan.near(level, pos, GROUP_RANGE, light.group()) : List.of(light);
-			default -> List.of(light);
-		};
 		int group = group(stack);
 		boolean only = groupOnly(stack);
+		BlockPos console = console(stack, level);
+		if (group > 0 && console == null) {
+			// a group always belongs to a console, so neighbours' consoles never share one
+			say(player, Component.translatable("lumen.remote.no_console"));
+			level.playSound(null, pos, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.BLOCKS, 0.4F, 0.6F);
+			return;
+		}
+		List<LightBlockEntity> targets = switch (target(stack)) {
+			case TARGET_CONNECTED -> connectedLights(level, light);
+			// the clicked light's group: same number AND same console
+			case TARGET_GROUP -> light.group() > 0 ? LightScan.near(level, pos, GROUP_RANGE, light.group()).stream()
+					.filter(l -> Objects.equals(l.console(), light.console())).toList() : List.of(light);
+			default -> List.of(light);
+		};
 		for (LightBlockEntity target : targets) {
 			if (!only) target.apply(settings);
-			if (group >= 0) target.setGroup(group);
+			if (group >= 0) target.setGroup(group, console);
 		}
-		Component msg = only ? Component.translatable("lumen.remote.grouped", targets.size(), groupName(group))
-				: group >= 0 ? Component.translatable("lumen.remote.applied_grouped", targets.size(), groupName(group))
+		Component msg = only ? Component.translatable("lumen.remote.grouped", targets.size(), groupOf(light))
+				: group >= 0 ? Component.translatable("lumen.remote.applied_grouped", targets.size(), groupOf(light))
 				: Component.translatable(targets.size() == 1 ? appliedKey : "lumen.remote.applied", targets.size());
 		say(player, msg);
 		level.playSound(null, pos, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.BLOCKS, 0.4F, 1.2F);
@@ -132,6 +165,12 @@ public class LightRemoteItem extends Item {
 		return found;
 	}
 
+	/** "group 3 of the console at x, y, z" / "group 3" (grouped before 1.4.0) / "no group". */
+	public static Component groupOf(LightBlockEntity light) {
+		return light.group() > 0 && light.console() != null
+				? Component.translatable("lumen.group_of", light.group(), consoleName(light.console())) : groupName(light.group());
+	}
+
 	/** "group 3" / "no group". */
 	public static Component groupName(int group) {
 		return group > 0 ? Component.translatable("lumen.group", group) : Component.translatable("lumen.group.none");
@@ -151,5 +190,8 @@ public class LightRemoteItem extends Item {
 		tooltip.accept(Component.translatable("lumen.remote.tooltip.target." + target(stack)).withStyle(ChatFormatting.DARK_GRAY));
 		int group = group(stack);
 		if (group >= 0) tooltip.accept(Component.translatable(groupOnly(stack) ? "lumen.remote.tooltip.group_only" : "lumen.remote.tooltip.group", groupName(group)).withStyle(ChatFormatting.DARK_GRAY));
+		GlobalPos linked = stack.get(Lumen.REMOTE_CONSOLE);
+		tooltip.accept((linked == null ? Component.translatable("lumen.remote.tooltip.unlinked")
+				: Component.translatable("lumen.remote.tooltip.linked", consoleName(linked.pos()))).withStyle(ChatFormatting.DARK_GRAY));
 	}
 }

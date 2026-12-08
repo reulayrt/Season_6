@@ -36,6 +36,8 @@ public class LightBlockEntity extends BlockEntity {
 
 	private LightSettings settings;
 	private int group;
+	/** The console whose group this is (null: no group, or grouped before 1.4.0 = follows any console). */
+	private BlockPos console;
 	private final List<BlockPos> spans = new ArrayList<>();
 	private final List<BlockPos> incoming = new ArrayList<>();
 
@@ -54,6 +56,15 @@ public class LightBlockEntity extends BlockEntity {
 
 	public int group() {
 		return group;
+	}
+
+	public BlockPos console() {
+		return console;
+	}
+
+	/** In a group of the console at {@code consolePos} (lights grouped before consoles owned groups belong to every console). */
+	public boolean belongsTo(BlockPos consolePos) {
+		return group > 0 && (console == null || console.equals(consolePos));
 	}
 
 	public static long groupGeneration() {
@@ -76,10 +87,13 @@ public class LightBlockEntity extends BlockEntity {
 		}
 	}
 
-	public void setGroup(int group) {
+	/** Puts the light in {@code group} (0 = none) of the console at {@code console}. */
+	public void setGroup(int group, BlockPos console) {
 		group = Math.clamp(group, 0, GROUPS);
-		if (group == this.group) return;
+		if (group == 0) console = null;
+		if (group == this.group && java.util.Objects.equals(console, this.console)) return;
 		this.group = group;
+		this.console = console == null ? null : console.immutable();
 		groupGeneration++;
 		changed();
 	}
@@ -152,6 +166,7 @@ public class LightBlockEntity extends BlockEntity {
 		super.saveAdditional(output);
 		output.store("settings", LightSettings.CODEC, settings);
 		if (group > 0) output.putInt("group", group);
+		if (group > 0 && console != null) output.store("console", BlockPos.CODEC, console);
 		if (!spans.isEmpty()) output.store("spans", BlockPos.CODEC.listOf(), spans);
 		if (!incoming.isEmpty()) output.store("incoming", BlockPos.CODEC.listOf(), incoming);
 	}
@@ -161,8 +176,10 @@ public class LightBlockEntity extends BlockEntity {
 		super.loadAdditional(input);
 		settings = input.read("settings", LightSettings.CODEC).orElse(kind().defaults());
 		int loaded = Math.clamp(input.getIntOr("group", 0), 0, GROUPS);
-		if (loaded != group) groupGeneration++;
+		BlockPos loadedConsole = loaded > 0 ? input.read("console", BlockPos.CODEC).orElse(null) : null;
+		if (loaded != group || !java.util.Objects.equals(loadedConsole, console)) groupGeneration++;
 		group = loaded;
+		console = loadedConsole;
 		spans.clear();
 		incoming.clear();
 		input.read("spans", BlockPos.CODEC.listOf()).ifPresent(spans::addAll);
