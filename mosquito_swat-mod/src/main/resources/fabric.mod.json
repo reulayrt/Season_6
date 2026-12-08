@@ -1,0 +1,17 @@
+{
+	"schemaVersion": 1,
+	"id": "mosquito_swat",
+	"version": "${version}",
+	"name": "Mosquito Swat",
+	"description": "Swinging your arm knocks off an Alex's Mobs Crimson Mosquito that is attached to you and drinking your blood. It flies off and can come back for another bite.",
+	"authors": ["Hoppy08"],
+	"license": "All-Rights-Reserved",
+	"environment": "server",
+	"mixins": ["mosquito_swat.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"alexsmobs": "*"
+	}
+}
