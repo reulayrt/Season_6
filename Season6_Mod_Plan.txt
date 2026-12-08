@@ -72,7 +72,7 @@ Potion durations add up       | Additive Statuses                         | Buil
 No Mending on elytra          | None needed                               | Datapack                        | S      | DONE
 No mobs griefing crops        | Damage Incorporated; Convenient           | Install + gamerules             | S      | DONE
                               | mobGriefing                               |                                 |        |
-Shader                        | Iris + Complementary Reimagined (Photon,  | Install                         | S      |
+Shader                        | Iris + Complementary Reimagined (Photon,  | Install                         | S      | DONE
                               | BSL also in use)                          |                                 |        |
 Ambient sounds                | AmbientSounds; Sound Physics Remastered;  | Install                         | S      | DONE
                               | Sounds                                    |                                 |        |
@@ -82,7 +82,7 @@ Custom soundtracks            | None needed                               | Reso
 New armor trims               | None needed                               | Datapack + resource pack        | S-M    | 
 Enchantment overhaul + range  | Enchancement; KS Enchantments;            | Install + Datapack              | M      |
                               | Enchantments X                            |                                 |        |
-Dog/horse armor enchants      | None found                                | Datapack + Build                | M      |
+Dog/horse armor enchants      | None found                                | Datapack + Build                | M      | DONE
 Tiered bounce blocks          | None found                                | Build                           | M      |
 Animal balancing              | Alex's Mobs Continued config              | Config + Datapack + Build       | M      |
 Tiered boats                  | Seaworthy Boats                           | Install + Build (patches)       | M      | DONE

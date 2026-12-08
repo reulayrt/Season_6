@@ -5,7 +5,10 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.ItemStack;
+import net.season6.lumen.item.LightRemoteItem;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
@@ -31,7 +34,8 @@ import net.season6.lumen.Lumen;
 import net.season6.lumen.net.ConsoleShowPayload;
 
 /**
- * Light Console: a lighting desk. Right-click opens the show editor (the server sends the show); a redstone signal (rising edge)
+ * Light Console: a lighting desk. Right-click opens the show editor (the server sends the show); right-click
+ * with a Light Remote links the remote to this console (once linked, it opens the editor); a redstone signal (rising edge)
  * starts the show from the top.
  */
 public class ConsoleBlock extends BaseEntityBlock {
@@ -88,6 +92,14 @@ public class ConsoleBlock extends BaseEntityBlock {
 	@Override
 	public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
 		return level.isClientSide() ? null : createTickerHelper(type, Lumen.CONSOLE_BE, ConsoleBlockEntity::serverTick);
+	}
+
+	/** A Light Remote: link it to this console (its groups become this console's). Already linked: open the editor as usual. */
+	@Override
+	protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+		if (!(stack.getItem() instanceof LightRemoteItem) || LightRemoteItem.linkedTo(stack, level, pos)) return InteractionResult.TRY_WITH_EMPTY_HAND;
+		if (!level.isClientSide()) LightRemoteItem.link(level, player, stack, pos);
+		return InteractionResult.SUCCESS;
 	}
 
 	@Override

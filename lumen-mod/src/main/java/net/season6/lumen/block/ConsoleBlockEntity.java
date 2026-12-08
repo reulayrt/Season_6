@@ -27,7 +27,9 @@ import net.season6.lumen.show.TempoMap;
 
 /**
  * Light console: holds a {@link Show} and plays it. While playing, each beat's cues go to the lights
- * of their group within {@link #RANGE} blocks. Beats come from the show's tempo map (base BPM + tempo
+ * of their group within {@link #RANGE} blocks. Groups belong to a console: a remote linked to it (right-click
+ * the console with the remote) puts lights in this console's groups, so consoles next to each other never clash.
+ * Beats come from the show's tempo map (base BPM + tempo
  * changes) counted from the start tick; each cue's patterns are timed from the tick of its own beat, so
  * synced patterns stay on the beat through tempo changes and loops. Clients get everything but the cues
  * (play state, tempo, music status: the screen, playheads, beat machines); the cues go to a player when
@@ -189,7 +191,7 @@ public class ConsoleBlockEntity extends BlockEntity {
 		stop();
 		if (level == null) return;
 		for (LightBlockEntity light : LightScan.near(level, worldPosition, RANGE, -1)) {
-			if (light.group() > 0) light.apply(light.settings().withPattern(Pattern.OFF));
+			if (light.belongsTo(worldPosition)) light.apply(light.settings().withPattern(Pattern.OFF));
 		}
 	}
 
@@ -262,7 +264,7 @@ public class ConsoleBlockEntity extends BlockEntity {
 			}
 			var settings = cue.resolve(map.bpmAt(cue.beat()), epoch);
 			for (LightBlockEntity light : targets) {
-				if (!light.isRemoved() && light.group() == cue.group()) light.apply(settings);
+				if (!light.isRemoved() && light.group() == cue.group() && light.belongsTo(worldPosition)) light.apply(settings);
 			}
 		}
 	}
@@ -273,7 +275,7 @@ public class ConsoleBlockEntity extends BlockEntity {
 		if (lights == null || now - scannedAt >= RESCAN_TICKS || now < scannedAt || scannedGeneration != LightBlockEntity.groupGeneration()) {
 			lights = new HashMap<>();
 			for (LightBlockEntity light : LightScan.near(level, worldPosition, RANGE, -1)) {
-				if (light.group() > 0) lights.computeIfAbsent(light.group(), g -> new ArrayList<>()).add(light);
+				if (light.belongsTo(worldPosition)) lights.computeIfAbsent(light.group(), g -> new ArrayList<>()).add(light);
 			}
 			scannedAt = now;
 			scannedGeneration = LightBlockEntity.groupGeneration();

@@ -1,0 +1,6 @@
+Hellhound howls (sounds/entity/hellhound/howl1-3.ogg)
+  Made from "Wolf howls.ogg", U.S. Fish and Wildlife Service, public domain (PD-USGov-FWS),
+  https://commons.wikimedia.org/wiki/File:Wolf_howls.ogg
+  Excerpts pitched down, layered with an octave-down copy, cavern reverb and echoes (tools/make_howls.sh).
+
+Textures: generated from the vanilla black wolf textures by tools/make_assets.js.

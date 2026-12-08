@@ -1,0 +1,19 @@
+{
+  "entity.hellhound.howl": {
+    "subtitle": "subtitles.hellhound.howl",
+    "sounds": [
+      {
+        "name": "hellhound:entity/hellhound/howl1",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "hellhound:entity/hellhound/howl2",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "hellhound:entity/hellhound/howl3",
+        "attenuation_distance": 64
+      }
+    ]
+  }
+}

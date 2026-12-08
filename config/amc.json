@@ -185,7 +185,7 @@
     "// gorillaSpawnRolls": "Random roll chance to enable mob spawning. Higher number \u003d lower chance of spawning",
     "gorillaSpawnRolls": 0,
     "// crimsonMosquitoSpawnWeight": "Spawn Weight, added to a pool of other mobs for each biome. Higher number \u003d higher chance of spawning. 0 \u003d disable spawn",
-    "crimsonMosquitoSpawnWeight": 15,
+    "crimsonMosquitoSpawnWeight": 8,
     "// crimsonMosquitoSpawnRolls": "Random roll chance to enable mob spawning. Higher number \u003d lower chance of spawning",
     "crimsonMosquitoSpawnRolls": 0,
     "// rattlesnakeSpawnWeight": "Spawn Weight, added to a pool of other mobs for each biome. Higher number \u003d higher chance of spawning. 0 \u003d disable spawn",
