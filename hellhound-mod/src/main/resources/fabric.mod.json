@@ -1,0 +1,24 @@
+{
+	"schemaVersion": 1,
+	"id": "hellhound",
+	"version": "${version}",
+	"name": "Hellhounds",
+	"description": "Hellhounds: fire-immune wolves found in packs in the Nether (not soul sand valleys or basalt deltas). Wild ones hunt players, baby piglins and hoglins, and every bite sets the target on fire (Fire Aspect I). Tame them with blaze rods, breed them with raw porkchops; they wear any wolf armor.",
+	"authors": ["Hoppy08"],
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["net.season6.hellhound.Hellhounds"],
+		"client": ["net.season6.hellhound.client.HellhoundClient"]
+	},
+	"mixins": ["hellhound.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"fabric-api": "*",
+		"minecraft": "~26.2",
+		"java": ">=25"
+	},
+	"suggests": {
+		"pet-armor": "*"
+	}
+}
