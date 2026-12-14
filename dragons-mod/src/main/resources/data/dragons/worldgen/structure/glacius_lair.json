@@ -1,0 +1,8 @@
+{
+  "type": "dragons:lair",
+  "dragon": "glacius",
+  "biomes": "#dragons:has_structure/glacius_lair",
+  "spawn_overrides": {},
+  "step": "surface_structures",
+  "terrain_adaptation": "beard_thin"
+}

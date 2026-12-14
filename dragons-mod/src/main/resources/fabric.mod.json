@@ -1,0 +1,21 @@
+{
+	"schemaVersion": 1,
+	"id": "dragons",
+	"version": "${version}",
+	"name": "Dragons",
+	"description": "Dragon boss fights: find a lair with a librarian's dragon map, step through the golden fog gate into the dragon's arena and fight it with up to 12 players. Two phases, revives, no item loss on a wipe; every winner gets the dragon's egg.",
+	"authors": ["Hoppy08"],
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["net.season6.dragons.Dragons"],
+		"client": ["net.season6.dragons.client.DragonsClient"]
+	},
+	"mixins": ["dragons.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"fabric-api": "*",
+		"minecraft": "~26.2",
+		"java": ">=25"
+	}
+}

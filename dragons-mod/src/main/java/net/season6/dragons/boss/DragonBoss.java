@@ -1,0 +1,559 @@
+package net.season6.dragons.boss;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.AnimationState;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.control.BodyRotationControl;
+import net.minecraft.world.entity.ai.control.LookControl;
+import net.minecraft.world.entity.ai.control.MoveControl;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.Vec3;
+import net.season6.dragons.arena.Fight;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
+
+/**
+ * Shared boss machinery: sleeps until its fight seals, then runs one {@link Move} at a time with a recovery gap
+ * between them, turning and walking toward its target on its own (no vanilla goals or pathfinding: the arenas are open).
+ * Damage taken is divided by the fight's scale (1 + {@link #SCALE_PER_PLAYER} per extra player), so health stays
+ * under the attribute cap. Phase 1 can't take it below half health: at half it plays its phase change and goes on in
+ * phase 2. Dies over {@link #DEATH_TICKS}.
+ */
+public abstract class DragonBoss extends Monster {
+	/** Client animation: action id in the low 8 bits, a counter above (same move twice in a row restarts it). */
+	public static final EntityDataAccessor<Integer> ACTION = SynchedEntityData.defineId(DragonBoss.class, EntityDataSerializers.INT);
+	/** 0 asleep, 1, 2. */
+	public static final EntityDataAccessor<Integer> PHASE = SynchedEntityData.defineId(DragonBoss.class, EntityDataSerializers.INT);
+	public static final EntityDataAccessor<Boolean> FLYING = SynchedEntityData.defineId(DragonBoss.class, EntityDataSerializers.BOOLEAN);
+	/**
+	 * Breath weapon, drawn by clients: mouth position (forward, up) and pitch in degrees below the dragon's facing;
+	 * forward 0 = not breathing. The server only syncs this; each client spawns the stream itself.
+	 */
+	public static final EntityDataAccessor<Vector3fc> BREATH = SynchedEntityData.defineId(DragonBoss.class, EntityDataSerializers.VECTOR3);
+
+	public static final int ACTION_NONE = 0, ACTION_DEATH = 63;
+	public static final float SCALE_PER_PLAYER = 0.7F;
+	public static final int DEATH_TICKS = 110;
+
+	// client
+	public final AnimationState actionAnim = new AnimationState();
+	public int clientAction;
+
+	protected Fight fight;
+	protected boolean standalone;
+	protected float damageScale = 1.0F;
+	protected Move current;
+	protected int moveTick;
+	protected int recover = 40;
+	private LivingEntity target;
+	private int retarget;
+	private int actionSeq;
+	private boolean phaseChangePending, bypassFloor;
+	private final List<Move> picks = new ArrayList<>();
+
+	protected DragonBoss(EntityType<? extends DragonBoss> type, Level level) {
+		super(type, level);
+		this.moveControl = new MoveControl(this) {
+			@Override
+			public void tick() {}
+		};
+		this.lookControl = new LookControl(this) {
+			@Override
+			public void tick() {}
+		};
+		this.xpReward = 500;
+		setPersistenceRequired();
+	}
+
+	public static AttributeSupplier.Builder bossAttributes() {
+		return Monster.createMonsterAttributes()
+				.add(Attributes.MAX_HEALTH, 1000.0)
+				.add(Attributes.ARMOR, 10.0)
+				.add(Attributes.ARMOR_TOUGHNESS, 4.0)
+				.add(Attributes.ATTACK_DAMAGE, 10.0)
+				.add(Attributes.KNOCKBACK_RESISTANCE, 1.0)
+				.add(Attributes.MOVEMENT_SPEED, 0.3)
+				.add(Attributes.FOLLOW_RANGE, 96.0)
+				.add(Attributes.STEP_HEIGHT, 1.6);
+	}
+
+	@Override
+	protected void defineSynchedData(SynchedEntityData.Builder b) {
+		super.defineSynchedData(b);
+		b.define(ACTION, ACTION_NONE);
+		b.define(PHASE, 0);
+		b.define(FLYING, false);
+		b.define(BREATH, new Vector3f());
+	}
+
+	@Override
+	protected BodyRotationControl createBodyControl() {
+		DragonBoss self = this;
+		return new BodyRotationControl(this) {
+			@Override
+			public void clientTick() {
+				self.yBodyRot = self.getYRot();
+			}
+		};
+	}
+
+	// --- moves (per boss) ---------------------------------------------------------------------------------
+
+	protected abstract Move wakeMove();
+
+	protected abstract Move phaseChangeMove();
+
+	protected abstract List<Move> moves(int phase);
+
+	/** Gap between moves. */
+	protected int recoverTicks() {
+		return phase() >= 2 ? 10 + random.nextInt(14) : 22 + random.nextInt(22);
+	}
+
+	/** Distance the dragon walks up to before it stops and attacks. */
+	protected double approachRange() {
+		return 7.0;
+	}
+
+	protected float turnSpeed() {
+		return phase() >= 2 ? 7.0F : 5.0F;
+	}
+
+	// --- fight hooks ----------------------------------------------------------------------------------------
+
+	public void bind(Fight fight) {
+		this.fight = fight;
+		entityData.set(PHASE, 0);
+	}
+
+	/** Test mode (command): fights nearby survival players without an arena. */
+	public void standalone(int players) {
+		this.standalone = true;
+		wake(players);
+	}
+
+	/** Spawn egg or {@code /summon} (without NBT): a test boss like {@code /dragons summon}. Fights create theirs directly. */
+	@Override
+	public net.minecraft.world.entity.SpawnGroupData finalizeSpawn(net.minecraft.world.level.ServerLevelAccessor level,
+			net.minecraft.world.DifficultyInstance difficulty, net.minecraft.world.entity.EntitySpawnReason reason, net.minecraft.world.entity.SpawnGroupData data) {
+		data = super.finalizeSpawn(level, difficulty, reason, data);
+		if (fight == null && !standalone) standalone(1);
+		return data;
+	}
+
+	public void wake(int players) {
+		damageScale = 1.0F + SCALE_PER_PLAYER * (Math.max(1, players) - 1);
+		entityData.set(PHASE, 1);
+		if (level() instanceof ServerLevel sl) play(sl, wakeMove(), null);
+	}
+
+	public int phase() {
+		return entityData.get(PHASE);
+	}
+
+	public boolean isFlying() {
+		return entityData.get(FLYING);
+	}
+
+	public void setFlying(boolean fly) {
+		entityData.set(FLYING, fly);
+		setNoGravity(fly);
+	}
+
+	/** Starts (or aims) the breath stream: mouth at (forward, up) from the dragon, pitched {@code pitch} degrees down. */
+	public void breath(float forward, float up, float pitch) {
+		entityData.set(BREATH, new Vector3f(forward, up, pitch));
+	}
+
+	public void stopBreath() {
+		if (entityData.get(BREATH).x() != 0.0F) entityData.set(BREATH, new Vector3f());
+	}
+
+	public Vector3fc breathState() {
+		return entityData.get(BREATH);
+	}
+
+	/** Moves call this when the phase change has visibly happened (blizzard, music). */
+	public void enterPhase(int phase) {
+		entityData.set(PHASE, phase);
+		if (fight != null) fight.onPhase(phase);
+	}
+
+	public Fight fight() {
+		return fight;
+	}
+
+	// --- AI -------------------------------------------------------------------------------------------------
+
+	protected void play(ServerLevel level, Move m, LivingEntity target) {
+		stopBreath();
+		current = m;
+		moveTick = 0;
+		actionSeq++;
+		entityData.set(ACTION, m.action | (actionSeq & 0xFFFF) << 8);
+		m.start(this, level, target);
+	}
+
+	private void finish(ServerLevel level) {
+		Move m = current;
+		current = null;
+		m.end(this, level);
+		stopBreath();
+		m.readyAt = tickCount + m.cooldown;
+		actionSeq++;
+		entityData.set(ACTION, ACTION_NONE | (actionSeq & 0xFFFF) << 8);
+		recover = recoverTicks();
+	}
+
+	@Override
+	protected void customServerAiStep(ServerLevel level) {
+		if (fight == null && !standalone) {
+			discard(); // left over from before a restart: fights aren't saved
+			return;
+		}
+		setZza(0.0F);
+		setXxa(0.0F);
+		if (phase() == 0) return;
+
+		LivingEntity tgt = pickTarget(level);
+		if (phaseChangePending && (current == null || !current.invulnerable())) {
+			phaseChangePending = false;
+			if (current != null) current.end(this, level);
+			play(level, phaseChangeMove(), tgt);
+		}
+		if (current != null) {
+			float tr = current.turnRate(moveTick);
+			if (tr > 0 && tgt != null) turnTo(tgt.position(), tr);
+			current.tick(this, level, tgt, moveTick);
+			if (current != null && ++moveTick >= current.length) finish(level);
+			return;
+		}
+		if (isFlying()) {
+			setFlying(false);
+		}
+		if (tgt == null) return;
+
+		double dist = horizontalDistance(tgt);
+		turnTo(tgt.position(), turnSpeed());
+		float off = Math.abs(Mth.wrapDegrees(yawTo(tgt.position()) - getYRot()));
+		if (dist > approachRange() && off < 50) walk(phase() >= 2 ? 1.25F : 1.0F);
+		if (--recover <= 0) {
+			Move m = pick(level, tgt, dist);
+			if (m != null) play(level, m, tgt);
+			else recover = 6;
+		}
+	}
+
+	private Move pick(ServerLevel level, LivingEntity tgt, double dist) {
+		picks.clear();
+		int total = 0;
+		List<Move> list = moves(phase());
+		int[] w = new int[list.size()];
+		for (int i = 0; i < list.size(); i++) {
+			Move m = list.get(i);
+			if (m.readyAt > tickCount) continue;
+			w[i] = Math.max(0, m.weight(this, tgt, dist));
+			total += w[i];
+		}
+		if (total <= 0) return null;
+		int r = random.nextInt(total);
+		for (int i = 0; i < list.size(); i++) {
+			r -= w[i];
+			if (w[i] > 0 && r < 0) return list.get(i);
+		}
+		return null;
+	}
+
+	private List<Move> allMoves() {
+		List<Move> all = new ArrayList<>(moves(1));
+		for (Move m : moves(2)) if (!all.contains(m)) all.add(m);
+		all.add(phaseChangeMove());
+		return all;
+	}
+
+	public List<String> moveNames() {
+		List<String> out = new ArrayList<>();
+		for (Move m : allMoves()) if (!out.contains(m.name)) out.add(m.name);
+		return out;
+	}
+
+	/** Ops / testing ({@code /dragons act}): plays the named move now, from either phase's list. */
+	public boolean force(String name) {
+		if (!(level() instanceof ServerLevel sl) || phase() == 0 || isDeadOrDying()) return false;
+		for (Move m : allMoves()) {
+			if (!m.name.equals(name)) continue;
+			if (current != null) current.end(this, sl);
+			play(sl, m, pickTarget(sl));
+			return true;
+		}
+		return false;
+	}
+
+	/** Players that may be attacked: the fight's standing players, or (test mode) nearby survival players. */
+	public List<? extends LivingEntity> candidates(ServerLevel level) {
+		if (fight != null) return fight.standing();
+		List<ServerPlayer> out = new ArrayList<>();
+		for (ServerPlayer p : level.players())
+			if (!p.isCreative() && !p.isSpectator() && p.isAlive() && p.distanceToSqr(this) < 64 * 64) out.add(p);
+		return out;
+	}
+
+	private LivingEntity pickTarget(ServerLevel level) {
+		List<? extends LivingEntity> c = candidates(level);
+		if (c.isEmpty()) {
+			target = null;
+			return null;
+		}
+		if (target != null && c.contains(target) && --retarget > 0) return target;
+		LivingEntity best = null;
+		LivingEntity attacker = getLastHurtByMob();
+		if (attacker != null && c.contains(attacker) && random.nextFloat() < 0.35F) best = attacker;
+		else if (random.nextFloat() < 0.3F) best = c.get(random.nextInt(c.size()));
+		else {
+			double bd = Double.MAX_VALUE;
+			for (LivingEntity e : c) {
+				double d = e.distanceToSqr(this);
+				if (d < bd) {
+					bd = d;
+					best = e;
+				}
+			}
+		}
+		target = best;
+		retarget = 120 + random.nextInt(120);
+		return target;
+	}
+
+	public LivingEntity currentTarget() {
+		return target;
+	}
+
+	// --- movement helpers -------------------------------------------------------------------------------------
+
+	public float yawTo(Vec3 p) {
+		return (float) (Mth.atan2(p.z - getZ(), p.x - getX()) * Mth.RAD_TO_DEG) - 90.0F;
+	}
+
+	public void turnTo(Vec3 p, float maxDeg) {
+		float yaw = Mth.approachDegrees(getYRot(), yawTo(p), maxDeg);
+		setYRot(yaw);
+		yBodyRot = yaw;
+		yHeadRot = yaw;
+	}
+
+	public void walk(float mult) {
+		setSpeed((float) getAttributeValue(Attributes.MOVEMENT_SPEED) * mult);
+		setZza(1.0F);
+	}
+
+	public double horizontalDistance(Entity e) {
+		double dx = e.getX() - getX(), dz = e.getZ() - getZ();
+		return Math.sqrt(dx * dx + dz * dz);
+	}
+
+	public Vec3 forward() {
+		float r = getYRot() * Mth.DEG_TO_RAD;
+		return new Vec3(-Mth.sin(r), 0, Mth.cos(r));
+	}
+
+	/** Point relative to the dragon: forward, up, right (from its point of view). */
+	public Vec3 at(double fwd, double up, double right) {
+		Vec3 f = forward();
+		return new Vec3(getX() + f.x * fwd - f.z * right, getY() + up, getZ() + f.z * fwd + f.x * right);
+	}
+
+	/** Degrees between the dragon's facing and the direction to e (0 = straight ahead). */
+	public float angleTo(Entity e) {
+		return Math.abs(Mth.wrapDegrees(yawTo(e.position()) - getYRot()));
+	}
+
+	// --- effect helpers ---------------------------------------------------------------------------------------
+
+	/** Hits e (scaled by difficulty like any mob attack), pushing it away from {@code from}. */
+	public void hit(ServerLevel level, LivingEntity e, float damage, double push, double lift, Vec3 from) {
+		e.hurtServer(level, damageSources().mobAttack(this), damage);
+		if (push > 0 || lift > 0) {
+			Vec3 d = new Vec3(e.getX() - from.x, 0, e.getZ() - from.z);
+			d = d.lengthSqr() < 1.0E-4 ? forward() : d.normalize();
+			e.push(d.x * push, lift, d.z * push);
+			e.hurtMarked = true;
+		}
+	}
+
+	public List<LivingEntity> near(ServerLevel level, Vec3 c, double r) {
+		List<LivingEntity> out = new ArrayList<>();
+		for (LivingEntity e : candidates(level))
+			if (e.position().add(0, e.getBbHeight() / 2, 0).distanceToSqr(c) <= r * r) out.add(e);
+		return out;
+	}
+
+	/** Players inside a cone from {@code origin} along {@code dir}. */
+	public List<LivingEntity> inCone(ServerLevel level, Vec3 origin, Vec3 dir, double len, double halfAngleDeg) {
+		List<LivingEntity> out = new ArrayList<>();
+		Vec3 nd = dir.normalize();
+		double cos = Math.cos(halfAngleDeg * Mth.DEG_TO_RAD);
+		for (LivingEntity e : candidates(level)) {
+			Vec3 to = e.position().add(0, e.getBbHeight() / 2, 0).subtract(origin);
+			double l = to.length();
+			if (l > len || l < 1.0E-3) {
+				if (l < 1.5) out.add(e);
+				continue;
+			}
+			if (to.dot(nd) / l >= cos) out.add(e);
+		}
+		return out;
+	}
+
+	public void fx(ServerLevel level, ParticleOptions p, Vec3 at, int count, double spread, double speed) {
+		level.sendParticles(p, true, true, at.x, at.y, at.z, count, spread, spread, spread, speed);
+	}
+
+	public void sound(ServerLevel level, SoundEvent s, float volume, float pitch) {
+		level.playSound(null, getX(), getY() + 2, getZ(), s, SoundSource.HOSTILE, volume, pitch);
+	}
+
+	public void freeze(LivingEntity e, int ticks) {
+		e.setTicksFrozen(Math.max(e.getTicksFrozen(), e.getTicksRequiredToFreeze() + ticks));
+		e.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, ticks, 1, false, true));
+	}
+
+	// --- damage, phases, death ----------------------------------------------------------------------------------
+
+	@Override
+	public boolean hurtServer(ServerLevel level, DamageSource src, float amount) {
+		boolean kill = src.is(DamageTypes.GENERIC_KILL);
+		if (!kill) {
+			if (phase() == 0 || current != null && current.invulnerable() || phaseChangePending) return false;
+			if (src.is(DamageTypes.FALL) || src.getEntity() == this) return false;
+			amount /= damageScale;
+		}
+		bypassFloor = kill;
+		try {
+			return super.hurtServer(level, src, amount);
+		} finally {
+			bypassFloor = false;
+		}
+	}
+
+	@Override
+	public void setHealth(float health) {
+		if (!bypassFloor && level() != null && !level().isClientSide() && phase() == 1 && entityData != null) {
+			float floor = getMaxHealth() * 0.5F;
+			if (health <= floor) {
+				health = floor;
+				phaseChangePending = true;
+			}
+		}
+		super.setHealth(health);
+	}
+
+	@Override
+	protected void tickDeath() {
+		deathTime++;
+		if (level() instanceof ServerLevel sl) {
+			if (deathTime == 1) {
+				actionSeq++;
+				entityData.set(ACTION, ACTION_DEATH | (actionSeq & 0xFFFF) << 8);
+				setFlying(false);
+				stopBreath();
+				onDeathStart(sl);
+			}
+			onDeathTick(sl, deathTime);
+			if (deathTime >= DEATH_TICKS) remove(RemovalReason.KILLED);
+		}
+	}
+
+	protected void onDeathStart(ServerLevel level) {}
+
+	protected void onDeathTick(ServerLevel level, int t) {}
+
+	@Override
+	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+		super.onSyncedDataUpdated(key);
+		if (key == ACTION && level().isClientSide()) {
+			clientAction = entityData.get(ACTION) & 0xFF;
+			actionAnim.stop();
+			if (clientAction != ACTION_NONE) actionAnim.start(tickCount);
+		}
+	}
+
+	// --- vanilla behaviour off ------------------------------------------------------------------------------------
+
+	@Override
+	public boolean removeWhenFarAway(double dist) {
+		return false;
+	}
+
+	@Override
+	public void checkDespawn() {}
+
+	@Override
+	public boolean isPushable() {
+		return false;
+	}
+
+	@Override
+	public boolean canBeLeashed() {
+		return false;
+	}
+
+	@Override
+	public boolean canUsePortal(boolean force) {
+		return false;
+	}
+
+	@Override
+	public boolean canFreeze() {
+		return false;
+	}
+
+	@Override
+	public boolean causeFallDamage(double fallDistance, float mult, DamageSource src) {
+		return false;
+	}
+
+	@Override
+	public boolean canBeAffected(MobEffectInstance e) {
+		return !e.is(MobEffects.LEVITATION) && !e.is(MobEffects.SLOWNESS) && !e.is(MobEffects.WEAKNESS) && super.canBeAffected(e);
+	}
+
+	@Override
+	public boolean shouldShowName() {
+		return false;
+	}
+
+	@Override
+	protected void addAdditionalSaveData(ValueOutput out) {
+		super.addAdditionalSaveData(out);
+		out.putBoolean("standalone", standalone);
+	}
+
+	@Override
+	protected void readAdditionalSaveData(ValueInput in) {
+		super.readAdditionalSaveData(in);
+		standalone = in.getBooleanOr("standalone", false);
+		if (standalone) wake(1);
+	}
+}

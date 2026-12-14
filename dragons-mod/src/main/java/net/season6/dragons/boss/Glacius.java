@@ -1,0 +1,1122 @@
+package net.season6.dragons.boss;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
+
+import org.joml.Vector3fc;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ColorParticleOption;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.season6.dragons.Dragons;
+import net.season6.dragons.arena.FrostArena;
+
+/**
+ * Glacius, Dragon of Frost. Phase 1: bite, tail sweep, rearing stomp, sweeping frost breath, a line of ice spikes,
+ * a leaping slam, a frost roar that shoves crowds off it, and air attacks: a gliding frost-breath pass, a sky dive
+ * onto a marked spot (stuck in the ice afterwards: the punish window), a volley of frost bolts from a hover and
+ * three blizzard wing beats. Air attacks share a gap ({@link #AIR_GAP}) so the fight stays mostly on the ground,
+ * and every one of them ends with the dragon landing near the players. At half health it takes to the air, a
+ * blizzard swallows the arena, it rains frost bolts while the ice pillars shatter and crashes down; phase 2 adds a
+ * double bite, wider breath, three spike lines, an ice ring on the stomp, spike rings on the dive, triple bolts,
+ * freezing gusts, a frost nova and a hail of icicles, with shorter gaps between moves.
+ * <p>
+ * The breath stream and the ambient frost are spawned by clients from synced state ({@link #BREATH}); bursts and
+ * impacts are sent by the server.
+ */
+public class Glacius extends DragonBoss {
+	public static final int WAKE = 1, BITE = 2, BITE2 = 3, TAIL = 4, STOMP = 5, BREATH = 6, SPIKES = 7, LEAP = 8, ROAR = 9,
+			PHASE = 10, GLIDE = 11, NOVA = 12, HAIL = 13, DIVE = 14, VOLLEY = 15, GUST = 16;
+	private static final String[] ANIMS = new String[64];
+	static {
+		ANIMS[WAKE] = "wake"; ANIMS[BITE] = "bite"; ANIMS[BITE2] = "bite2"; ANIMS[TAIL] = "tail"; ANIMS[STOMP] = "stomp";
+		ANIMS[BREATH] = "breath"; ANIMS[SPIKES] = "spikes"; ANIMS[LEAP] = "leap"; ANIMS[ROAR] = "roar"; ANIMS[PHASE] = "phase";
+		ANIMS[GLIDE] = "glide"; ANIMS[NOVA] = "nova"; ANIMS[HAIL] = "hail"; ANIMS[DIVE] = "dive"; ANIMS[VOLLEY] = "volley";
+		ANIMS[GUST] = "gust"; ANIMS[ACTION_DEATH] = "death";
+	}
+
+	public static String animation(int action) {
+		return action >= 0 && action < ANIMS.length ? ANIMS[action] : null;
+	}
+
+	/** Ticks after an air attack before the next one may start (phase 1 / phase 2). */
+	public static final int AIR_GAP = 160, AIR_GAP_2 = 120;
+
+	private static final BlockState PACKED = Blocks.PACKED_ICE.defaultBlockState(), BLUE = Blocks.BLUE_ICE.defaultBlockState();
+	private static final BlockParticleOption ICE_BITS = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.PACKED_ICE.defaultBlockState());
+	private static final BlockParticleOption SNOW_BITS = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.SNOW_BLOCK.defaultBlockState());
+	private static final ParticleOptions WARN = Dragons.FROST_MARK;
+	private static final ParticleOptions WARN_LOCKED = Dragons.FROST_MARK_LOCKED;
+	private static final ParticleOptions FLASH = ColorParticleOption.create(ParticleTypes.FLASH, 0xFFD8F0FF);
+
+	private final List<Move> phase1 = new ArrayList<>(), phase2 = new ArrayList<>();
+	private final Move wake = new Wake(), phaseChange = new PhaseChange();
+
+	/** Temporary ice: removed at removeAt (and when the dragon goes). */
+	private record Spike(List<BlockPos> blocks, long removeAt) {}
+	private record Patch(Vec3 at, long until) {}
+	private record Icicle(Vec3 at, long impactAt) {}
+	/** A frost bolt in flight: ballistic, bursts on the ground or on a player. */
+	private static final class Bolt {
+		Vec3 pos, vel;
+		final Vec3 aim;
+		final float damage;
+		int age;
+		Bolt(Vec3 pos, Vec3 vel, Vec3 aim, float damage) { this.pos = pos; this.vel = vel; this.aim = aim; this.damage = damage; }
+	}
+	private static final double BOLT_GRAVITY = 0.035, BOLT_SPEED = 1.05;
+	private final List<Spike> spikes = new ArrayList<>();
+	private final List<Patch> patches = new ArrayList<>();
+	private final List<Icicle> icicles = new ArrayList<>();
+	private final List<Bolt> bolts = new ArrayList<>();
+	private Vec3 home;
+	private int airReadyAt;
+
+	public Glacius(EntityType<? extends DragonBoss> type, Level level) {
+		super(type, level);
+		Move bite = new Bite(false), tail = new Tail(), stomp = new Stomp(), breath = new Breath(), spikesMove = new Spikes(), leap = new Leap(), roar = new Roar();
+		Move glide = new Glide(), dive = new Dive(), volley = new Volley(), gust = new Gust();
+		phase1.addAll(List.of(bite, tail, stomp, breath, spikesMove, leap, roar, glide, dive, volley, gust));
+		phase2.addAll(List.of(new Bite(true), tail, stomp, breath, spikesMove, leap, roar, glide, dive, volley, gust, new Nova(), new Hail()));
+	}
+
+	@Override
+	protected Move wakeMove() {
+		return wake;
+	}
+
+	@Override
+	protected Move phaseChangeMove() {
+		return phaseChange;
+	}
+
+	@Override
+	protected List<Move> moves(int phase) {
+		return phase >= 2 ? phase2 : phase1;
+	}
+
+	@Override
+	public void wake(int players) {
+		home = position();
+		airReadyAt = tickCount + 200; // a little ground fight first
+		super.wake(players);
+	}
+
+	private Vec3 home() {
+		if (fight() != null) return Vec3.atBottomCenterOf(fight().origin());
+		return home != null ? home : position();
+	}
+
+	private double floorY() {
+		return fight() != null ? fight().origin().getY() : home().y;
+	}
+
+	private float dmg(float base) {
+		return phase() >= 2 ? base * 1.15F : base;
+	}
+
+	/** Keeps a point within {@code maxR} blocks (horizontally) of the arena centre. */
+	private Vec3 inArena(Vec3 p, double maxR) {
+		Vec3 c = home();
+		double dx = p.x - c.x, dz = p.z - c.z, d = Math.sqrt(dx * dx + dz * dz);
+		if (d <= maxR) return p;
+		return new Vec3(c.x + dx / d * maxR, p.y, c.z + dz / d * maxR);
+	}
+
+	/** Moves toward goal by a fraction of the way each tick, at most {@code max} blocks a tick. */
+	private void flyTo(Vec3 goal, double rate, double max) {
+		Vec3 d = goal.subtract(position()).scale(rate);
+		if (d.length() > max) d = d.normalize().scale(max);
+		setDeltaMovement(d);
+	}
+
+	// --- sounds ------------------------------------------------------------------------------------------------
+
+	private void roar(ServerLevel level, float volume) {
+		sound(level, Dragons.GLACIUS_ROAR, volume, 1.0F);
+		sound(level, Dragons.GLACIUS_ROAR_DEEP, volume, 1.0F);
+		sound(level, Dragons.GLACIUS_ROAR_ICE, volume * 0.7F, 1.0F);
+	}
+
+	@Override
+	protected SoundEvent getAmbientSound() {
+		return phase() == 0 ? null : Dragons.GLACIUS_GROWL;
+	}
+
+	@Override
+	protected SoundEvent getHurtSound(DamageSource src) {
+		return Dragons.GLACIUS_HURT;
+	}
+
+	@Override
+	protected SoundEvent getDeathSound() {
+		return Dragons.GLACIUS_DEATH;
+	}
+
+	@Override
+	protected float getSoundVolume() {
+		return 5.0F;
+	}
+
+	@Override
+	public int getAmbientSoundInterval() {
+		return 160;
+	}
+
+	// --- client: breath stream and frost aura ----------------------------------------------------------------------
+
+	@Override
+	public void tick() {
+		super.tick();
+		if (level().isClientSide() && !isRemoved()) clientFrost();
+	}
+
+	private void add(ParticleOptions p, Vec3 at, Vec3 v) {
+		level().addParticle(p, true, true, at.x, at.y, at.z, v.x, v.y, v.z);
+	}
+
+	private Vec3 jitter(double h, double v) {
+		return new Vec3(random.nextGaussian() * h, random.nextGaussian() * v, random.nextGaussian() * h);
+	}
+
+	private void clientFrost() {
+		if (isDeadOrDying()) return;
+		int ph = phase();
+		if (ph == 0) {
+			// asleep: cold breath curling from the snout now and then
+			if (tickCount % 45 == 0) for (int i = 0; i < 3; i++) add(Dragons.FROST_MIST, at(4.9, 0.3, 0), jitter(0.02, 0.01).add(0, 0.015, 0));
+			return;
+		}
+		Vector3fc b = breathState();
+		if (b.x() > 0.0F) breathStream(b);
+		// glints off the crystal spine, more in phase 2
+		if (random.nextInt(ph >= 2 ? 2 : 4) == 0)
+			add(Dragons.FROST_GLINT, at(-5 + random.nextDouble() * 10, 4.4 + random.nextDouble() * 1.4, (random.nextDouble() - 0.5) * 2), jitter(0.01, 0.01));
+		if (tickCount % 2 == 0)
+			add(ParticleTypes.SNOWFLAKE, at(random.nextDouble() * 8 - 4, 2.5 + random.nextDouble() * 2.5, random.nextDouble() * 4 - 2), jitter(0.02, 0.01));
+		if (isFlying()) {
+			// snow shaken off the wings, frost streaming from the wing tips
+			for (int i = 0; i < 2; i++) {
+				double side = (random.nextBoolean() ? 1 : -1) * (3 + random.nextDouble() * 8);
+				add(ParticleTypes.SNOWFLAKE, at(random.nextDouble() * 4 - 2, 3.5, side), new Vec3(0, -0.15, 0).add(jitter(0.05, 0.03)));
+			}
+			if (tickCount % 3 == 0) for (int s = -1; s <= 1; s += 2) add(Dragons.FROST_GLINT, at(-1, 3.8, s * 11), jitter(0.03, 0.03));
+		} else if (b.x() == 0.0F && tickCount % 50 == 0) {
+			for (int i = 0; i < 2; i++) add(Dragons.FROST_MIST, at(6.3, 4.3, 0), forward().scale(0.05).add(jitter(0.015, 0.01)));
+		}
+	}
+
+	/** The frost blast: a dense stream of swelling frost puffs, ice splinters and sparkles; frost rolls out where it hits. */
+	private void breathStream(Vector3fc b) {
+		float yaw = getYRot() * Mth.DEG_TO_RAD, pitch = b.z() * Mth.DEG_TO_RAD;
+		Vec3 dir = new Vec3(-Mth.sin(yaw) * Mth.cos(pitch), -Mth.sin(pitch), Mth.cos(yaw) * Mth.cos(pitch));
+		Vec3 mouth = at(b.x(), b.y(), 0);
+		for (int i = 0; i < 11; i++) {
+			Vec3 v = dir.add(jitter(0.075, 0.05)).scale(1.0 + random.nextDouble() * 0.75);
+			add(Dragons.FROST_BLAST, mouth.add(v.scale(random.nextDouble())), v);
+		}
+		for (int i = 0; i < 5; i++) add(Dragons.ICE_SHARD, mouth.add(jitter(0.15, 0.15)), dir.add(jitter(0.12, 0.08)).scale(1.4 + random.nextDouble() * 0.7));
+		for (int i = 0; i < 3; i++) add(Dragons.FROST_GLINT, mouth.add(dir.scale(random.nextDouble() * 12)).add(jitter(0.5, 0.4)), dir.scale(0.25));
+		for (int i = 0; i < 2; i++) add(ParticleTypes.SNOWFLAKE, mouth, dir.add(jitter(0.15, 0.1)).scale(0.9));
+		BlockHitResult hit = level().clip(new ClipContext(mouth, mouth.add(dir.scale(18)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
+		if (hit.getType() == HitResult.Type.BLOCK) {
+			Vec3 h = hit.getLocation();
+			for (int i = 0; i < 2; i++) add(Dragons.FROST_MIST, h.add(0, 0.3, 0), jitter(0.13, 0.0).add(dir.x * 0.1, 0.02, dir.z * 0.1));
+			for (int i = 0; i < 3; i++) add(Dragons.ICE_SHARD, h.add(0, 0.2, 0), jitter(0.14, 0.0).add(0, 0.22 + random.nextDouble() * 0.2, 0));
+			add(Dragons.FROST_GLINT, h.add(jitter(0.8, 0.3)).add(0, 0.5, 0), Vec3.ZERO);
+		}
+	}
+
+	// --- ticking hazards -----------------------------------------------------------------------------------------
+
+	@Override
+	protected void customServerAiStep(ServerLevel level) {
+		super.customServerAiStep(level);
+		if (isRemoved()) return;
+		tickHazards(level);
+		if (!isFlying() && onGround() && getDeltaMovement().horizontalDistanceSqr() > 0.004 && tickCount % 11 == 0)
+			sound(level, Dragons.GLACIUS_STEP, 2.5F, 0.8F + random.nextFloat() * 0.2F);
+	}
+
+	private void p(ServerLevel level, ParticleOptions p, Vec3 at, int count, double spread, double speed) {
+		level.sendParticles(p, true, true, at.x, at.y, at.z, count, spread, spread, spread, speed);
+	}
+
+	/** One particle with an exact velocity. */
+	private void pv(ServerLevel level, ParticleOptions p, Vec3 at, Vec3 v) {
+		double s = v.length();
+		if (s < 1.0E-6) {
+			p(level, p, at, 1, 0, 0);
+			return;
+		}
+		level.sendParticles(p, true, true, at.x, at.y, at.z, 0, v.x / s, v.y / s, v.z / s, s);
+	}
+
+	private void tickHazards(ServerLevel level) {
+		long now = level.getGameTime();
+		for (Iterator<Spike> it = spikes.iterator(); it.hasNext(); ) {
+			Spike s = it.next();
+			if (now >= s.removeAt) {
+				melt(level, s);
+				it.remove();
+			}
+		}
+		for (Iterator<Patch> it = patches.iterator(); it.hasNext(); ) {
+			Patch pt = it.next();
+			if (now >= pt.until) {
+				it.remove();
+				continue;
+			}
+			if (now % 5 == 0) {
+				level.sendParticles(Dragons.FROST_MIST, true, true, pt.at.x, pt.at.y + 0.3, pt.at.z, 1, 1.1, 0.05, 1.1, 0.01);
+				level.sendParticles(Dragons.FROST_GLINT, true, true, pt.at.x, pt.at.y + 0.3, pt.at.z, 2, 1.4, 0.2, 1.4, 0.0);
+			}
+			if (now % 10 == 0) {
+				for (LivingEntity e : near(level, pt.at, 2.6)) {
+					if (Math.abs(e.getY() - pt.at.y) > 2) continue;
+					e.hurtServer(level, damageSources().freeze(), 2.0F);
+					freeze(e, 30);
+				}
+			}
+		}
+		for (Iterator<Icicle> it = icicles.iterator(); it.hasNext(); ) {
+			Icicle ic = it.next();
+			long left = ic.impactAt - now;
+			if (left > 0) {
+				if (left % 3 == 0) ring(level, ic.at, 1.8, 10, WARN);
+				if (left <= 12) {
+					Vec3 fall = new Vec3(ic.at.x, ic.at.y + left * 1.5, ic.at.z);
+					p(level, Dragons.ICE_SHARD, fall, 3, 0.15, 0.0);
+					p(level, Dragons.FROST_GLINT, fall, 1, 0.2, 0.0);
+					p(level, Dragons.FROST_BLAST, fall, 1, 0.1, 0.0);
+				}
+				continue;
+			}
+			it.remove();
+			Vec3 c = ic.at.add(0, 0.3, 0);
+			p(level, Dragons.ICE_SHARD, c, 16, 0.6, 0.25);
+			p(level, Dragons.ICE_SHARD, c, 18, 0.3, 0.3);
+			p(level, Dragons.FROST_BLAST, c, 6, 0.4, 0.12);
+			p(level, Dragons.FROST_MIST, c, 2, 0.6, 0.04);
+			level.playSound(null, ic.at.x, ic.at.y, ic.at.z, Dragons.GLACIUS_SHATTER, SoundSource.HOSTILE, 1.6F, 0.9F + random.nextFloat() * 0.3F);
+			for (LivingEntity e : near(level, ic.at.add(0, 0.9, 0), 2.1)) {
+				hit(level, e, dmg(9), 0.4, 0.3, ic.at);
+				freeze(e, 30);
+			}
+		}
+		for (Iterator<Bolt> it = bolts.iterator(); it.hasNext(); ) {
+			Bolt b = it.next();
+			if (b.age++ % 3 == 0) ring(level, b.aim, 2.4, 14, WARN);
+			b.vel = b.vel.add(0, -BOLT_GRAVITY, 0);
+			Vec3 next = b.pos.add(b.vel);
+			Vec3 burst = null;
+			BlockHitResult hit = level.clip(new ClipContext(b.pos, next, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
+			if (hit.getType() != HitResult.Type.MISS) burst = hit.getLocation();
+			for (LivingEntity e : candidates(level))
+				if (burst == null && e.getBoundingBox().inflate(0.5).clip(b.pos, next).isPresent()) burst = e.position().add(0, 0.6, 0);
+			if (burst == null && b.age > 100) burst = b.pos;
+			if (burst != null) {
+				it.remove();
+				boltBurst(level, burst, b.damage);
+				continue;
+			}
+			b.pos = next;
+			// a glowing comet of frost
+			p(level, Dragons.FROST_BLAST, b.pos, 3, 0.18, 0.02);
+			p(level, Dragons.FROST_GLINT, b.pos, 2, 0.35, 0.02);
+			p(level, Dragons.ICE_SHARD, b.pos, 1, 0.2, 0.04);
+			pv(level, ParticleTypes.SNOWFLAKE, b.pos, b.vel.scale(-0.1));
+		}
+	}
+
+	private void launchBolt(ServerLevel level, Vec3 from, Vec3 aim, float damage) {
+		Vec3 d = aim.subtract(from);
+		double horiz = Math.sqrt(d.x * d.x + d.z * d.z);
+		int ticks = Math.max(8, (int) Math.ceil(horiz / BOLT_SPEED));
+		Vec3 v = new Vec3(d.x / ticks, (d.y + BOLT_GRAVITY * ticks * (ticks + 1) / 2.0) / ticks, d.z / ticks);
+		bolts.add(new Bolt(from, v, aim, damage));
+		p(level, Dragons.FROST_BLAST, from, 8, 0.3, 0.14);
+		p(level, Dragons.FROST_GLINT, from, 6, 0.5, 0.08);
+	}
+
+	private void boltBurst(ServerLevel level, Vec3 c, float damage) {
+		for (int i = 0; i < 12; i++) {
+			double a = i * Mth.TWO_PI / 12;
+			pv(level, Dragons.FROST_BLAST, c.add(0, 0.4, 0), new Vec3(Math.cos(a) * 0.45, 0.08, Math.sin(a) * 0.45));
+		}
+		p(level, Dragons.ICE_SHARD, c.add(0, 0.4, 0), 22, 0.3, 0.32);
+		p(level, Dragons.ICE_SHARD, c.add(0, 0.3, 0), 14, 0.5, 0.25);
+		p(level, Dragons.FROST_MIST, c.add(0, 0.3, 0), 3, 0.6, 0.03);
+		p(level, Dragons.FROST_GLINT, c.add(0, 0.8, 0), 8, 1.0, 0.04);
+		p(level, FLASH, c.add(0, 0.6, 0), 1, 0, 0);
+		level.playSound(null, c.x, c.y, c.z, Dragons.GLACIUS_SHATTER, SoundSource.HOSTILE, 2.2F, 0.8F + random.nextFloat() * 0.3F);
+		level.playSound(null, c.x, c.y, c.z, Dragons.GLACIUS_IMPACT, SoundSource.HOSTILE, 1.4F, 1.4F);
+		for (LivingEntity e : near(level, c.add(0, 0.6, 0), 2.9)) {
+			hit(level, e, damage, 0.6, 0.35, c);
+			freeze(e, 60);
+		}
+	}
+
+	private void melt(ServerLevel level, Spike s) {
+		for (BlockPos pos : s.blocks) {
+			BlockState st = level.getBlockState(pos);
+			if (st.is(Blocks.PACKED_ICE) || st.is(Blocks.BLUE_ICE)) {
+				level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+				if (random.nextInt(3) == 0) {
+					level.sendParticles(ICE_BITS, true, true, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 4, 0.3, 0.3, 0.3, 0.05);
+					level.sendParticles(Dragons.FROST_GLINT, true, true, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 1, 0.3, 0.3, 0.3, 0.0);
+				}
+			}
+		}
+	}
+
+	@Override
+	public void remove(RemovalReason reason) {
+		if (level() instanceof ServerLevel sl) {
+			for (Spike s : spikes) melt(sl, s);
+			spikes.clear();
+			patches.clear();
+			icicles.clear();
+			bolts.clear();
+		}
+		super.remove(reason);
+	}
+
+	/** A spike column at the floor below (x, z); hits players on it. */
+	private void spike(ServerLevel level, double x, double z, int height, long removeAt) {
+		BlockPos base = BlockPos.containing(x, floorY(), z);
+		for (int i = 0; i < 4 && !level.getBlockState(base).isAir(); i++) base = base.above();
+		for (int i = 0; i < 4 && level.getBlockState(base.below()).isAir(); i++) base = base.below();
+		List<BlockPos> placed = new ArrayList<>();
+		for (int i = 0; i < height; i++) {
+			BlockPos at = base.above(i);
+			if (!level.getBlockState(at).isAir()) break;
+			level.setBlock(at, i == height - 1 ? BLUE : PACKED, Block.UPDATE_ALL);
+			placed.add(at);
+		}
+		if (placed.isEmpty()) return;
+		spikes.add(new Spike(placed, removeAt));
+		Vec3 c = Vec3.atBottomCenterOf(base);
+		p(level, ICE_BITS, c.add(0, 0.5, 0), 12, 0.4, 0.15);
+		p(level, Dragons.ICE_SHARD, c.add(0, 0.6, 0), 8, 0.3, 0.3);
+		p(level, Dragons.FROST_GLINT, c.add(0, 0.5 + height * 0.5, 0), 3, 0.4, 0.02);
+		p(level, Dragons.FROST_MIST, c.add(0, 0.3, 0), 1, 0.3, 0.02);
+		level.playSound(null, c.x, c.y, c.z, Dragons.GLACIUS_SHATTER, SoundSource.HOSTILE, 1.0F, 1.3F + random.nextFloat() * 0.3F);
+		for (LivingEntity e : near(level, c.add(0, 1, 0), 1.9)) hit(level, e, dmg(8), 0.3, 0.9, c);
+	}
+
+	private void ring(ServerLevel level, Vec3 c, double r, int points, ParticleOptions mark) {
+		for (int i = 0; i < points; i++) {
+			double a = i * Math.PI * 2 / points;
+			level.sendParticles(mark, true, true, c.x + Math.cos(a) * r, c.y + 0.25, c.z + Math.sin(a) * r, 1, 0, 0, 0, 0);
+		}
+	}
+
+	/** Impact on the ground: frost rolling out in a ring, ice splinters and chunks flying, a cold flash. */
+	private void shockwave(ServerLevel level, Vec3 c, double r) {
+		int n = Math.max(16, (int) (r * 4));
+		for (int i = 0; i < n; i++) {
+			double a = i * Mth.TWO_PI / n, cx = Math.cos(a), cz = Math.sin(a);
+			pv(level, Dragons.FROST_MIST, new Vec3(c.x + cx * 0.8, c.y + 0.3, c.z + cz * 0.8), new Vec3(cx, 0.01, cz).scale(r * 0.065));
+			pv(level, Dragons.FROST_BLAST, new Vec3(c.x + cx, c.y + 0.6, c.z + cz), new Vec3(cx, 0.08, cz).scale(r * 0.1));
+		}
+		p(level, Dragons.ICE_SHARD, c.add(0, 0.5, 0), (int) (r * 6), r * 0.25, 0.35);
+		p(level, ICE_BITS, c.add(0, 0.4, 0), (int) (r * 5), r * 0.3, 0.25);
+		p(level, SNOW_BITS, c.add(0, 0.3, 0), (int) (r * 4), r * 0.35, 0.2);
+		p(level, Dragons.FROST_GLINT, c.add(0, 1, 0), (int) (r * 3), r * 0.4, 0.05);
+		p(level, FLASH, c.add(0, 0.8, 0), 1, 0, 0);
+		level.playSound(null, c.x, c.y, c.z, Dragons.GLACIUS_IMPACT, SoundSource.HOSTILE, 4.0F, 0.8F);
+	}
+
+	/** Leaving the ground: snow and frost blown out from under the wings. */
+	private void takeoff(ServerLevel level) {
+		setFlying(true);
+		sound(level, Dragons.GLACIUS_WINGS, 4.5F, 0.55F);
+		Vec3 c = position();
+		for (int i = 0; i < 20; i++) {
+			double a = i * Mth.TWO_PI / 20;
+			pv(level, Dragons.FROST_MIST, c.add(Math.cos(a) * 2, 0.3, Math.sin(a) * 2), new Vec3(Math.cos(a), 0.02, Math.sin(a)).scale(0.5));
+		}
+		p(level, SNOW_BITS, c.add(0, 0.4, 0), 40, 2.5, 0.25);
+		p(level, ParticleTypes.SNOWFLAKE, c.add(0, 1, 0), 40, 3.0, 0.2);
+	}
+
+	private void touchdown(ServerLevel level, double r) {
+		setFlying(false);
+		setDeltaMovement(Vec3.ZERO);
+		shockwave(level, position(), r);
+	}
+
+	/** Frost gathering into the mouth before a breath or a bolt. */
+	private void gather(ServerLevel level, Vec3 mouth) {
+		for (int i = 0; i < 3; i++) {
+			Vec3 from = mouth.add(random.nextGaussian() * 2, random.nextGaussian() * 1.5, random.nextGaussian() * 2);
+			pv(level, Dragons.FROST_GLINT, from, mouth.subtract(from).scale(0.1));
+		}
+		if (tickCount % 3 == 0) p(level, Dragons.FROST_BLAST, mouth, 1, 0.1, 0.01);
+	}
+
+	/** Frost thrown out in every direction from c at height c.y. */
+	private void radial(ServerLevel level, ParticleOptions p, Vec3 c, int n, double speed, double lift) {
+		for (int i = 0; i < n; i++) {
+			double a = i * Mth.TWO_PI / n + random.nextDouble() * 0.1;
+			pv(level, p, c, new Vec3(Math.cos(a), lift, Math.sin(a)).scale(speed));
+		}
+	}
+
+	// --- moves ---------------------------------------------------------------------------------------------------------
+
+	/** Opening roar when the gate seals. */
+	private class Wake extends Move {
+		Wake() { super("wake", WAKE, 60, 0); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
+		@Override public boolean invulnerable() { return true; }
+		@Override public float turnRate(int t) { return 4; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 18) {
+				roar(level, 7.0F);
+				for (LivingEntity e : near(level, position(), 9)) hit(level, e, 0, 1.0, 0.3, position());
+				Vec3 head = at(4.9, 7.8, 0);
+				for (int i = 0; i < 24; i++) pv(level, Dragons.FROST_BLAST, head, forward().add(jitter(0.35, 0.25)).add(0, 0.5, 0).scale(0.7 + random.nextDouble() * 0.4));
+				p(level, Dragons.FROST_GLINT, head, 30, 2.5, 0.05);
+				p(level, ParticleTypes.SNOWFLAKE, head, 60, 2.0, 0.25);
+			}
+		}
+	}
+
+	private class Bite extends Move {
+		private final boolean twice;
+		Bite(boolean twice) { super(twice ? "bite2" : "bite", twice ? BITE2 : BITE, twice ? 54 : 34, 0); this.twice = twice; }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
+			if (d > 12) return 0;
+			return d <= 9 && angleTo(t) < 35 ? 30 : 8;
+		}
+		@Override public float turnRate(int t) { return t < 10 || twice && t > 18 && t < 30 ? 7 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 2) sound(level, Dragons.GLACIUS_GROWL, 3.0F, 1.1F);
+			lunge(level, t, 10);
+			if (twice) lunge(level, t, 30);
+		}
+		private void lunge(ServerLevel level, int t, int at) {
+			if (t >= at && t < at + 6) setDeltaMovement(forward().scale(0.5).add(0, getDeltaMovement().y, 0));
+			if (t == at + 5) {
+				sound(level, Dragons.GLACIUS_BITE, 3.0F, 0.8F);
+				Vec3 jaw = at(5.2, 1.2, 0);
+				for (LivingEntity e : near(level, jaw, 2.7)) hit(level, e, dmg(9), 0.8, 0.3, position());
+				p(level, Dragons.ICE_SHARD, jaw, 10, 0.4, 0.25);
+				p(level, Dragons.FROST_BLAST, jaw, 4, 0.3, 0.06);
+			}
+		}
+	}
+
+	private class Tail extends Move {
+		private final Set<LivingEntity> hitOnce = new HashSet<>();
+		Tail() { super("tail", TAIL, 46, 60); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
+			int beside = 0;
+			for (LivingEntity e : candidates((ServerLevel) level())) if (horizontalDistance(e) < 9.5 && angleTo(e) > 70) beside++;
+			if (beside > 0) return 35;
+			return d < 6 ? 12 : 0;
+		}
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) { hitOnce.clear(); }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 4) sound(level, Dragons.GLACIUS_GROWL, 3.0F, 0.8F);
+			if (t >= 16 && t < 26) {
+				setYRot(getYRot() + 30.0F);
+				yBodyRot = getYRot();
+				yHeadRot = getYRot();
+				if (t == 16) sound(level, Dragons.GLACIUS_WINGS, 3.0F, 0.7F);
+				Vec3 tip = at(-7.5, 1.0, 0);
+				p(level, Dragons.ICE_SHARD, tip, 5, 0.6, 0.2);
+				p(level, Dragons.FROST_MIST, tip.add(0, -0.6, 0), 1, 0.4, 0.05);
+				p(level, ParticleTypes.SNOWFLAKE, tip, 5, 0.8, 0.1);
+				for (LivingEntity e : near(level, position().add(0, 1, 0), 9.5)) {
+					if (hitOnce.add(e)) hit(level, e, dmg(10), 1.5, 0.45, position());
+				}
+			}
+		}
+	}
+
+	private class Stomp extends Move {
+		Stomp() { super("stomp", STOMP, 42, 40); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d <= 9 && angleTo(t) < 60 ? 20 : 0; }
+		@Override public float turnRate(int t) { return t < 12 ? 4 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 4) sound(level, Dragons.GLACIUS_ROAR, 3.0F, 1.2F);
+			if (t == 22) {
+				Vec3 c = at(3.5, 0, 0);
+				shockwave(level, c, 6);
+				for (LivingEntity e : near(level, c, 6.5)) hit(level, e, dmg(11), 1.0, 0.6, c);
+				for (LivingEntity e : near(level, c, 10)) freeze(e, 40);
+				if (phase() >= 2) {
+					long until = level.getGameTime() + 60;
+					for (int i = 0; i < 14; i++) {
+						double a = i * Math.PI * 2 / 14;
+						spike(level, c.x + Math.cos(a) * 6.5, c.z + Math.sin(a) * 6.5, 2 + random.nextInt(2), until);
+					}
+				}
+			}
+		}
+	}
+
+	/** Sweeping frost blast: the dragon turns its whole body through the sweep, so the stream leaves its mouth. */
+	private class Breath extends Move {
+		/** Mouth (forward, up) every 4 ticks of the charge, measured from the breath animation (it rears its head up). */
+		private static final double[][] CHARGE_MOUTH = { { 6.3, 4.4 }, { 6.1, 4.9 }, { 5.8, 5.5 }, { 5.3, 6.1 }, { 5.05, 6.45 }, { 6.2, 4.95 }, { 6.7, 3.1 } };
+		private float baseYaw;
+		Breath() { super("breath", BREATH, 72, 80); }
+		private Vec3 chargeMouth(int t) {
+			double k = Math.min(CHARGE_MOUTH.length - 1.001, t / 4.0);
+			int i = (int) k;
+			double f = k - i;
+			double[] a = CHARGE_MOUTH[i], c = CHARGE_MOUTH[i + 1];
+			return at(a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f, 0);
+		}
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d >= 5 && d <= 18 && angleTo(t) < 50 ? 25 : 0; }
+		@Override public float turnRate(int t) { return t < 20 ? 5 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 0) sound(level, Dragons.GLACIUS_BREATH_CHARGE, 3.0F, 0.8F);
+			if (t < 22) gather(level, chargeMouth(t));
+			if (t == 20) {
+				// sweep from one side of the target to the other
+				baseYaw = getYRot();
+			}
+			if (t >= 22 && t < 58) {
+				float spread = phase() >= 2 ? 45 : 30;
+				float yaw = baseYaw - spread + (t - 22) / 36.0F * spread * 2;
+				setYRot(yaw);
+				yBodyRot = yaw;
+				yHeadRot = yaw;
+				breath(6.7F, 3.1F, 12.0F);
+				float r = yaw * Mth.DEG_TO_RAD;
+				Vec3 dir = new Vec3(-Mth.sin(r), -0.22, Mth.cos(r));
+				Vec3 mouth = at(6.7, 3.1, 0);
+				if (t == 22) sound(level, Dragons.GLACIUS_SHATTER, 2.5F, 1.6F);
+				if (t % 8 == 0) sound(level, Dragons.GLACIUS_BREATH, 3.0F, 0.9F + random.nextFloat() * 0.2F);
+				if (t % 3 == 0) {
+					for (LivingEntity e : inCone(level, mouth, dir, 15, 14)) {
+						e.hurtServer(level, damageSources().mobAttack(Glacius.this), dmg(3));
+						freeze(e, 40);
+					}
+				}
+			}
+			if (t == 58) stopBreath();
+		}
+		@Override public void end(DragonBoss b, ServerLevel level) { stopBreath(); }
+	}
+
+	private class Spikes extends Move {
+		private final float[] yaws = new float[3];
+		Spikes() { super("spikes", SPIKES, 52, 60); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
+			if (d < 7 || d > 26 || angleTo(t) > 40) return 0;
+			return phase() >= 2 ? 25 : 20;
+		}
+		@Override public float turnRate(int t) { return t < 14 ? 6 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 6) sound(level, Dragons.GLACIUS_GROWL, 3.0F, 0.9F);
+			if (t == 16) {
+				float base = target != null ? yawTo(target.position()) : getYRot();
+				yaws[0] = base;
+				yaws[1] = base - 22;
+				yaws[2] = base + 22;
+				Vec3 c = at(3.0, 0, 1.5);
+				shockwave(level, c, 2.5);
+			}
+			if (t > 16 && t <= 42 && t % 2 == 0) {
+				int k = (t - 18) / 2;
+				double dist = 3.5 + k * 1.6;
+				long until = level.getGameTime() + 50;
+				int lines = phase() >= 2 ? 3 : 1;
+				for (int l = 0; l < lines; l++) {
+					float r = yaws[l] * Mth.DEG_TO_RAD;
+					spike(level, getX() - Mth.sin(r) * dist, getZ() + Mth.cos(r) * dist, 2 + random.nextInt(3), until);
+				}
+			}
+		}
+	}
+
+	private class Leap extends Move {
+		private Vec3 from, to;
+		Leap() { super("leap", LEAP, 62, 100); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d >= 12 ? 30 : d >= 8 ? 6 : 0; }
+		@Override public float turnRate(int t) { return t < 14 ? 6 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 14) {
+				from = position();
+				Vec3 aim = target != null ? target.position().add(target.getDeltaMovement().scale(8)) : at(12, 0, 0);
+				Vec3 d = aim.subtract(from).multiply(1, 0, 1);
+				double len = Math.min(d.length(), 28);
+				to = len < 0.1 ? from : from.add(d.normalize().scale(Math.max(0, len - 3)));
+				to = new Vec3(to.x, floorY(), to.z);
+				takeoff(level);
+			}
+			if (t > 14 && t <= 34 && from != null) {
+				double s = (t - 14) / 20.0;
+				Vec3 at = from.lerp(to, s).add(0, 7 * 4 * s * (1 - s), 0);
+				setDeltaMovement(at.subtract(position()));
+				turnTo(to.add(to.subtract(from)), 20);
+			}
+			if (t == 35) {
+				touchdown(level, 7);
+				Vec3 c = position();
+				for (LivingEntity e : near(level, c.add(0, 1, 0), 7.5)) hit(level, e, dmg(13), 1.3, 0.6, c);
+				for (LivingEntity e : near(level, c, 12)) freeze(e, 30);
+			}
+		}
+		@Override public void end(DragonBoss b, ServerLevel level) { setFlying(false); }
+	}
+
+	private class Roar extends Move {
+		Roar() { super("roar", ROAR, 40, 300); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
+			int close = 0;
+			for (LivingEntity e : candidates((ServerLevel) level())) if (horizontalDistance(e) < 7) close++;
+			return close >= 2 ? 15 : close == 1 && d < 4 ? 6 : 0;
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 12) {
+				roar(level, 6.0F);
+				for (LivingEntity e : near(level, position().add(0, 1, 0), 9.5)) {
+					hit(level, e, dmg(2), 1.4, 0.3, position());
+					freeze(e, 40);
+				}
+				radial(level, Dragons.FROST_BLAST, position().add(0, 2.5, 0), 36, 0.95, 0.04);
+				radial(level, Dragons.FROST_MIST, position().add(0, 0.5, 0), 20, 0.6, 0.0);
+				p(level, Dragons.FROST_GLINT, at(6.7, 3.9, 0), 20, 2.0, 0.05);
+			}
+		}
+	}
+
+	/** Half health: rises over the arena, blizzard, rains frost bolts while the pillars shatter, crashes down. */
+	private class PhaseChange extends Move {
+		PhaseChange() { super("phase", PHASE, 150, 0); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
+		@Override public boolean invulnerable() { return true; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			takeoff(level);
+			sound(level, Dragons.GLACIUS_HURT, 5.0F, 0.6F);
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			Vec3 center = home();
+			if (t < 30) {
+				Vec3 goal = new Vec3(center.x, floorY() + 12, center.z);
+				Vec3 d = goal.subtract(position());
+				setDeltaMovement(d.scale(0.08).add(0, 0.05, 0));
+				if (t % 8 == 0) sound(level, Dragons.GLACIUS_WINGS, 4.0F, 0.6F);
+			} else if (t < 110) {
+				setDeltaMovement(0, Math.sin(t * 0.15) * 0.05, 0);
+				if (target != null) turnTo(target.position(), 4);
+				if (t % 10 == 0) sound(level, Dragons.GLACIUS_WINGS, 3.0F, 0.6F);
+				// the blizzard
+				level.sendParticles(ParticleTypes.SNOWFLAKE, true, true, center.x, floorY() + 6, center.z, 40, 22, 5, 22, 0.25);
+				if (t % 2 == 0) level.sendParticles(Dragons.FROST_MIST, true, true, center.x, floorY() + 1, center.z, 3, 20, 0.5, 20, 0.05);
+				p(level, Dragons.FROST_GLINT, position().add(0, 3, 0), 3, 4.0, 0.03);
+				// frost bolts rain on the players
+				if (t >= 52 && t <= 100 && (t - 52) % 12 == 0) {
+					List<? extends LivingEntity> c = candidates(level);
+					if (!c.isEmpty()) {
+						LivingEntity e = c.get(random.nextInt(c.size()));
+						sound(level, Dragons.GLACIUS_BREATH, 3.0F, 1.5F);
+						launchBolt(level, at(6.1, 5.5, 0), new Vec3(e.getX() + random.nextGaussian(), floorY(), e.getZ() + random.nextGaussian()), dmg(6));
+					}
+				}
+			}
+			if (t == 30) {
+				roar(level, 9.0F);
+				radial(level, Dragons.FROST_BLAST, position().add(0, 3, 0), 48, 1.2, 0.0);
+				p(level, ParticleTypes.SNOWFLAKE, position(), 200, 6.0, 0.4);
+				p(level, FLASH, position().add(0, 3, 0), 1, 0, 0);
+			}
+			if (t == 40) enterPhase(2);
+			if (t == 46) shatterPillars(level);
+			if (t >= 110 && t < 122) {
+				Vec3 goal = new Vec3(center.x, floorY(), center.z);
+				Vec3 d = goal.subtract(position());
+				double left = 122 - t;
+				setDeltaMovement(d.scale(1.0 / left));
+				p(level, Dragons.FROST_BLAST, position().add(0, 2, 0), 4, 1.2, 0.05);
+			}
+			if (t == 122) {
+				touchdown(level, 14);
+				Vec3 c = position();
+				for (LivingEntity e : near(level, c.add(0, 1, 0), 16)) hit(level, e, dmg(10), 1.8, 0.7, c);
+				for (LivingEntity e : near(level, c, 24)) freeze(e, 60);
+			}
+			if (t == 128) roar(level, 6.0F);
+		}
+		@Override public void end(DragonBoss b, ServerLevel level) { setFlying(false); }
+	}
+
+	private void shatterPillars(ServerLevel level) {
+		if (fight() == null || !(fight().kind().layout() instanceof FrostArena arena)) return;
+		BlockPos o = fight().origin();
+		for (BlockPos pos : arena.pillarBlocks(o)) {
+			BlockState st = level.getBlockState(pos);
+			if (!(st.is(Blocks.PACKED_ICE) || st.is(Blocks.BLUE_ICE) || st.is(Blocks.SNOW_BLOCK) || st.is(Blocks.SNOW))) continue;
+			level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+			if (random.nextInt(4) == 0)
+				level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, st), true, true, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 6, 0.4, 0.4, 0.4, 0.3);
+		}
+		for (FrostArena.Pillar pl : arena.pillars()) {
+			Vec3 c = new Vec3(o.getX() + pl.x() + 0.5, o.getY() + 2, o.getZ() + pl.z() + 0.5);
+			level.playSound(null, c.x, c.y, c.z, Dragons.GLACIUS_SHATTER, SoundSource.HOSTILE, 4.0F, 0.6F);
+			p(level, Dragons.ICE_SHARD, c.add(0, 3, 0), 40, 1.5, 0.4);
+			p(level, Dragons.FROST_BLAST, c.add(0, 3, 0), 16, 1.5, 0.2);
+			p(level, Dragons.FROST_GLINT, c.add(0, 3, 0), 20, 2.0, 0.08);
+			p(level, ParticleTypes.SNOWFLAKE, c.add(0, 3, 0), 40, 2.0, 0.3);
+			for (LivingEntity e : near(level, c, pl.radius() + 4)) hit(level, e, dmg(6), 1.0, 0.4, c);
+		}
+	}
+
+	// --- air attacks ------------------------------------------------------------------------------------------------------
+
+	/** An attack that leaves the ground. Air attacks share {@link #AIR_GAP}; each ends on the ground. */
+	private abstract class AirMove extends Move {
+		AirMove(String name, int action, int length, int cooldown) { super(name, action, length, cooldown); }
+		@Override public final int weight(DragonBoss b, LivingEntity t, double d) {
+			if (tickCount < airReadyAt) return 0;
+			int w = airWeight(t, d);
+			return phase() >= 2 ? w * 5 / 4 : w;
+		}
+		abstract int airWeight(LivingEntity t, double d);
+		@Override public void end(DragonBoss b, ServerLevel level) {
+			setFlying(false);
+			stopBreath();
+			airReadyAt = tickCount + (phase() >= 2 ? AIR_GAP_2 : AIR_GAP);
+		}
+	}
+
+	/** Takes off, flies a straight pass over the target breathing frost onto the ground, lands past it. Phase 2: the frost stays and freezes. */
+	private class Glide extends AirMove {
+		private static final float PITCH = 55.0F, MOUTH_FWD = 6.5F, MOUTH_UP = 1.8F;
+		private Vec3 from, to;
+		Glide() { super("glide", GLIDE, 96, 300); }
+		@Override int airWeight(LivingEntity t, double d) { return d >= 8 ? 14 : 3; }
+		@Override public float turnRate(int t) { return t < 16 ? 6 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			double cruise = floorY() + 8;
+			if (t == 6) takeoff(level);
+			if (t >= 6 && t < 20) setDeltaMovement(forward().scale(0.15).add(0, (cruise - getY()) * 0.12, 0));
+			if (t == 20) {
+				from = position();
+				Vec3 aim = target != null ? target.position() : at(12, 0, 0);
+				Vec3 d = aim.subtract(from).multiply(1, 0, 1);
+				d = d.lengthSqr() < 1 ? forward() : d.normalize();
+				Vec3 end = inArena(aim.add(d.scale(14)), 34);
+				to = new Vec3(end.x, cruise, end.z);
+				sound(level, Dragons.GLACIUS_BREATH_CHARGE, 3.0F, 1.0F);
+			}
+			if (t > 20 && t <= 62 && to != null) {
+				double s = (t - 20) / 42.0;
+				Vec3 at = from.lerp(to, s);
+				setDeltaMovement(new Vec3(at.x, cruise, at.z).subtract(position()));
+				turnTo(to.add(to.subtract(from)), 30);
+				if (t >= 26 && t <= 60) {
+					breath(MOUTH_FWD, MOUTH_UP, PITCH);
+					Vec3 mouth = at(MOUTH_FWD, MOUTH_UP, 0);
+					double ahead = (mouth.y - floorY()) / Math.tan(PITCH * Mth.DEG_TO_RAD);
+					Vec3 ground = new Vec3(mouth.x + forward().x * ahead, floorY(), mouth.z + forward().z * ahead);
+					if (t % 8 == 0) sound(level, Dragons.GLACIUS_BREATH, 3.0F, 1.0F);
+					if (t % 3 == 0) {
+						for (LivingEntity e : near(level, ground.add(0, 1, 0), 3.2)) {
+							e.hurtServer(level, damageSources().mobAttack(Glacius.this), dmg(phase() >= 2 ? 4 : 3));
+							freeze(e, 40);
+						}
+					}
+					if (t % 6 == 0) patches.add(new Patch(ground, level.getGameTime() + (phase() >= 2 ? 160 : 60)));
+				}
+				if (t > 60) stopBreath();
+			}
+			if (t > 62 && t < 80 && to != null) {
+				Vec3 land = new Vec3(to.x, floorY(), to.z);
+				setDeltaMovement(land.subtract(position()).scale(1.0 / Math.max(1, 80 - t)));
+			}
+			if (t == 80) touchdown(level, 4);
+		}
+	}
+
+	/**
+	 * Sky dive: climbs high over the target, marks a spot under it (the ring follows the target, then locks),
+	 * plunges onto it, and is stuck in the ice for two seconds: the moment to hit it.
+	 */
+	private class Dive extends AirMove {
+		private static final int LAUNCH = 8, TOP = 30, LOCK = 44, PLUNGE = 52, IMPACT = 60, STUCK_UNTIL = 100;
+		private Vec3 mark;
+		private boolean locked;
+		Dive() { super("dive", DIVE, 110, 420); }
+		@Override int airWeight(LivingEntity t, double d) { return d >= 6 ? 16 : 5; }
+		@Override public float turnRate(int t) { return t < LAUNCH ? 6 : 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			mark = null;
+			locked = false;
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			double top = floorY() + 18;
+			if (t == 2) sound(level, Dragons.GLACIUS_GROWL, 3.0F, 0.8F);
+			if (t == LAUNCH) takeoff(level);
+			if (t > LAUNCH && t < TOP) {
+				Vec3 over = target != null ? position().lerp(target.position(), 0.4) : position();
+				flyTo(inArena(new Vec3(over.x, top, over.z), 36), 0.12, 1.0);
+				if (t % 8 == 0) sound(level, Dragons.GLACIUS_WINGS, 4.0F, 0.6F);
+			}
+			if (t == TOP) {
+				roar(level, 6.0F);
+				radial(level, Dragons.FROST_BLAST, at(2.6, 8.8, 0), 20, 0.7, 0.3);
+			}
+			if (t >= TOP && t < PLUNGE) {
+				if (!locked && target != null) mark = inArena(new Vec3(target.getX(), floorY(), target.getZ()), 36);
+				if (t == LOCK) {
+					locked = true;
+					sound(level, Dragons.GLACIUS_BREATH_CHARGE, 3.0F, 1.4F);
+				}
+				if (mark != null) {
+					flyTo(new Vec3(mark.x, top + Math.sin(t * 0.3) * 0.4, mark.z), 0.08, 0.6);
+					turnTo(mark, 8);
+					if (t % 2 == 0) {
+						ring(level, mark, 6.0, 40, locked ? WARN_LOCKED : WARN);
+						ring(level, mark, 3.0, 20, locked ? WARN_LOCKED : WARN);
+					}
+					if (locked && t % 3 == 0) p(level, Dragons.FROST_GLINT, mark.add(0, 0.4, 0), 4, 2.5, 0.0);
+				}
+				if (t % 8 == 0) sound(level, Dragons.GLACIUS_WINGS, 3.5F, 0.6F);
+			}
+			if (t == PLUNGE) {
+				sound(level, Dragons.GLACIUS_WINGS, 5.0F, 0.45F);
+				sound(level, Dragons.GLACIUS_ROAR, 4.0F, 1.3F);
+			}
+			if (t >= PLUNGE && t < IMPACT && mark != null) {
+				setDeltaMovement(mark.subtract(position()).scale(1.0 / (IMPACT - t)));
+				p(level, Dragons.FROST_BLAST, position().add(0, 2.5, 0), 6, 1.2, 0.05);
+				p(level, ParticleTypes.SNOWFLAKE, position().add(0, 3, 0), 8, 1.5, 0.1);
+			}
+			if (t == IMPACT) {
+				touchdown(level, 8);
+				Vec3 c = position();
+				sound(level, Dragons.GLACIUS_SHATTER, 5.0F, 0.6F);
+				for (LivingEntity e : near(level, c.add(0, 1, 0), 7)) hit(level, e, dmg(16), 1.6, 0.7, c);
+				for (LivingEntity e : near(level, c, 12)) freeze(e, 40);
+				long until = level.getGameTime() + 80;
+				int n = phase() >= 2 ? 16 : 8;
+				for (int i = 0; i < n; i++) {
+					double a = i * Mth.TWO_PI / n + random.nextDouble() * 0.2;
+					spike(level, c.x + Math.cos(a) * 7.5, c.z + Math.sin(a) * 7.5, phase() >= 2 ? 2 + random.nextInt(3) : 1 + random.nextInt(2), until);
+				}
+				if (phase() >= 2) patches.add(new Patch(c, level.getGameTime() + 100));
+			}
+			if (t > IMPACT && t < STUCK_UNTIL && t % 5 == 0) {
+				p(level, Dragons.FROST_MIST, position().add(0, 0.4, 0), 2, 2.5, 0.03);
+				p(level, Dragons.ICE_SHARD, at(4.5, 0.5, 0), 3, 0.6, 0.15);
+			}
+			if (t == IMPACT + 12) sound(level, Dragons.GLACIUS_GROWL, 3.0F, 0.7F);
+		}
+	}
+
+	/** Hovers out of reach and spits frost bolts at the target (phase 2: three at a time), then lands. */
+	private class Volley extends AirMove {
+		private static final int LAUNCH = 8, SINK = 84, LAND = 100;
+		private static final int[] SPITS = { 32, 48, 64 };
+		private Vec3 anchor;
+		Volley() { super("volley", VOLLEY, 108, 400); }
+		@Override int airWeight(LivingEntity t, double d) { return d >= 9 ? 16 : 6; }
+		@Override public float turnRate(int t) { return t < LAUNCH || t >= 24 && t < SINK ? 7 : 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			Vec3 back = target != null ? position().subtract(target.position()).multiply(1, 0, 1) : forward().scale(-1);
+			back = back.lengthSqr() < 1.0E-4 ? forward().scale(-1) : back.normalize();
+			anchor = inArena(position().add(back.scale(4)), 34);
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == LAUNCH) takeoff(level);
+			if (t > LAUNCH && t < SINK) {
+				flyTo(new Vec3(anchor.x, floorY() + 9 + Math.sin(t * 0.12) * 0.6, anchor.z), t < 24 ? 0.14 : 0.1, 0.8);
+				if (t % 12 == 0) sound(level, Dragons.GLACIUS_WINGS, 3.0F, 0.6F);
+			}
+			for (int s : SPITS) {
+				if (t == s - 7) sound(level, Dragons.GLACIUS_BREATH_CHARGE, 2.5F, 1.5F);
+				if (t > s - 7 && t < s) {
+					// the head rears back (4.3, 8.0) and snaps forward to the spit (6.3, 4.5), measured from the animation
+					double k = (t - (s - 7)) / 7.0;
+					gather(level, at(4.3 + 2.0 * k, 8.0 - 3.5 * k, 0));
+				}
+				if (t == s) spit(level, target);
+			}
+			if (t >= SINK && t < LAND) flyTo(new Vec3(getX(), floorY(), getZ()), 1.0 / Math.max(1, LAND - t), 1.2);
+			if (t == LAND) touchdown(level, 3);
+		}
+		private void spit(ServerLevel level, LivingEntity target) {
+			if (target == null) return;
+			Vec3 mouth = at(6.3, 4.5, 0);
+			sound(level, Dragons.GLACIUS_BREATH, 3.0F, 1.4F);
+			sound(level, Dragons.GLACIUS_SHATTER, 1.5F, 1.6F);
+			Vec3 aim = new Vec3(target.getX(), floorY(), target.getZ());
+			launchBolt(level, mouth, aim, dmg(8));
+			if (phase() >= 2) {
+				Vec3 side = new Vec3(-(aim.z - mouth.z), 0, aim.x - mouth.x);
+				side = side.lengthSqr() < 1.0E-4 ? new Vec3(1, 0, 0) : side.normalize();
+				launchBolt(level, mouth, inArena(aim.add(side.scale(4.5)), 38), dmg(8));
+				launchBolt(level, mouth, inArena(aim.add(side.scale(-4.5)), 38), dmg(8));
+			}
+		}
+	}
+
+	/** Rises a few blocks and beats its wings three times: blizzard gusts that blast players back and freeze them. */
+	private class Gust extends AirMove {
+		private static final int LAUNCH = 6, SINK = 62, LAND = 74;
+		private static final int[] BEATS = { 26, 40, 54 };
+		private Vec3 anchor;
+		Gust() { super("gust", GUST, 84, 360); }
+		@Override int airWeight(LivingEntity t, double d) { return d >= 3 && d <= 16 && angleTo(t) < 60 ? 14 : 0; }
+		@Override public float turnRate(int t) { return t < LAUNCH || t >= 18 && t < SINK ? 6 : 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			anchor = inArena(position().add(forward().scale(-3)), 36);
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == LAUNCH) takeoff(level);
+			if (t > LAUNCH && t < SINK) flyTo(new Vec3(anchor.x, floorY() + 4.5, anchor.z), 0.15, 0.6);
+			for (int beat : BEATS) {
+				if (t == beat - 6) sound(level, Dragons.GLACIUS_WINGS, 3.0F, 0.8F);
+				if (t == beat) blast(level);
+			}
+			if (t >= SINK && t < LAND) flyTo(new Vec3(getX(), floorY(), getZ()), 1.0 / Math.max(1, LAND - t), 1.0);
+			if (t == LAND) touchdown(level, 3);
+		}
+		private void blast(ServerLevel level) {
+			sound(level, Dragons.GLACIUS_WINGS, 6.0F, 0.42F);
+			sound(level, Dragons.GLACIUS_BREATH, 3.5F, 0.55F);
+			Vec3 f = forward();
+			float yaw = getYRot();
+			for (int i = 0; i < 44; i++) {
+				float a = (yaw + (random.nextFloat() - 0.5F) * 100.0F) * Mth.DEG_TO_RAD;
+				float down = (4 + random.nextFloat() * 16) * Mth.DEG_TO_RAD;
+				Vec3 dir = new Vec3(-Mth.sin(a) * Mth.cos(down), -Mth.sin(down), Mth.cos(a) * Mth.cos(down));
+				Vec3 from = at(1.5, 1.5 + random.nextDouble() * 2.5, (random.nextDouble() - 0.5) * 10);
+				pv(level, i % 2 == 0 ? Dragons.FROST_BLAST : ParticleTypes.SNOWFLAKE, from, dir.scale(1.2 + random.nextDouble() * 0.7));
+			}
+			for (int i = 0; i < 16; i++) {
+				float a = (yaw + (random.nextFloat() - 0.5F) * 110.0F) * Mth.DEG_TO_RAD;
+				Vec3 dir = new Vec3(-Mth.sin(a), 0.02, Mth.cos(a));
+				pv(level, Dragons.FROST_MIST, new Vec3(getX() + f.x * 3, floorY() + 0.4, getZ() + f.z * 3), dir.scale(0.7 + random.nextDouble() * 0.3));
+			}
+			p(level, Dragons.ICE_SHARD, at(3, 1, 0), 20, 2.0, 0.4);
+			for (LivingEntity e : candidates(level)) {
+				double d = horizontalDistance(e);
+				if (d > 18 || angleTo(e) > 60) continue;
+				hit(level, e, dmg(3), 1.7 * (1.0 - d / 24.0), 0.35, position());
+				freeze(e, phase() >= 2 ? 70 : 35);
+			}
+		}
+	}
+
+	/** Phase 2: curls up, frost gathers (warning ring), then a huge freezing burst. Long opening afterwards. */
+	private class Nova extends Move {
+		Nova() { super("nova", NOVA, 100, 500); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
+			for (LivingEntity e : candidates((ServerLevel) level())) if (horizontalDistance(e) < 10) return 18;
+			return 0;
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			Vec3 c = position();
+			if (t == 0 || t == 20 || t == 40) sound(level, Dragons.GLACIUS_NOVA_CHARGE, 4.0F, 0.6F + t * 0.01F);
+			if (t < 56) {
+				if (t % 4 == 0) ring(level, c, 12, 48, WARN);
+				// frost pulled in from all around
+				for (int i = 0; i < 4; i++) {
+					double a = random.nextDouble() * Math.PI * 2, r = 6 + random.nextDouble() * 6;
+					Vec3 from = new Vec3(c.x + Math.cos(a) * r, c.y + 1 + random.nextDouble() * 3, c.z + Math.sin(a) * r);
+					pv(level, i % 2 == 0 ? Dragons.FROST_GLINT : Dragons.FROST_MIST, from, new Vec3(-Math.cos(a), 0, -Math.sin(a)).scale(0.35));
+				}
+				if (t > 30) p(level, Dragons.FROST_BLAST, c.add(0, 2, 0), 2, 1.5, 0.02);
+			}
+			if (t == 58) {
+				sound(level, Dragons.GLACIUS_NOVA, 8.0F, 0.7F);
+				sound(level, Dragons.GLACIUS_SHATTER, 6.0F, 0.5F);
+				radial(level, Dragons.FROST_BLAST, c.add(0, 1.2, 0), 56, 1.3, 0.0);
+				radial(level, Dragons.FROST_BLAST, c.add(0, 2.8, 0), 40, 1.2, 0.05);
+				radial(level, Dragons.FROST_MIST, c.add(0, 0.4, 0), 32, 0.75, 0.0);
+				radial(level, Dragons.ICE_SHARD, c.add(0, 1.5, 0), 40, 1.1, 0.2);
+				p(level, Dragons.FROST_GLINT, c.add(0, 2, 0), 60, 6.0, 0.1);
+				p(level, Dragons.ICE_SHARD, c.add(0, 1, 0), 50, 3.0, 0.45);
+				p(level, FLASH, c.add(0, 2, 0), 1, 0, 0);
+				for (LivingEntity e : near(level, c.add(0, 1, 0), 12.5)) {
+					hit(level, e, dmg(20), 2.2, 0.8, c);
+					freeze(e, 100);
+				}
+			}
+		}
+	}
+
+	/** Phase 2: roars at the sky; icicles fall on marked spots, mostly around players. */
+	private class Hail extends Move {
+		Hail() { super("hail", HAIL, 90, 400); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 15; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 6) {
+				roar(level, 6.0F);
+				Vec3 head = at(1.7, 9.2, 0);
+				for (int i = 0; i < 16; i++) pv(level, Dragons.FROST_BLAST, head, new Vec3(random.nextGaussian() * 0.2, 1, random.nextGaussian() * 0.2).scale(1.0 + random.nextDouble() * 0.5));
+			}
+			if (t >= 20 && t <= 76 && t % 3 == 0) {
+				List<? extends LivingEntity> c = candidates(level);
+				Vec3 at;
+				if (!c.isEmpty() && random.nextFloat() < 0.6F) {
+					LivingEntity e = c.get(random.nextInt(c.size()));
+					at = new Vec3(e.getX() + random.nextGaussian() * 2.2, floorY(), e.getZ() + random.nextGaussian() * 2.2);
+				} else {
+					Vec3 h = home();
+					double a = random.nextDouble() * Math.PI * 2, r = Math.sqrt(random.nextDouble()) * 36;
+					at = new Vec3(h.x + Math.cos(a) * r, floorY(), h.z + Math.sin(a) * r);
+				}
+				icicles.add(new Icicle(at, level.getGameTime() + 26));
+			}
+		}
+	}
+
+	// --- death ------------------------------------------------------------------------------------------------------
+
+	@Override
+	protected void onDeathStart(ServerLevel level) {
+		roar(level, 8.0F);
+	}
+
+	@Override
+	protected void onDeathTick(ServerLevel level, int t) {
+		if (t % 4 == 0) {
+			Vec3 at = at(random.nextDouble() * 8 - 4, 1 + random.nextDouble() * 3, random.nextDouble() * 4 - 2);
+			p(level, ICE_BITS, at, 10, 0.6, 0.1);
+			p(level, Dragons.ICE_SHARD, at, 6, 0.4, 0.2);
+			p(level, Dragons.FROST_GLINT, at, 4, 1.0, 0.03);
+		}
+		if (t % 10 == 0) sound(level, Dragons.GLACIUS_SHATTER, 3.0F, 0.6F + t * 0.005F);
+		if (t == DEATH_TICKS - 5) {
+			Vec3 c = position().add(0, 2, 0);
+			radial(level, Dragons.FROST_BLAST, c, 48, 1.0, 0.1);
+			radial(level, Dragons.FROST_MIST, position().add(0, 0.5, 0), 24, 0.6, 0.0);
+			p(level, ParticleTypes.SNOWFLAKE, c, 300, 3.0, 0.4);
+			p(level, ICE_BITS, c, 200, 3.0, 0.4);
+			p(level, Dragons.ICE_SHARD, c, 80, 2.0, 0.4);
+			p(level, Dragons.FROST_GLINT, c, 60, 4.0, 0.08);
+			p(level, FLASH, c, 1, 0, 0);
+			sound(level, Dragons.GLACIUS_NOVA, 6.0F, 0.9F);
+		}
+	}
+}

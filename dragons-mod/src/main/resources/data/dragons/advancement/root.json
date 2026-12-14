@@ -1,0 +1,33 @@
+{
+  "criteria": {
+    "egg": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "#dragons:eggs"
+          }
+        ]
+      }
+    }
+  },
+  "display": {
+    "announce_to_chat": false,
+    "show_toast": false,
+    "background": "minecraft:gui/advancements/backgrounds/end",
+    "icon": {
+      "id": "dragons:glacius_egg"
+    },
+    "title": {
+      "translate": "advancements.dragons.root.title"
+    },
+    "description": {
+      "translate": "advancements.dragons.root.description"
+    }
+  },
+  "requirements": [
+    [
+      "egg"
+    ]
+  ]
+}

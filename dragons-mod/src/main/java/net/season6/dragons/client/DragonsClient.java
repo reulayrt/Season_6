@@ -1,0 +1,20 @@
+package net.season6.dragons.client;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.season6.dragons.DragonKind;
+import net.season6.dragons.Dragons;
+import net.season6.dragons.boss.Glacius;
+import net.season6.dragons.net.MusicPayload;
+
+public final class DragonsClient implements ClientModInitializer {
+	@Override
+	public void onInitializeClient() {
+		EntityRendererRegistry.register(Dragons.GLACIUS, ctx -> new DragonRenderer(ctx, DragonKind.GLACIUS, Glacius::animation));
+		FrostParticles.register();
+		ClientPlayNetworking.registerGlobalReceiver(MusicPayload.TYPE, (payload, context) -> BossMusic.set(payload.kind(), payload.phase()));
+		ClientTickEvents.END_CLIENT_TICK.register(BossMusic::tick);
+	}
+}
