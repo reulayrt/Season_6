@@ -7,7 +7,7 @@
 'use strict';
 const { Model, anim, pose, hash3, mix, smooth } = require('./model');
 const glacius = require('./glacius');
-const { sym, WINGS_UP, WINGS_DOWN, WINGS_FLARE, WINGS_BACK, WINGS_HALF, LEGS_DANGLE, TAIL_STREAM, tailCurl,
+const { sym, WINGS_UP, WINGS_DOWN, WINGS_SPREAD, WINGS_FLARE, WINGS_BACK, WINGS_HALF, LEGS_TUCKED, LEGS_DANGLE, TAIL_STREAM, tailCurl,
 	REST, ROAR_UP, ROAR_FWD, INHALE, REAR, SLAM, CROUCH, flaps, scales, faceUV } = glacius.poses;
 
 // ---- geometry ------------------------------------------------------------------------------------------
@@ -433,6 +433,41 @@ function animations(m) {
 		[3.3, pose({ body: { r: [-14, 0, 0] } }, sym('thigh', { r: [14, 0, 0] }), sym('arm', { r: [-20, 0, 0] }), ROAR_UP, { jaw: { r: [48, 0, 0] } }, WINGS_FLARE), 'l'],
 		[4.1, pose(ROAR_FWD, { jaw: { r: [30, 0, 0] } }, WINGS_HALF)],
 		[5.0, REST],
+	]);
+	// soaring circles over the arena (the sky siege): long glides on spread wings, one slow beat, head down to the floor
+	const GLIDE = pose(LEGS_TUCKED, TAIL_STREAM, WINGS_SPREAD, { body: { r: [4, 0, 0] }, neck1: { r: [12, 0, 0] }, head: { r: [-4, 0, 0] }, jaw: { r: [6, 0, 0] } });
+	a('soar', 2.4, true, [[0, GLIDE], [0.9, pose(GLIDE, { jaw: { r: [10, 0, 0] } })], [1.25, pose(GLIDE, WINGS_UP)], [1.65, pose(GLIDE, WINGS_DOWN)],
+		[2.0, pose(GLIDE, sym('wing', { ra: [0, 2, -6] }))], [2.4, GLIDE]]);
+
+	// clinging head-down to the crater wall (the renderer turns the whole body nose-down; this is the pose on top):
+	// flies in (0 - 1.1 s), grabs the rock (1.7 s), roars at the arena (2.2 s), breathes 2.8 - 5.5 s, spits fire at
+	// 5.9, 6.5, 7.1 s, pushes off (7.5 s) and flies (8.1 s). Legs grip the rock (they point at the wall), wings spread
+	// flat against it, the neck arched back so the head looks out over the arena.
+	const GRIP = pose(sym('arm', { r: [-24, 0, 0] }), sym('forearm', { r: [18, 0, 0] }), sym('hand_f', { r: [10, 0, 0] }),
+		sym('thigh', { r: [16, 0, 0] }), sym('shin', { r: [-10, 0, 0] }), sym('foot', { r: [12, 0, 0] }),
+		sym('wing', { ra: [6, 6, -10] }), sym('hand', { ra: [0, 4, 6] }), tailCurl(5, -4));
+	const LOOK = { neck1: { r: [-30, 0, 0] }, neck2: { r: [-12, 0, 0] }, head: { r: [-10, 0, 0] } };
+	const CLING_FIRE = pose(GRIP, LOOK, { jaw: { r: [40, 0, 0] } });
+	const AIR = pose(LEGS_DANGLE, TAIL_STREAM, { body: { r: [-8, 0, 0] } });
+	const cspit = s => [
+		[s - 0.2, pose(GRIP, LOOK, { neck1: { r: [-42, 0, 0] }, neck2: { r: [-16, 0, 0] }, jaw: { r: [14, 0, 0] } })],
+		[s, pose(GRIP, LOOK, { neck1: { r: [-22, 0, 0] }, head: { r: [-14, 0, 0] }, jaw: { r: [48, 0, 0] } }), 'l'],
+		[s + 0.3, pose(GRIP, LOOK, { jaw: { r: [18, 0, 0] } })],
+	];
+	a('cling', 8.5, false, [
+		[0, pose(AIR, WINGS_UP)], ...flaps(AIR, 0.3, 0.9, 0.4),
+		[1.1, pose(AIR, WINGS_FLARE, sym('arm', { r: [-40, 0, 0] }), sym('thigh', { r: [24, 0, 0] }), { neck1: { r: [-10, 0, 0] } })],
+		[1.7, pose(GRIP, { neck1: { r: [-16, 0, 0] }, jaw: { r: [16, 0, 0] } }, sym('wing', { ra: [4, 10, 4] })), 'l'],
+		[1.85, pose(GRIP, { neck1: { r: [-20, 0, 0] } })],
+		[2.05, pose(GRIP, LOOK, { jaw: { r: [20, 0, 0] } })],
+		[2.2, pose(GRIP, LOOK, { neck1: { r: [-38, 0, 0] }, head: { r: [-16, 0, 0] }, jaw: { r: [50, 0, 0] } }, sym('wing', { ra: [10, 2, 8] })), 'l'],
+		[2.6, pose(GRIP, LOOK, { neck1: { r: [-40, 0, 0] }, head: { r: [-14, 0, 0] }, jaw: { r: [46, 0, 0] } }, sym('wing', { ra: [10, 2, 8] }))],
+		[2.8, CLING_FIRE, 'l'], [4.1, pose(CLING_FIRE, { jaw: { r: [3, 0, 0] } })], [5.5, CLING_FIRE],
+		[5.7, pose(GRIP, LOOK, { jaw: { r: [12, 0, 0] } })],
+		...cspit(5.9), ...cspit(6.5), ...cspit(7.1),
+		[7.5, pose(GRIP, LOOK, sym('arm', { r: [10, 0, 0] }), sym('thigh', { r: [30, 0, 0] }), WINGS_UP), 'l'],
+		[7.8, pose(AIR, WINGS_DOWN, { neck1: { r: [-12, 0, 0] } })],
+		[8.1, pose(AIR, WINGS_UP)], [8.5, pose(AIR, WINGS_DOWN)],
 	]);
 	return A;
 }

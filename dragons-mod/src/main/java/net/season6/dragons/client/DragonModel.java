@@ -51,8 +51,9 @@ public class DragonModel extends EntityModel<DragonRenderState> {
 		if (!acting) {
 			if (s.flying) play("fly", (long) (age * 50.0F));
 			else walk(s);
-			look(s);
 		}
+		// flying, the head can turn away from the flight path (spitting at someone below while circling)
+		if (!acting || s.flying) look(s);
 		breathe(age, 1.0F);
 	}
 
@@ -102,16 +103,12 @@ public class DragonModel extends EntityModel<DragonRenderState> {
 		}
 	}
 
-	/** Turns the neck and head toward where the dragon looks. */
+	/** Turns the neck and head toward where the dragon looks (sideways only: its pitch tilts the whole body). */
 	private void look(DragonRenderState s) {
 		float yaw = Mth.clamp(s.yRot, -50.0F, 50.0F) * Mth.DEG_TO_RAD;
-		float pitch = Mth.clamp(s.xRot, -30.0F, 30.0F) * Mth.DEG_TO_RAD;
 		add("neck1", p -> p.yRot += yaw * 0.35F);
 		add("neck2", p -> p.yRot += yaw * 0.3F);
-		add("head", p -> {
-			p.yRot += yaw * 0.35F;
-			p.xRot += pitch * 0.6F;
-		});
+		add("head", p -> p.yRot += yaw * 0.35F);
 	}
 
 	private void add(String name, java.util.function.Consumer<ModelPart> f) {

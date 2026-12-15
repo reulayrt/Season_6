@@ -38,7 +38,7 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 	public static final float SCALE = 2.0F;
 	private static final int FULL_BRIGHT = 0xF000F0;
 	/** Jet: longest reach, blocks per texture tile, tiles per tick the flame races outward, segments. */
-	private static final double JET_MAX = 20.0, JET_TILE = 3.2, JET_SPEED = 0.42;
+	private static final double JET_MAX = 26.0, JET_TILE = 3.2, JET_SPEED = 0.42;
 	private static final int JET_SEGMENTS = 22;
 
 	private final Identifier texture, glow, glow2, jet;
@@ -71,6 +71,8 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		s.action = e.clientAction == DragonBoss.ACTION_NONE ? null : actions.apply(e.clientAction);
 		s.actionMs = e.actionAnim.isStarted() ? e.actionAnim.getTimeInMillis(s.ageInTicks) : -1;
 		s.hasRedOverlay = e.hurtTime > 0 && !s.dying;
+		s.pitch = e.getXRot(partial);
+		s.bank = Mth.lerp(partial, e.bankO, e.bank);
 		s.jetLen = 0.0F;
 		Vector3fc b = e.breathState();
 		if (jet != null && b.x() > 0.0F && !s.dying) {
@@ -174,6 +176,13 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 	@Override
 	protected void setupRotations(DragonRenderState s, PoseStack pose, float bodyRot, float scale) {
 		pose.mulPose(Axis.YP.rotationDegrees(180.0F - bodyRot));
+		if (s.pitch != 0.0F || s.bank != 0.0F) {
+			// the model faces -z here: nose down is a negative turn about x, a right bank a negative turn about z
+			pose.translate(0.0, DragonBoss.PIVOT_UP, 0.0);
+			if (s.pitch != 0.0F) pose.mulPose(Axis.XP.rotationDegrees(-s.pitch));
+			if (s.bank != 0.0F) pose.mulPose(Axis.ZP.rotationDegrees(-s.bank));
+			pose.translate(0.0, -DragonBoss.PIVOT_UP, 0.0);
+		}
 	}
 
 	@Override
@@ -184,8 +193,8 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 	@Override
 	protected AABB getBoundingBoxForCulling(DragonBoss e) {
 		// a breathing dragon's jet reaches far beyond its body
-		double r = e.breathState().x() > 0.0F ? 22.0 : 10.0;
-		return e.getBoundingBox().inflate(r, 6.0, r);
+		double r = e.breathState().x() > 0.0F ? 28.0 : 10.0;
+		return e.getBoundingBox().inflate(r, e.getXRot() != 0.0F ? 12.0 : 6.0, r);
 	}
 
 	@Override

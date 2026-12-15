@@ -19,8 +19,8 @@ import net.season6.dragons.block.FogGateBlock;
 
 /**
  * Vorgrath's arena: a chamber in the throat of a volcano at night. A round floor of near-black blackstone and basalt
- * (radius {@link #R}) split by glowing lava cracks (lava a block down under invisible barriers, so they light the floor
- * but can't be stepped into), ringed by a low brick rim with an invisible wall above it, then a lava moat two blocks
+ * (radius {@link #R}) split by open lava cracks (about a block wide, lava a block down: step in and you burn), ringed
+ * by a low brick rim with an invisible wall above it, then a lava moat two blocks
  * down, then sheer basalt walls veined with magma that lean inward toward the top (a crater throat, open to the night
  * sky in the middle), lava pouring down them in falls. Obsidian pillars to hide behind, each crowned with fire (they
  * explode when Vorgrath enters phase 2), and a tunnel south across the moat ending in the golden mist. Every block is
@@ -35,6 +35,8 @@ public class AshArena implements ArenaLayout {
 	/** Moat lava: two layers, the surface two blocks below the floor. */
 	private static final int MOAT_LAVA_LO = 2, MOAT_LAVA_HI = 3;
 	private static final int FALLS = 12;
+	/** Halfway between two lavafalls (they come every 30 degrees). */
+	private static final List<Double> CLING = List.of(0.0, -Math.PI / 3, -Math.PI * 2 / 3, Math.PI);
 
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState(), BARRIER = Blocks.BARRIER.defaultBlockState();
 	private static final BlockState BASALT = Blocks.BASALT.defaultBlockState(), POLISHED_BASALT = Blocks.POLISHED_BASALT.defaultBlockState(),
@@ -70,6 +72,9 @@ public class AshArena implements ArenaLayout {
 		for (int i = 0; i < FALLS; i++) {
 			double ang = Math.PI / 2 + (i + 0.5) * Math.PI * 2 / FALLS + (hash(i, 31, 3) - 0.5) * 0.25;
 			if (Math.abs(Math.atan2(Math.sin(ang - Math.PI / 2), Math.cos(ang - Math.PI / 2))) < 0.5) continue; // not over the tunnel
+			boolean nearCling = false;
+			for (double c : CLING) if (Math.abs(Math.atan2(Math.sin(ang - c), Math.cos(ang - c))) < 0.15) nearCling = true;
+			if (nearCling) continue; // leave the wall clear where Vorgrath clings
 			double face = wallInner(ang);
 			int top = 22 + (int) (hash(i, 37, 9) * 12);
 			// three columns side by side: a broad curtain of lava
@@ -98,7 +103,7 @@ public class AshArena implements ArenaLayout {
 
 	@Override
 	public int version() {
-		return 3;
+		return 4;
 	}
 
 	@Override
@@ -173,8 +178,8 @@ public class AshArena implements ArenaLayout {
 			// the floor
 			for (int i = 0; i < floorTop; i++) col[i] = i < 2 ? NETHERRACK : edgeRock(dx, i, dz, d);
 			if (d <= R - 2 && d > 3 && isCrack(dx, dz) && !underPillar(dx, dz)) {
-				// a glowing crack: lava a block down, an invisible floor over it
-				col[floorTop] = BARRIER;
+				// an open crack: lava a block down
+				col[floorTop] = AIR;
 				col[floorTop - 1] = LAVA;
 			} else {
 				col[floorTop] = floorBlock(dx, dz, d);
@@ -244,6 +249,11 @@ public class AshArena implements ArenaLayout {
 		int top = wallTop(dx, dz, ang);
 		for (int i = floorTop + (int) Math.ceil(start); i <= floorTop + top && i < col.length; i++)
 			col[i] = wallBlock(dx, i, dz, i == floorTop + top);
+	}
+
+	/** Where Vorgrath clings to the crater wall (radians, x = cos, z = sin): east, two to the north, west; between two lavafalls. */
+	public List<Double> clingAngles() {
+		return CLING;
 	}
 
 	private Fall fallAt(int dx, int dz) {

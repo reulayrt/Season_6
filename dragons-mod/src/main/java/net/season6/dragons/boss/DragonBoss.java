@@ -1,6 +1,8 @@
 package net.season6.dragons.boss;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
 import net.minecraft.core.particles.ParticleOptions;
@@ -29,6 +31,7 @@ import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.season6.dragons.arena.Fight;
 import org.joml.Vector3f;
@@ -40,9 +43,17 @@ import org.joml.Vector3fc;
  * Damage taken is divided by the fight's scale (1 + {@link #SCALE_PER_PLAYER} per extra player), so health stays
  * under the attribute cap. Phase 1 can't take it below half health: at half it plays its phase change and goes on in
  * phase 2. Dies over {@link #DEATH_TICKS}.
+ * <p>
+ * Potion effects work on it for at most {@link #EFFECT_CAP} ticks (Levitation never): Slowness slows its walking,
+ * flying, turning and the gaps between its moves, Weakness weakens its attacks; instant effects (Harming) are vanilla.
+ * A long flight can be queued as segments ({@link #flight}), each its own move and animation, played back to back.
+ * Its pitch ({@code xRot}) turns the whole drawn body nose-down around {@link #PIVOT_UP} (clinging to a wall).
  */
 public abstract class DragonBoss extends Monster {
-	/** Client animation: action id in the low 8 bits, a counter above (same move twice in a row restarts it). */
+	/**
+	 * Client animation: action id in the low 8 bits, a counter in the next 8 (same move twice in a row restarts it),
+	 * above that how many ticks into the animation it starts (a move can reuse part of another's animation).
+	 */
 	public static final EntityDataAccessor<Integer> ACTION = SynchedEntityData.defineId(DragonBoss.class, EntityDataSerializers.INT);
 	/** 0 asleep, 1, 2. */
 	public static final EntityDataAccessor<Integer> PHASE = SynchedEntityData.defineId(DragonBoss.class, EntityDataSerializers.INT);
@@ -58,12 +69,18 @@ public abstract class DragonBoss extends Monster {
 	public static final int DEATH_TICKS = 110;
 	/** Ticks after an air attack before the next one may start (phase 1 / phase 2). */
 	public static final int AIR_GAP = 160, AIR_GAP_2 = 120;
+	/** Longest any effect lasts on a boss (10 s). */
+	public static final int EFFECT_CAP = 200;
+	/** Height of the body's turning point (blocks above the feet) when it pitches (clinging head-down to a wall). */
+	public static final double PIVOT_UP = 2.75;
 
 	// client
 	public final AnimationState actionAnim = new AnimationState();
 	public int clientAction;
 	/** Client: ticks the breath stream has been on (0 = off); the drawn jet grows out of the mouth over the first few. */
 	public int breathTicks;
+	/** Client: roll into turns while flying (degrees, smoothed), last tick's value. */
+	public float bank, bankO;
 
 	protected Fight fight;
 	protected boolean standalone;
@@ -78,6 +95,8 @@ public abstract class DragonBoss extends Monster {
 	private Vec3 home;
 	protected int airReadyAt;
 	private final List<Move> picks = new ArrayList<>();
+	/** Segments of a long flight still to come (played back to back, no recovery gap, no landing in between). */
+	protected final Deque<Move> flight = new ArrayDeque<>();
 
 	protected DragonBoss(EntityType<? extends DragonBoss> type, Level level) {
 		super(type, level);
@@ -132,6 +151,24 @@ public abstract class DragonBoss extends Monster {
 	protected abstract Move phaseChangeMove();
 
 	protected abstract List<Move> moves(int phase);
+
+	/** Moves that aren't picked at random (flight segments), still playable by {@code /dragons act}. */
+	protected List<Move> extraMoves() {
+		return List.of();
+	}
+
+	/** A move that must start now instead of a random pick (checked when a gap ends), or null. */
+	protected Move scheduled(ServerLevel level, LivingEntity target) {
+		return null;
+	}
+
+	/** {@code /dragons act} just started m. */
+	protected void forced(ServerLevel level, Move m) {}
+
+	/** Damage multiplier by phase. */
+	protected float damageMult() {
+		return phase() >= 2 ? 1.15F : 1.0F;
+	}
 
 	/** Gap between moves. */
 	protected int recoverTicks() {
@@ -217,11 +254,17 @@ public abstract class DragonBoss extends Monster {
 
 	protected void play(ServerLevel level, Move m, LivingEntity target) {
 		stopBreath();
+		noPhysics = false; // scripted flights switch it on for themselves
 		current = m;
 		moveTick = 0;
-		actionSeq++;
-		entityData.set(ACTION, m.action | (actionSeq & 0xFFFF) << 8);
+		animate(m.action, m.animOffset());
 		m.start(this, level, target);
+	}
+
+	/** Shows animation {@code action} on clients, starting {@code offset} ticks into it. */
+	public void animate(int action, int offset) {
+		actionSeq++;
+		entityData.set(ACTION, action & 0xFF | (actionSeq & 0xFF) << 8 | Mth.clamp(offset, 0, 0x7FFF) << 16);
 	}
 
 	private void finish(ServerLevel level) {
@@ -230,9 +273,13 @@ public abstract class DragonBoss extends Monster {
 		m.end(this, level);
 		stopBreath();
 		m.readyAt = tickCount + m.cooldown;
-		actionSeq++;
-		entityData.set(ACTION, ACTION_NONE | (actionSeq & 0xFFFF) << 8);
-		recover = recoverTicks();
+		Move next = flight.poll();
+		if (next != null && !isDeadOrDying()) {
+			play(level, next, pickTarget(level));
+			return;
+		}
+		animate(ACTION_NONE, 0);
+		recover = (int) (recoverTicks() / slow());
 	}
 
 	@Override
@@ -248,27 +295,29 @@ public abstract class DragonBoss extends Monster {
 		LivingEntity tgt = pickTarget(level);
 		if (phaseChangePending && (current == null || !current.invulnerable())) {
 			phaseChangePending = false;
+			flight.clear();
 			if (current != null) current.end(this, level);
 			play(level, phaseChangeMove(), tgt);
 		}
 		if (current != null) {
-			float tr = current.turnRate(moveTick);
+			float tr = current.turnRate(moveTick) * (float) slow();
 			if (tr > 0 && tgt != null) turnTo(tgt.position(), tr);
 			current.tick(this, level, tgt, moveTick);
 			if (current != null && ++moveTick >= current.length) finish(level);
 			return;
 		}
-		if (isFlying()) {
-			setFlying(false);
-		}
+		if (isFlying()) setFlying(false);
+		noPhysics = false;
+		if (getXRot() != 0.0F) setXRot(0.0F);
 		if (tgt == null) return;
 
 		double dist = horizontalDistance(tgt);
-		turnTo(tgt.position(), turnSpeed());
+		turnTo(tgt.position(), turnSpeed() * (float) slow());
 		float off = Math.abs(Mth.wrapDegrees(yawTo(tgt.position()) - getYRot()));
 		if (dist > approachRange() && off < 50) walk(phase() >= 2 ? 1.25F : 1.0F);
 		if (--recover <= 0) {
-			Move m = pick(level, tgt, dist);
+			Move m = scheduled(level, tgt);
+			if (m == null) m = pick(level, tgt, dist);
 			if (m != null) play(level, m, tgt);
 			else recover = 6;
 		}
@@ -298,6 +347,7 @@ public abstract class DragonBoss extends Monster {
 		List<Move> all = new ArrayList<>(moves(1));
 		for (Move m : moves(2)) if (!all.contains(m)) all.add(m);
 		all.add(phaseChangeMove());
+		for (Move m : extraMoves()) if (!all.contains(m)) all.add(m);
 		return all;
 	}
 
@@ -312,8 +362,10 @@ public abstract class DragonBoss extends Monster {
 		if (!(level() instanceof ServerLevel sl) || phase() == 0 || isDeadOrDying()) return false;
 		for (Move m : allMoves()) {
 			if (!m.name.equals(name)) continue;
+			flight.clear();
 			if (current != null) current.end(this, sl);
 			play(sl, m, pickTarget(sl));
+			forced(sl, m);
 			return true;
 		}
 		return false;
@@ -390,6 +442,29 @@ public abstract class DragonBoss extends Monster {
 	public Vec3 at(double fwd, double up, double right) {
 		Vec3 f = forward();
 		return new Vec3(getX() + f.x * fwd - f.z * right, getY() + up, getZ() + f.z * fwd + f.x * right);
+	}
+
+	/**
+	 * A point on the body given as when standing (forward, up, right), turned with the body's pitch around
+	 * {@link #PIVOT_UP} like the renderer does (clinging nose-down to a wall). Same as {@link #at} when level.
+	 */
+	public Vec3 body(double fwd, double up, double right) {
+		float pitch = getXRot();
+		if (pitch == 0.0F) return at(fwd, up, right);
+		double r = pitch * Mth.DEG_TO_RAD, c = Math.cos(r), s = Math.sin(r), u = up - PIVOT_UP;
+		return at(fwd * c + u * s, PIVOT_UP + u * c - fwd * s, right);
+	}
+
+	/** Pitched nose-down onto a wall (more than halfway). */
+	public boolean clinging() {
+		return getXRot() > 45.0F;
+	}
+
+	/** Clinging, the hitbox covers the hanging body (head to tail) instead of a standing dragon's. */
+	@Override
+	protected AABB makeBoundingBox(Vec3 pos) {
+		AABB box = super.makeBoundingBox(pos);
+		return clinging() ? new AABB(box.minX, pos.y - 5.0, box.minZ, box.maxX, pos.y + 12.0, box.maxZ) : box;
 	}
 
 	/** Degrees between the dragon's facing and the direction to e (0 = straight ahead). */
@@ -485,9 +560,17 @@ public abstract class DragonBoss extends Monster {
 		return fight != null ? fight.origin().getY() : home().y;
 	}
 
-	/** Phase 2 hits harder. */
+	/** Phase 2 hits harder; Weakness takes 20% off per level (at most 60%). */
 	protected float dmg(float base) {
-		return phase() >= 2 ? base * 1.15F : base;
+		MobEffectInstance weak = getEffect(MobEffects.WEAKNESS);
+		float w = weak == null ? 1.0F : Math.max(0.4F, 1.0F - 0.2F * (weak.getAmplifier() + 1));
+		return base * damageMult() * w;
+	}
+
+	/** 1, or less under Slowness: movement speed against its base value (never below 0.35, Speed doesn't help). */
+	public double slow() {
+		double base = getAttributeBaseValue(Attributes.MOVEMENT_SPEED);
+		return base <= 0 ? 1.0 : Mth.clamp(getAttributeValue(Attributes.MOVEMENT_SPEED) / base, 0.35, 1.0);
 	}
 
 	/** Keeps a point within {@code maxR} blocks (horizontally) of the arena centre. */
@@ -501,6 +584,7 @@ public abstract class DragonBoss extends Monster {
 	/** Moves toward goal by a fraction of the way each tick, at most {@code max} blocks a tick. */
 	protected void flyTo(Vec3 goal, double rate, double max) {
 		Vec3 d = goal.subtract(position()).scale(rate);
+		max *= slow();
 		if (d.length() > max) d = d.normalize().scale(max);
 		setDeltaMovement(d);
 	}
@@ -570,9 +654,11 @@ public abstract class DragonBoss extends Monster {
 		deathTime++;
 		if (level() instanceof ServerLevel sl) {
 			if (deathTime == 1) {
-				actionSeq++;
-				entityData.set(ACTION, ACTION_DEATH | (actionSeq & 0xFFFF) << 8);
+				animate(ACTION_DEATH, 0);
+				flight.clear();
 				setFlying(false);
+				noPhysics = false;
+				setXRot(0.0F);
 				stopBreath();
 				onDeathStart(sl);
 			}
@@ -588,16 +674,22 @@ public abstract class DragonBoss extends Monster {
 	@Override
 	public void tick() {
 		super.tick();
-		if (level().isClientSide()) breathTicks = breathState().x() > 0.0F ? breathTicks + 1 : 0;
+		if (level().isClientSide()) {
+			breathTicks = breathState().x() > 0.0F ? breathTicks + 1 : 0;
+			bankO = bank;
+			float want = isFlying() && !clinging() && !isDeadOrDying() ? Mth.clamp(Mth.wrapDegrees(yBodyRot - yBodyRotO) * 9.0F, -34.0F, 34.0F) : 0.0F;
+			bank += (want - bank) * 0.12F;
+		}
 	}
 
 	@Override
 	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
 		super.onSyncedDataUpdated(key);
 		if (key == ACTION && level().isClientSide()) {
-			clientAction = entityData.get(ACTION) & 0xFF;
+			int v = entityData.get(ACTION);
+			clientAction = v & 0xFF;
 			actionAnim.stop();
-			if (clientAction != ACTION_NONE) actionAnim.start(tickCount);
+			if (clientAction != ACTION_NONE) actionAnim.start(tickCount - (v >>> 16 & 0x7FFF));
 		}
 	}
 
@@ -636,9 +728,32 @@ public abstract class DragonBoss extends Monster {
 		return false;
 	}
 
+	/** Levitation would break its flight; every other effect works, for at most {@link #EFFECT_CAP} ticks. */
 	@Override
 	public boolean canBeAffected(MobEffectInstance e) {
-		return !e.is(MobEffects.LEVITATION) && !e.is(MobEffects.SLOWNESS) && !e.is(MobEffects.WEAKNESS) && super.canBeAffected(e);
+		return !e.is(MobEffects.LEVITATION) && super.canBeAffected(e);
+	}
+
+	@Override
+	public boolean addEffect(MobEffectInstance e, Entity source) {
+		boolean added = super.addEffect(capped(e), source);
+		// another mod may add the potion's time to what is left (Season 6's potion_time): cap the sum too
+		MobEffectInstance now = getEffect(e.getEffect());
+		if (now != null && (now.isInfiniteDuration() || now.getDuration() > EFFECT_CAP)) {
+			removeEffect(e.getEffect());
+			super.addEffect(capped(now), source);
+		}
+		return added;
+	}
+
+	@Override
+	public void forceAddEffect(MobEffectInstance e, Entity source) {
+		super.forceAddEffect(capped(e), source);
+	}
+
+	private static MobEffectInstance capped(MobEffectInstance e) {
+		if (!e.isInfiniteDuration() && e.getDuration() <= EFFECT_CAP) return e;
+		return new MobEffectInstance(e.getEffect(), EFFECT_CAP, e.getAmplifier(), e.isAmbient(), e.isVisible(), e.showIcon());
 	}
 
 	@Override

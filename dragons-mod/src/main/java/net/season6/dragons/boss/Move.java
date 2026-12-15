@@ -13,6 +13,11 @@ public abstract class Move {
 	/** Client animation id ({@link DragonBoss#ACTION}). */
 	public final int action;
 	public final int length;
+	/** Ticks into its animation the move starts (a move can play the later part of another's animation). */
+	public int animOffset() {
+		return 0;
+	}
+
 	/** Ticks before this move may be picked again. */
 	public final int cooldown;
 	int readyAt;

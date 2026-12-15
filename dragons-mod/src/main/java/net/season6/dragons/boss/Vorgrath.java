@@ -21,7 +21,9 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
@@ -33,6 +35,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -53,19 +56,24 @@ import net.season6.dragons.net.FireRingPayload;
  * Phase 2 adds a double bite, wider breath, more pillar lines and bombs, rings of fire spreading out from her slams
  * (jump over them) and a meteor shower.
  * <p>
+ * Every ~20 s (phase 2: ~14 s) she takes to the sky for a long siege ({@link Siege}): circles high over the arena
+ * spitting fireballs, swoops down on fire-breathing runs, clings head-down to the crater wall to sweep the floor with
+ * fire, and plunges back down onto a marked spot. Most of that time she is out of reach of swords: bring a bow.
+ * From the phase change on, the floor floods: pools of lava well up under the players ({@link #surge}).
+ * <p>
  * Fire damage ({@code dragons:dragon_fire}) is only halved by Fire Resistance ({@link #burn}); her physical hits hurt
  * normally. The breath stream, fire rings and her embers are drawn by clients; bursts and hazards are sent by the
  * server.
  */
 public class Vorgrath extends DragonBoss {
 	public static final int WAKE = 1, BITE = 2, BITE2 = 3, TAIL = 4, CLAW = 5, BREATH = 6, ERUPTION = 7, CHARGE = 8, ROAR = 9,
-			PHASE = 10, STRAFE = 11, RING = 12, METEORS = 13, METEOR = 14, RAIN = 15, BOMBS = 16;
+			PHASE = 10, STRAFE = 11, RING = 12, METEORS = 13, METEOR = 14, RAIN = 15, BOMBS = 16, SOAR = 17, CLING = 18;
 	private static final String[] ANIMS = new String[64];
 	static {
 		ANIMS[WAKE] = "wake"; ANIMS[BITE] = "bite"; ANIMS[BITE2] = "bite2"; ANIMS[TAIL] = "tail"; ANIMS[CLAW] = "claw";
 		ANIMS[BREATH] = "breath"; ANIMS[ERUPTION] = "eruption"; ANIMS[CHARGE] = "charge"; ANIMS[ROAR] = "roar"; ANIMS[PHASE] = "phase";
 		ANIMS[STRAFE] = "strafe"; ANIMS[RING] = "ring"; ANIMS[METEORS] = "meteors"; ANIMS[METEOR] = "meteor"; ANIMS[RAIN] = "rain";
-		ANIMS[BOMBS] = "bombs"; ANIMS[ACTION_DEATH] = "death";
+		ANIMS[BOMBS] = "bombs"; ANIMS[SOAR] = "soar"; ANIMS[CLING] = "cling"; ANIMS[ACTION_DEATH] = "death";
 	}
 
 	public static String animation(int action) {
@@ -79,10 +87,25 @@ public class Vorgrath extends DragonBoss {
 	private static final ParticleOptions FLASH = ColorParticleOption.create(ParticleTypes.FLASH, 0xFFFFB060);
 	private static final BlockParticleOption BASALT_BITS = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.BASALT.defaultBlockState());
 	private static final BlockParticleOption MAGMA_BITS = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.MAGMA_BLOCK.defaultBlockState());
-	private static final BlockState MAGMA = Blocks.MAGMA_BLOCK.defaultBlockState();
+	private static final BlockState MAGMA = Blocks.MAGMA_BLOCK.defaultBlockState(), LAVA = Blocks.LAVA.defaultBlockState(),
+			AIR = Blocks.AIR.defaultBlockState();
+
+	/** Sky siege: circling height above the floor and radius; height of her body's middle when she clings to the wall. */
+	private static final double ORBIT_UP = 22.0, ORBIT_R = 30.0, CLING_UP = 19.5;
+	/** Ticks of fighting on the ground between two sky sieges (phase 1 / 2), and from waking to the first. */
+	private static final int SIEGE_GAP = 380, SIEGE_GAP_2 = 280, FIRST_SIEGE = 400;
+	/** Lava surges (phase 2): ticks between two, warning, lava, cooling crust; how far out from the centre they reach. */
+	private static final int SURGE_GAP = 140, SURGE_WARN = 40, SURGE_LAVA = 180, SURGE_COOL = 30;
+	private static final double SURGE_MAX_R = 39.0;
 
 	private final List<Move> phase1 = new ArrayList<>(), phase2 = new ArrayList<>();
 	private final Move wake = new Wake(), phaseChange = new PhaseChange();
+	// the sky siege's segments
+	private final Move siege = new Siege(), orbitLong = new Orbit(90), orbitShort = new Orbit(44), run = new Run(), volley = new Volley(),
+			cling = new Cling(), plunge = new MeteorDive("plunge", 16, true);
+	private int siegeAt = Integer.MAX_VALUE;
+	/** Which way she circles during the current siege (+1 / -1). */
+	private double orbitDir = 1;
 
 	/** Burning ground: hurts players standing in it until {@code until}. */
 	private record Patch(Vec3 at, double r, long until) {}
@@ -124,6 +147,16 @@ public class Vorgrath extends DragonBoss {
 	/** Blocks the fissures replaced, put back when she goes (the arena is rebuilt anyway; test bosses fight in the world). */
 	private final Map<BlockPos, BlockState> replaced = new LinkedHashMap<>();
 	private long nextFlare;
+	/** A pool of lava welling up through the floor: glowing crust (get off), lava, a cooling crust, then the floor again. */
+	private static final class Surge {
+		final Vec3 c;
+		final Map<BlockPos, BlockState> cells = new LinkedHashMap<>();
+		final long floodAt, coolAt, endAt;
+		boolean flooded, cooled;
+		Surge(Vec3 c, long floodAt, long coolAt, long endAt) { this.c = c; this.floodAt = floodAt; this.coolAt = coolAt; this.endAt = endAt; }
+	}
+	private final List<Surge> surges = new ArrayList<>();
+	private long nextSurge;
 
 	public Vorgrath(EntityType<? extends DragonBoss> type, Level level) {
 		super(type, level);
@@ -149,13 +182,65 @@ public class Vorgrath extends DragonBoss {
 	}
 
 	@Override
+	protected List<Move> extraMoves() {
+		return List.of(siege, orbitLong, run, volley, cling, plunge);
+	}
+
+	@Override
 	protected double approachRange() {
 		return 6.5;
+	}
+
+	/** Shorter gaps between moves than Glacius. */
+	@Override
+	protected int recoverTicks() {
+		return phase() >= 2 ? 8 + random.nextInt(12) : 16 + random.nextInt(18);
+	}
+
+	@Override
+	protected float damageMult() {
+		return phase() >= 2 ? 1.4F : 1.2F;
+	}
+
+	@Override
+	public void wake(int players) {
+		super.wake(players);
+		siegeAt = tickCount + FIRST_SIEGE;
+	}
+
+	private int siegeGap() {
+		return (phase() >= 2 ? SIEGE_GAP_2 : SIEGE_GAP) + random.nextInt(60);
+	}
+
+	/** The sky siege comes on a timer, not by chance. */
+	@Override
+	protected Move scheduled(ServerLevel level, LivingEntity target) {
+		if (siegeAt == Integer.MAX_VALUE) siegeAt = tickCount + siegeGap(); // a siege was cut short
+		return tickCount >= siegeAt ? siege : null;
+	}
+
+	/** {@code /dragons act <segment>}: she comes down again afterwards. */
+	@Override
+	protected void forced(ServerLevel level, Move m) {
+		if (m == orbitLong || m == orbitShort || m == run || m == volley || m == cling) flight.add(plunge);
 	}
 
 	@Override
 	public boolean fireImmune() {
 		return true;
+	}
+
+	/** Walks over lava like a strider (the cracks, the surges). */
+	@Override
+	public boolean canStandOnFluid(FluidState fluid) {
+		return fluid.is(FluidTags.LAVA);
+	}
+
+	/** Faces yaw (body and head). */
+	private void face(float yaw) {
+		setYRot(yaw);
+		yBodyRot = yaw;
+		yHeadRot = yaw;
 	}
 
 	// --- fire damage --------------------------------------------------------------------------------------------
@@ -240,10 +325,10 @@ public class Vorgrath extends DragonBoss {
 		int ph = phase();
 		if (ph == 0) {
 			// asleep: smoke curling from the nostrils, a few embers off the back
-			if (tickCount % 40 == 0) for (int s = -1; s <= 1; s += 2) add(Dragons.CINDER, at(5.9, 0.5, s * 0.35), jitter(0.01, 0.0).add(0, 0.035, 0));
-			if (tickCount % 9 == 0) add(Dragons.EMBER, at(random.nextDouble() * 6 - 3, 1.6 + random.nextDouble(), (random.nextDouble() - 0.5) * 2), jitter(0.01, 0.0).add(0, 0.05, 0));
+			if (tickCount % 40 == 0) for (int s = -1; s <= 1; s += 2) add(Dragons.CINDER, body(5.9, 0.5, s * 0.35), jitter(0.01, 0.0).add(0, 0.035, 0));
+			if (tickCount % 9 == 0) add(Dragons.EMBER, body(random.nextDouble() * 6 - 3, 1.6 + random.nextDouble(), (random.nextDouble() - 0.5) * 2), jitter(0.01, 0.0).add(0, 0.05, 0));
 			// asleep, she still smoulders: small flames along the spine now and then
-			if (tickCount % 7 == 0) add(Dragons.FLAME, at(-3 + random.nextDouble() * 5, 2.2 + random.nextDouble() * 0.4, (random.nextDouble() - 0.5) * 0.8), new Vec3(0, 0.02, 0));
+			if (tickCount % 7 == 0) add(Dragons.FLAME, body(-3 + random.nextDouble() * 5, 2.2 + random.nextDouble() * 0.4, (random.nextDouble() - 0.5) * 0.8), new Vec3(0, 0.02, 0));
 			return;
 		}
 		Vector3fc b = breathState();
@@ -252,19 +337,19 @@ public class Vorgrath extends DragonBoss {
 		// embers rising off the glowing cracks, more in phase 2
 		for (int i = 0; i < (ph >= 2 ? 2 : 1); i++)
 			if (ph >= 2 || tickCount % 2 == 0)
-				add(Dragons.EMBER, at(-5 + random.nextDouble() * 10, 2.6 + random.nextDouble() * 2.2, (random.nextDouble() - 0.5) * 3.5), jitter(0.02, 0.01).add(0, 0.07, 0));
+				add(Dragons.EMBER, body(-5 + random.nextDouble() * 10, 2.6 + random.nextDouble() * 2.2, (random.nextDouble() - 0.5) * 3.5), jitter(0.02, 0.01).add(0, 0.07, 0));
 		if (ph >= 2 && tickCount % 3 == 0)
-			add(ParticleTypes.SMALL_FLAME, at(-4 + random.nextDouble() * 8, 4.3 + random.nextDouble() * 0.6, (random.nextDouble() - 0.5) * 1.2), new Vec3(0, 0.03, 0));
+			add(ParticleTypes.SMALL_FLAME, body(-4 + random.nextDouble() * 8, 4.3 + random.nextDouble() * 0.6, (random.nextDouble() - 0.5) * 1.2), new Vec3(0, 0.03, 0));
 		if (tickCount % 6 == 0)
-			add(Dragons.CINDER, at(-3 + random.nextDouble() * 6, 4.6 + random.nextDouble(), (random.nextDouble() - 0.5) * 2), jitter(0.01, 0.0).add(0, 0.05, 0));
+			add(Dragons.CINDER, body(-3 + random.nextDouble() * 6, 4.6 + random.nextDouble(), (random.nextDouble() - 0.5) * 2), jitter(0.01, 0.0).add(0, 0.05, 0));
 		if (isFlying()) {
 			// sparks and ash streaming from the wings
 			for (int s = -1; s <= 1; s += 2) {
-				add(Dragons.EMBER, at(-1 + random.nextDouble() * 2, 3.6, s * (4 + random.nextDouble() * 7)), jitter(0.04, 0.03).add(0, -0.04, 0));
-				if (tickCount % 2 == 0) add(ParticleTypes.ASH, at(-1, 3.6, s * (3 + random.nextDouble() * 8)), jitter(0.05, 0.05));
+				add(Dragons.EMBER, body(-1 + random.nextDouble() * 2, 3.6, s * (4 + random.nextDouble() * 7)), jitter(0.04, 0.03).add(0, -0.04, 0));
+				if (tickCount % 2 == 0) add(ParticleTypes.ASH, body(-1, 3.6, s * (3 + random.nextDouble() * 8)), jitter(0.05, 0.05));
 			}
 		} else if (b.x() == 0.0F && tickCount % 45 == 0) {
-			for (int s = -1; s <= 1; s += 2) add(Dragons.CINDER, at(6.6, 4.7, s * 0.4), forward().scale(0.04).add(0, 0.04, 0));
+			for (int s = -1; s <= 1; s += 2) add(Dragons.CINDER, body(6.6, 4.7, s * 0.4), forward().scale(0.04).add(0, 0.04, 0));
 		}
 	}
 
@@ -277,25 +362,25 @@ public class Vorgrath extends DragonBoss {
 		for (int i = 0; i < n; i++) {
 			double f = -5.5 + random.nextDouble() * 10.5; // tail club to the back of the head
 			double up = f > 3 ? 4.4 + (f - 3) * 0.25 : f < -2 ? 3.4 + (f + 2) * 0.3 : 4.3;
-			add(Dragons.FLAME, at(f, up + random.nextDouble() * 0.3, (random.nextDouble() - 0.5) * 0.9), new Vec3(0, 0.03 + random.nextDouble() * 0.03, 0));
+			add(Dragons.FLAME, body(f, up + random.nextDouble() * 0.3, (random.nextDouble() - 0.5) * 0.9), new Vec3(0, 0.03 + random.nextDouble() * 0.03, 0));
 		}
 		// big tongues of flame off her back: now and then in phase 1, all the time in phase 2
 		if (ph >= 2 || tickCount % 4 == 0)
-			add(Dragons.BIG_FLAME, at(-3 + random.nextDouble() * 6, 3.9, (random.nextDouble() - 0.5) * 1.2), new Vec3(0, 0.05, 0));
-		if (ph >= 2 && tickCount % 4 == 0) add(Dragons.FLAME, at(-8.6 + random.nextDouble(), 1.0, (random.nextDouble() - 0.5) * 0.8), new Vec3(0, 0.03, 0)); // the tail club
+			add(Dragons.BIG_FLAME, body(-3 + random.nextDouble() * 6, 3.9, (random.nextDouble() - 0.5) * 1.2), new Vec3(0, 0.05, 0));
+		if (ph >= 2 && tickCount % 4 == 0) add(Dragons.FLAME, body(-8.6 + random.nextDouble(), 1.0, (random.nextDouble() - 0.5) * 0.8), new Vec3(0, 0.03, 0)); // the tail club
 		// licks of flame at the corners of her jaws
-		if (tickCount % (ph >= 2 ? 3 : 5) == 0) {
+		if (!clinging() && tickCount % (ph >= 2 ? 3 : 5) == 0) {
 			double s = random.nextBoolean() ? 0.45 : -0.45;
-			add(Dragons.FLAME, at(6.4, 3.9, s), forward().scale(0.02).add(0, 0.01, 0));
+			add(Dragons.FLAME, body(6.4, 3.9, s), forward().scale(0.02).add(0, 0.01, 0));
 		}
 		if (isFlying()) {
 			for (int s = -1; s <= 1; s += 2) {
-				add(ph >= 2 ? Dragons.BIG_FLAME : Dragons.FLAME, at(-1.5 + random.nextDouble() * 2.5, 3.3, s * (3.5 + random.nextDouble() * 7.5)), forward().scale(-0.12).add(0, -0.02, 0));
+				add(ph >= 2 ? Dragons.BIG_FLAME : Dragons.FLAME, body(-1.5 + random.nextDouble() * 2.5, 3.3, s * (3.5 + random.nextDouble() * 7.5)), forward().scale(-0.12).add(0, -0.02, 0));
 			}
 		} else if (getDeltaMovement().horizontalDistanceSqr() > 0.004 && tickCount % 3 == 0) {
 			// flames where her feet come down
 			double side = random.nextBoolean() ? 1.6 : -1.6, fwd = random.nextBoolean() ? 2.6 : -1.8;
-			add(Dragons.FLAME, at(fwd, 0.05, side), new Vec3(0, 0.02, 0));
+			add(Dragons.FLAME, body(fwd, 0.05, side), new Vec3(0, 0.02, 0));
 		}
 	}
 
@@ -350,7 +435,7 @@ public class Vorgrath extends DragonBoss {
 			if (now % 10 == 0) {
 				for (LivingEntity e : near(level, pt.at, pt.r + 0.5)) {
 					if (Math.abs(e.getY() - pt.at.y) > 2) continue;
-					burn(level, e, 2.0F, 40);
+					burn(level, e, 3.0F, 40);
 				}
 			}
 		}
@@ -439,6 +524,177 @@ public class Vorgrath extends DragonBoss {
 			}
 		}
 		tickFissures(level, now);
+		// phase 2: the floor floods under the players again and again
+		if (phase() >= 2 && current != phaseChange && !isDeadOrDying() && now >= nextSurge) {
+			List<? extends LivingEntity> c = candidates(level);
+			if (!c.isEmpty() && surges.size() < 3) {
+				LivingEntity e = c.get(random.nextInt(c.size()));
+				double a = random.nextDouble() * Mth.TWO_PI, off = random.nextDouble() * 3.0;
+				surge(level, new Vec3(e.getX() + Math.cos(a) * off, floorY(), e.getZ() + Math.sin(a) * off), 4.0 + random.nextDouble() * 2.0, SURGE_WARN, SURGE_LAVA);
+			}
+			nextSurge = now + SURGE_GAP + random.nextInt(80);
+		}
+		tickSurges(level, now);
+	}
+
+	// --- lava surges -------------------------------------------------------------------------------------------------
+
+	/**
+	 * Lava wells up through the floor around c: the floor turns to glowing magma (warning for {@code warn} ticks), then
+	 * to lava (flush with the floor, a block deep) for {@code lava} ticks, then a cooling crust, then the floor again.
+	 * Pillars and the gate are left alone; the floor blocks are put back exactly.
+	 */
+	private void surge(ServerLevel level, Vec3 c, double r, int warn, int lava) {
+		long now = level.getGameTime();
+		Surge sg = new Surge(c, now + warn, now + warn + lava, now + warn + lava + SURGE_COOL);
+		int y = Mth.floor(floorY()) - 1;
+		Vec3 h = home();
+		int rr = (int) Math.ceil(r + 1);
+		for (int dx = -rr; dx <= rr; dx++) {
+			for (int dz = -rr; dz <= rr; dz++) {
+				double x = Math.floor(c.x) + dx + 0.5, z = Math.floor(c.z) + dz + 0.5;
+				if (Math.hypot(x - c.x, z - c.z) > r + (random.nextDouble() - 0.5) * 1.4) continue; // a ragged edge
+				if (Math.hypot(x - h.x, z - h.z) > SURGE_MAX_R) continue;
+				BlockPos pos = BlockPos.containing(x, y, z);
+				if (inAnySurge(pos)) continue;
+				BlockState was = level.getBlockState(pos), above = level.getBlockState(pos.above());
+				if (was.getBlock() instanceof FogGateBlock || was.is(Blocks.BARRIER) || was.is(Blocks.BEDROCK) || was.is(Blocks.LAVA)) continue;
+				if (!above.isAir() && !(above.getBlock() instanceof DragonFireBlock) && !above.is(Blocks.FIRE)) continue; // a pillar stands here
+				if (was.isAir() && !level.getBlockState(pos.below()).is(Blocks.LAVA)) continue; // a hole, not a crack
+				sg.cells.put(pos.immutable(), was);
+			}
+		}
+		if (sg.cells.isEmpty()) return;
+		surges.add(sg);
+		for (Map.Entry<BlockPos, BlockState> en : sg.cells.entrySet())
+			if (!en.getValue().isAir()) level.setBlock(en.getKey(), MAGMA, Block.UPDATE_CLIENTS);
+		soundAt(level, c, Dragons.VORGRATH_LAVA, 3.0F, 0.5F);
+		soundAt(level, c, SoundEvents.LAVA_AMBIENT, 2.0F, 0.6F);
+	}
+
+	private boolean inAnySurge(BlockPos pos) {
+		for (Surge sg : surges) if (sg.cells.containsKey(pos)) return true;
+		return false;
+	}
+
+	/** Standing in (or on) the surge's lava. */
+	private boolean inSurge(Surge sg, LivingEntity e) {
+		return e.getY() < floorY() + 0.4 && sg.cells.containsKey(BlockPos.containing(e.getX(), floorY() - 0.5, e.getZ()));
+	}
+
+	private void tickSurges(ServerLevel level, long now) {
+		for (Iterator<Surge> it = surges.iterator(); it.hasNext(); ) {
+			Surge sg = it.next();
+			if (now < sg.floodAt) {
+				// the floor glows and bubbles: get off
+				if (now % 3 == 0) {
+					int i = 0;
+					for (BlockPos p : sg.cells.keySet()) {
+						if ((i++ + now) % 4 != 0) continue;
+						Vec3 at = Vec3.atBottomCenterOf(p.above());
+						p(level, WARN, at.add(0, 0.25, 0), 1, 0.3, 0.0);
+						if (random.nextInt(5) == 0) p(level, ParticleTypes.LAVA, at, 1, 0.2, 0.0);
+					}
+				}
+				if ((sg.floodAt - now) % 15 == 0) soundAt(level, sg.c, Dragons.VORGRATH_LAVA, 2.5F, 0.55F + (float) (sg.floodAt - now) * 0.004F);
+				continue;
+			}
+			if (!sg.flooded) {
+				sg.flooded = true;
+				flood(level, sg);
+			}
+			if (now < sg.coolAt) {
+				if (now % 4 == 0) {
+					int i = 0;
+					for (BlockPos p : sg.cells.keySet()) {
+						if ((i++ + now / 4) % 7 != 0) continue;
+						Vec3 at = Vec3.atBottomCenterOf(p).add(0, 0.9, 0);
+						if (random.nextInt(3) == 0) p(level, ParticleTypes.LAVA, at, 1, 0.2, 0.0);
+						if (random.nextInt(4) == 0) p(level, Dragons.FLAME, at, 1, 0.3, 0.0);
+						if (random.nextInt(3) == 0) p(level, Dragons.EMBER, at.add(0, 0.4, 0), 1, 0.3, 0.06);
+					}
+				}
+				if (now % 10 == 0) for (LivingEntity e : candidates(level)) if (inSurge(sg, e)) burn(level, e, dmg(3), 100);
+				if (now % 40 == 0) soundAt(level, sg.c, SoundEvents.LAVA_AMBIENT, 2.5F, 0.7F);
+				continue;
+			}
+			if (!sg.cooled) {
+				sg.cooled = true;
+				cool(level, sg);
+			}
+			if (now < sg.endAt) {
+				if (now % 6 == 0) {
+					int i = 0;
+					for (BlockPos p : sg.cells.keySet()) if ((i++ + now) % 9 == 0) p(level, ParticleTypes.SMOKE, Vec3.atBottomCenterOf(p.above()), 1, 0.3, 0.02);
+				}
+				continue;
+			}
+			restore(level, sg);
+			it.remove();
+		}
+	}
+
+	/** The crust breaks: lava, a burst of fire in the middle, anyone still on it is burnt and thrown up. */
+	private void flood(ServerLevel level, Surge sg) {
+		for (BlockPos p : sg.cells.keySet()) {
+			BlockState up = level.getBlockState(p.above());
+			if (up.getBlock() instanceof DragonFireBlock || up.is(Blocks.FIRE)) level.setBlock(p.above(), AIR, Block.UPDATE_CLIENTS);
+			level.setBlock(p, LAVA, Block.UPDATE_ALL);
+		}
+		Vec3 c = new Vec3(sg.c.x, floorY(), sg.c.z);
+		column(level, c, 4.0);
+		p(level, Dragons.MAGMA_CHUNK, c.add(0, 0.5, 0), 16, 1.2, 0.35);
+		p(level, Dragons.FIRE_BLAST, c.add(0, 0.6, 0), 8, 1.5, 0.08);
+		p(level, ParticleTypes.LAVA, c.add(0, 0.5, 0), 20, 2.0, 0.0);
+		soundAt(level, c, Dragons.VORGRATH_ERUPT, 3.5F, 0.8F);
+		soundAt(level, c, SoundEvents.LAVA_POP, 3.0F, 0.6F);
+		for (LivingEntity e : candidates(level)) {
+			if (!sg.cells.containsKey(BlockPos.containing(e.getX(), floorY() - 0.5, e.getZ())) || e.getY() > floorY() + 1.5) continue;
+			burn(level, e, dmg(6), 100);
+			e.push(0, 0.55, 0);
+			e.hurtMarked = true;
+		}
+	}
+
+	/** The lava crusts over (glowing magma); anyone inside it is lifted onto the crust. */
+	private void cool(ServerLevel level, Surge sg) {
+		for (LivingEntity e : candidates(level))
+			if (e.getY() < floorY() && sg.cells.containsKey(BlockPos.containing(e.getX(), floorY() - 0.5, e.getZ()))) e.teleportTo(e.getX(), floorY(), e.getZ());
+		for (BlockPos p : sg.cells.keySet()) if (level.getBlockState(p).is(Blocks.LAVA)) level.setBlock(p, MAGMA, Block.UPDATE_ALL);
+		soundAt(level, sg.c, SoundEvents.LAVA_EXTINGUISH, 2.5F, 0.6F);
+		p(level, ParticleTypes.LARGE_SMOKE, new Vec3(sg.c.x, floorY() + 0.5, sg.c.z), 10, 2.0, 0.02);
+	}
+
+	/** The floor as it was. */
+	private void restore(ServerLevel level, Surge sg) {
+		for (Map.Entry<BlockPos, BlockState> en : sg.cells.entrySet()) {
+			BlockState now = level.getBlockState(en.getKey());
+			if (now.is(Blocks.MAGMA_BLOCK) || now.is(Blocks.LAVA)) level.setBlock(en.getKey(), en.getValue(), Block.UPDATE_ALL);
+		}
+	}
+
+	private void restoreSurges(ServerLevel level) {
+		for (Surge sg : surges) restore(level, sg);
+		surges.clear();
+	}
+
+	/** The phase change: the floor heats up in several places (one under a player) and floods as she comes down. */
+	private void lavaFlood(ServerLevel level, int warn) {
+		Vec3 h = home();
+		List<Vec3> spots = new ArrayList<>();
+		List<? extends LivingEntity> c = candidates(level);
+		if (!c.isEmpty()) {
+			LivingEntity e = c.get(random.nextInt(c.size()));
+			spots.add(new Vec3(e.getX(), floorY(), e.getZ()));
+		}
+		for (int tries = 0; spots.size() < 6 && tries < 80; tries++) {
+			double a = random.nextDouble() * Mth.TWO_PI, r = 12 + random.nextDouble() * 24;
+			Vec3 p = new Vec3(h.x + Math.cos(a) * r, floorY(), h.z + Math.sin(a) * r);
+			boolean ok = true;
+			for (Vec3 q : spots) if (q.distanceTo(p) < 15) ok = false;
+			if (ok) spots.add(p);
+		}
+		for (Vec3 p : spots) surge(level, p, 5.5 + random.nextDouble() * 2.5, warn, 260);
 	}
 
 	/** A column of fire bursting out of the ground; hurts and throws up players on it. */
@@ -596,6 +852,7 @@ public class Vorgrath extends DragonBoss {
 	@Override
 	public void remove(RemovalReason reason) {
 		if (level() instanceof ServerLevel sl) {
+			restoreSurges(sl);
 			restoreFloor(sl);
 			patches.clear();
 			pillars.clear();
@@ -638,6 +895,7 @@ public class Vorgrath extends DragonBoss {
 	}
 
 	private void touchdown(ServerLevel level, double r) {
+		noPhysics = false;
 		setFlying(false);
 		setDeltaMovement(Vec3.ZERO);
 		shockwave(level, position(), r);
@@ -943,6 +1201,8 @@ public class Vorgrath extends DragonBoss {
 		@Override public boolean invulnerable() { return true; }
 		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
 			takeoff(level);
+			setXRot(0.0F);
+			siegeAt = Integer.MAX_VALUE;
 			sound(level, Dragons.VORGRATH_HURT, 5.0F, 0.55F);
 		}
 		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
@@ -981,6 +1241,7 @@ public class Vorgrath extends DragonBoss {
 			}
 			if (t == 40) enterPhase(2);
 			if (t == 46) explodePillars(level);
+			if (t == 56) lavaFlood(level, 44); // the floor glows, then floods at t 100, just before she crashes down
 			if (t >= 110 && t < 122) {
 				Vec3 goal = new Vec3(center.x, floorY(), center.z);
 				Vec3 d = goal.subtract(position());
@@ -1007,7 +1268,11 @@ public class Vorgrath extends DragonBoss {
 			}
 			if (t == 128) roar(level, 6.0F);
 		}
-		@Override public void end(DragonBoss b, ServerLevel level) { setFlying(false); }
+		@Override public void end(DragonBoss b, ServerLevel level) {
+			setFlying(false);
+			siegeAt = tickCount + 300;
+			nextSurge = level.getGameTime() + 200;
+		}
 	}
 
 	private void explodePillars(ServerLevel level) {
@@ -1085,26 +1350,46 @@ public class Vorgrath extends DragonBoss {
 
 	/**
 	 * Meteor dive: climbs high over the target, marks a spot under it (follows the target, then locks), plunges onto
-	 * it wreathed in fire; fire pillars burst in a ring around the crater; stuck for two seconds afterwards.
+	 * it wreathed in fire; fire pillars burst in a ring around the crater; stuck for two seconds afterwards. As the
+	 * end of a sky siege ({@code finale}) it starts in the air, {@code skip} ticks into the dive, flying over from
+	 * wherever she is.
 	 */
 	private class MeteorDive extends AirMove {
 		private static final int LAUNCH = 8, TOP = 30, LOCK = 44, PLUNGE = 52, IMPACT = 60, STUCK_UNTIL = 100;
+		private final int skip;
+		private final boolean finale;
 		private Vec3 mark;
 		private boolean locked;
-		MeteorDive() { super("meteor", METEOR, 110, 420); }
-		@Override protected int airWeight(LivingEntity t, double d) { return d >= 6 ? 16 : 5; }
-		@Override public float turnRate(int t) { return t < LAUNCH ? 6 : 0; }
+		MeteorDive() { this("meteor", 0, false); }
+		MeteorDive(String name, int skip, boolean finale) {
+			super(name, METEOR, 110 - skip, finale ? 0 : 420);
+			this.skip = skip;
+			this.finale = finale;
+		}
+		@Override public int animOffset() { return skip; }
+		@Override protected int airWeight(LivingEntity t, double d) { return finale ? 0 : d >= 6 ? 16 : 5; }
+		@Override public float turnRate(int t) { return t + skip < LAUNCH ? 6 : 0; }
 		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
 			mark = null;
 			locked = false;
+			if (finale) {
+				if (!isFlying()) takeoff(level);
+				noPhysics = true;
+			}
 		}
-		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+		@Override public void end(DragonBoss b, ServerLevel level) {
+			super.end(b, level);
+			noPhysics = false;
+			if (finale) siegeAt = tickCount + siegeGap();
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int tick) {
+			int t = tick + skip;
 			double top = floorY() + 18;
 			if (t == 2) sound(level, Dragons.VORGRATH_GROWL, 3.0F, 0.75F);
 			if (t == LAUNCH) takeoff(level);
 			if (t > LAUNCH && t < TOP) {
 				Vec3 over = target != null ? position().lerp(target.position(), 0.4) : position();
-				flyTo(inArena(new Vec3(over.x, top, over.z), 36), 0.12, 1.0);
+				flyTo(inArena(new Vec3(over.x, top, over.z), 36), 0.12, finale ? 1.7 : 1.0);
 				if (t % 8 == 0) sound(level, Dragons.VORGRATH_WINGS, 4.0F, 0.55F);
 			}
 			if (t == TOP) {
@@ -1118,7 +1403,7 @@ public class Vorgrath extends DragonBoss {
 					sound(level, Dragons.VORGRATH_BREATH_CHARGE, 3.0F, 1.3F);
 				}
 				if (mark != null) {
-					flyTo(new Vec3(mark.x, top + Math.sin(t * 0.3) * 0.4, mark.z), 0.08, 0.6);
+					flyTo(new Vec3(mark.x, top + Math.sin(t * 0.3) * 0.4, mark.z), finale ? 0.12 : 0.08, finale ? 1.2 : 0.6);
 					turnTo(mark, 8);
 					if (t % 2 == 0) {
 						ring(level, mark, 6.0, 40, locked ? WARN_LOCKED : WARN);
@@ -1261,11 +1546,297 @@ public class Vorgrath extends DragonBoss {
 		}
 	}
 
+	// --- the sky siege ---------------------------------------------------------------------------------------------------
+
+	/**
+	 * The sky siege: roars, takes off and climbs to the circling height; the rest of the flight is queued behind it.
+	 * Phase 1 (~22 s): circle, fire run, circle, cling to the wall, plunge. Phase 2 (~28 s): circle, run, circle, run,
+	 * fireball volley, cling, circle, plunge.
+	 */
+	private class Siege extends Move {
+		private static final int LAUNCH = 8;
+		private Vec3 goal;
+		Siege() { super("siege", RAIN, 24, 0); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
+		@Override public float turnRate(int t) { return t < LAUNCH ? 6 : 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			flight.clear();
+			if (phase() >= 2) flight.addAll(List.of(orbitShort, run, orbitShort, run, volley, cling, orbitShort, plunge));
+			else flight.addAll(List.of(orbitLong, run, orbitShort, cling, plunge));
+			orbitDir = random.nextBoolean() ? 1 : -1;
+			siegeAt = Integer.MAX_VALUE; // the next one is timed from the landing
+			Vec3 h = home(), d = position().subtract(h).multiply(1, 0, 1);
+			d = d.lengthSqr() < 1 ? forward() : d.normalize();
+			goal = new Vec3(h.x + d.x * ORBIT_R, floorY() + ORBIT_UP, h.z + d.z * ORBIT_R);
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 1) roar(level, 5.0F);
+			if (t == LAUNCH) {
+				takeoff(level);
+				noPhysics = true;
+			}
+			if (t > LAUNCH) {
+				flyTo(goal, 0.12, 1.4);
+				turnTo(goal, 10);
+				if (t % 8 == 0) sound(level, Dragons.VORGRATH_WINGS, 4.5F, 0.5F);
+			}
+		}
+	}
+
+	/** A fireball from the mouth at e's feet (marked where it will land). */
+	private void spitAt(ServerLevel level, LivingEntity e, Vec3 mouth, float damage) {
+		if (e == null) return;
+		sound(level, Dragons.VORGRATH_BOMB, 3.5F, 1.0F + random.nextFloat() * 0.2F);
+		Vec3 aim = new Vec3(e.getX() + random.nextGaussian() * 0.8, floorY(), e.getZ() + random.nextGaussian() * 0.8);
+		launchBomb(level, mouth, inArena(aim, 38), damage, false);
+	}
+
+	private LivingEntity anyone(ServerLevel level, LivingEntity fallback) {
+		List<? extends LivingEntity> c = candidates(level);
+		return c.isEmpty() ? fallback : c.get(random.nextInt(c.size()));
+	}
+
+	/** Circles high over the arena on spread wings, turning her head to spit fireballs at the players below. */
+	private class Orbit extends Move {
+		private double angle;
+		private int nextSpit;
+		private LivingEntity mark;
+		Orbit(int length) { super("orbit", SOAR, length, 0); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			if (!isFlying()) takeoff(level);
+			noPhysics = true;
+			Vec3 h = home();
+			angle = Math.atan2(getZ() - h.z, getX() - h.x);
+			nextSpit = 12;
+			mark = target;
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			Vec3 h = home();
+			angle += orbitDir * (phase() >= 2 ? 0.55 : 0.45) * slow() / ORBIT_R;
+			double up = floorY() + ORBIT_UP + Math.sin(tickCount * 0.05) * 1.5;
+			flyTo(new Vec3(h.x + Math.cos(angle) * ORBIT_R, up, h.z + Math.sin(angle) * ORBIT_R), 0.2, 1.2);
+			double ahead = angle + orbitDir * 0.35;
+			turnTo(new Vec3(h.x + Math.cos(ahead) * ORBIT_R, up, h.z + Math.sin(ahead) * ORBIT_R), 9);
+			if (mark != null && mark.isAlive()) {
+				// the head turns toward the one she spits at; the body keeps to the circle
+				yHeadRot = getYRot() + Mth.clamp(Mth.wrapDegrees(yawTo(mark.position()) - getYRot()), -50.0F, 50.0F);
+			}
+			if (t % 14 == 0) sound(level, Dragons.VORGRATH_WINGS, 4.0F, 0.5F);
+			Vec3 mouth = headMouth(6.2, 3.0);
+			if (t > nextSpit - 6 && t < nextSpit) gather(level, mouth);
+			if (t == nextSpit) {
+				spitAt(level, mark, mouth, dmg(7));
+				if (phase() >= 2) spitAt(level, anyone(level, mark), mouth, dmg(7));
+				mark = anyone(level, target);
+				nextSpit += phase() >= 2 ? 16 : 22;
+			}
+		}
+	}
+
+	/** Her mouth when the head is turned to {@code yHeadRot} (flying). */
+	private Vec3 headMouth(double fwd, double up) {
+		float r = yHeadRot * Mth.DEG_TO_RAD;
+		return new Vec3(getX() - Mth.sin(r) * fwd, getY() + up, getZ() + Mth.cos(r) * fwd);
+	}
+
+	/** From the circle: swoops down over a player and flies low across the arena breathing a carpet of fire. */
+	private class Run extends Move {
+		private static final float PITCH = 55.0F, MOUTH_FWD = 6.6F, MOUTH_UP = 1.8F;
+		private Vec3 from, to;
+		Run() { super("run", STRAFE, 42, 0); }
+		@Override public int animOffset() { return 20; } // the strafe's pass
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			if (!isFlying()) takeoff(level);
+			noPhysics = true;
+			from = position();
+			Vec3 aim = target != null ? target.position() : home();
+			Vec3 d = aim.subtract(from).multiply(1, 0, 1);
+			d = d.lengthSqr() < 1 ? forward() : d.normalize();
+			Vec3 end = inArena(aim.add(d.scale(14)), 34);
+			to = new Vec3(end.x, floorY() + 7.5, end.z);
+			sound(level, Dragons.VORGRATH_ROAR, 4.0F, 1.1F);
+			sound(level, Dragons.VORGRATH_BREATH_CHARGE, 3.0F, 0.9F);
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			double k = (t + 1) / 42.0, dive = 1.0 - Math.pow(1.0 - Math.min(1.0, k * 3.5), 2); // drops fast, then flies level
+			Vec3 at = from.lerp(to, k);
+			Vec3 goal = new Vec3(at.x, from.y + (to.y - from.y) * dive, at.z);
+			setDeltaMovement(goal.subtract(position()).scale(slow()));
+			turnTo(to.add(to.subtract(from)), 30);
+			if (t >= 6 && t <= 40) {
+				breath(MOUTH_FWD, MOUTH_UP, PITCH);
+				Vec3 mouth = at(MOUTH_FWD, MOUTH_UP, 0);
+				double ahead = Math.max(0, mouth.y - floorY()) / Math.tan(PITCH * Mth.DEG_TO_RAD);
+				Vec3 ground = new Vec3(mouth.x + forward().x * ahead, floorY(), mouth.z + forward().z * ahead);
+				if (t % 7 == 0) sound(level, Dragons.VORGRATH_BREATH, 3.5F, 0.9F);
+				if (t % 3 == 0) for (LivingEntity e : near(level, ground.add(0, 1, 0), 3.4)) burn(level, e, dmg(phase() >= 2 ? 4 : 3.5F), 80);
+				if (t % 4 == 0 && mouth.y - floorY() < 14) patch(level, ground, 2.0, phase() >= 2 ? 160 : 100);
+			}
+			if (t > 40) stopBreath();
+		}
+	}
+
+	/** Hangs in the air out of reach and spits fireballs at the players (two at a time in phase 2). */
+	private class Volley extends Move {
+		private static final int[] SPITS = { 8, 16, 24, 32, 40, 48 };
+		private Vec3 anchor;
+		Volley() { super("volley", RAIN, 64, 0); }
+		@Override public int animOffset() { return 20; } // the rain's hover and spits
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
+		@Override public float turnRate(int t) { return 8; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			if (!isFlying()) takeoff(level);
+			noPhysics = true;
+			Vec3 h = home(), d = position().subtract(h).multiply(1, 0, 1);
+			d = d.lengthSqr() < 1 ? forward().scale(-1) : d.normalize();
+			anchor = new Vec3(h.x + d.x * 24, floorY() + 15, h.z + d.z * 24);
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			flyTo(anchor.add(0, Math.sin(t * 0.12) * 0.6, 0), 0.1, 1.0);
+			if (t % 12 == 0) sound(level, Dragons.VORGRATH_WINGS, 3.5F, 0.55F);
+			for (int sp : SPITS) {
+				if (t > sp - 4 && t < sp) {
+					double k = (t - (sp - 4)) / 4.0;
+					gather(level, at(4.7 + 1.8 * k, 7.8 - 3.3 * k, 0));
+				}
+				if (t == sp) {
+					Vec3 mouth = at(6.46, 4.47, 0);
+					spitAt(level, target, mouth, dmg(7));
+					if (phase() >= 2) spitAt(level, anyone(level, target), mouth, dmg(7));
+				}
+			}
+		}
+	}
+
+	/**
+	 * Flies to the crater wall and clings to it head-down, high out of reach (clients pitch her body from xRot): grabs
+	 * the rock, roars, sweeps a long jet of fire across the floor, spits fireballs, then lets go. With no wall (a test
+	 * boss in the open) she hangs in the air instead.
+	 */
+	private class Cling extends Move {
+		private static final int GRAB = 22, HOLD = 34, ROAR_AT = 44, FIRE_FROM = 56, FIRE_TO = 110, LET_GO = 150;
+		private static final int[] SPITS = { 118, 130, 142 };
+		/** Mouth (out from the wall, up from her feet) and breath pitch in the cling pose, measured from the animation. */
+		private static final float MOUTH_OUT = 4.64F, MOUTH_UP = -1.81F, PITCH = 38.0F, SPIT_OUT = 5.53F, SPIT_UP = 0.5F;
+		private Vec3 anchor, approach, away, out;
+		private boolean wall;
+		private float baseYaw;
+		Cling() { super("cling", CLING, 170, 0); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			if (!isFlying()) takeoff(level);
+			noPhysics = true;
+			Vec3 h = home();
+			double ang = Math.atan2(getZ() - h.z, getX() - h.x), face = 0;
+			wall = false;
+			if (fight() != null && fight().kind().layout() instanceof AshArena arena) {
+				// one of the two spots nearest to her
+				List<Double> spots = new ArrayList<>(arena.clingAngles());
+				double here = ang;
+				spots.sort((a, c) -> Double.compare(Math.abs(Mth.wrapDegrees((a - here) * Mth.RAD_TO_DEG)), Math.abs(Mth.wrapDegrees((c - here) * Mth.RAD_TO_DEG))));
+				ang = spots.get(spots.size() > 1 && random.nextBoolean() ? 1 : 0);
+				double y = floorY() + CLING_UP;
+				for (double r = 40; r < 66; r += 0.25) {
+					BlockState st = level.getBlockState(BlockPos.containing(h.x + Math.cos(ang) * r, y, h.z + Math.sin(ang) * r));
+					if (!st.isAir() && st.getFluidState().isEmpty()) {
+						face = r - 0.5;
+						wall = true;
+						break;
+					}
+				}
+			}
+			Vec3 dir = new Vec3(Math.cos(ang), 0, Math.sin(ang));
+			out = dir.scale(-1);
+			double r = wall ? face - (PIVOT_UP + 0.15) : 24;
+			anchor = new Vec3(h.x + dir.x * r, floorY() + (wall ? CLING_UP - PIVOT_UP : 14), h.z + dir.z * r);
+			approach = anchor.add(out.scale(6)).add(0, 3, 0);
+			away = anchor.add(out.scale(7)).add(0, 2, 0);
+			baseYaw = (float) (Mth.atan2(out.z, out.x) * Mth.RAD_TO_DEG) - 90.0F;
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t < GRAB) {
+				// flies in, turning her back to the wall
+				flyTo(approach, 0.16, 1.5);
+				face(Mth.approachDegrees(getYRot(), t < 8 ? yawTo(approach) : baseYaw, 14.0F));
+				if (t % 8 == 0) sound(level, Dragons.VORGRATH_WINGS, 4.0F, 0.55F);
+			} else if (t < HOLD) {
+				// tips forward onto the wall, head down
+				double k = (t - GRAB + 1) / (double) (HOLD - GRAB);
+				k = k * k * (3 - 2 * k);
+				setDeltaMovement(Vec3.ZERO);
+				setPos(approach.lerp(anchor, k));
+				face(baseYaw);
+				if (wall) setXRot((float) (90.0 * k));
+			} else if (t < LET_GO) {
+				setDeltaMovement(Vec3.ZERO);
+				if (position().distanceToSqr(anchor) > 1.0E-4) setPos(anchor);
+				if (wall) setXRot(90.0F);
+			} else {
+				// lets go: rights herself and pushes off
+				double k = Math.min(1.0, (t - LET_GO + 1) / 14.0);
+				setDeltaMovement(Vec3.ZERO);
+				setPos(anchor.lerp(away, k * k));
+				setXRot((float) (90.0 * (1 - k)) * (wall ? 1 : 0));
+				face(baseYaw);
+				if (t == LET_GO) sound(level, Dragons.VORGRATH_WINGS, 5.0F, 0.45F);
+			}
+			if (t == HOLD && wall) {
+				// claws into the rock
+				Vec3 grip = anchor.add(0, PIVOT_UP, 0).subtract(out.scale(PIVOT_UP));
+				sound(level, Dragons.VORGRATH_IMPACT, 4.0F, 0.7F);
+				sound(level, Dragons.VORGRATH_STEP, 4.0F, 0.5F);
+				level.sendParticles(BASALT_BITS, true, true, grip.x, grip.y, grip.z, 40, 1.2, 4.0, 1.2, 0.25);
+				p(level, Dragons.CINDER, grip, 6, 2.0, 0.03);
+			}
+			if (t == ROAR_AT) {
+				roar(level, 7.0F);
+				Vec3 mouth = at(MOUTH_OUT, MOUTH_UP + 1.5, 0);
+				for (int i = 0; i < 14; i++) pv(level, Dragons.FIRE_BLAST, mouth, out.add(jitter(0.25, 0.25)).add(0, -0.3, 0).scale(0.8 + random.nextDouble() * 0.4));
+				p(level, Dragons.EMBER, mouth, 30, 2.0, 0.15);
+			}
+			if (t >= FIRE_FROM - 12 && t < FIRE_FROM) gather(level, at(MOUTH_OUT, MOUTH_UP, 0));
+			if (t >= FIRE_FROM && t < FIRE_TO) {
+				// sweeps the jet across the floor: left, right, back
+				double amp = phase() >= 2 ? 34 : 28, k = (t - FIRE_FROM) / (double) (FIRE_TO - FIRE_FROM);
+				face(baseYaw - (float) (amp * Math.cos(k * Mth.TWO_PI)));
+				breath(MOUTH_OUT, MOUTH_UP, PITCH);
+				float yr = getYRot() * Mth.DEG_TO_RAD, pr = PITCH * Mth.DEG_TO_RAD;
+				Vec3 dir = new Vec3(-Mth.sin(yr) * Mth.cos(pr), -Mth.sin(pr), Mth.cos(yr) * Mth.cos(pr));
+				Vec3 mouth = at(MOUTH_OUT, MOUTH_UP, 0);
+				if (t == FIRE_FROM) sound(level, Dragons.VORGRATH_IGNITE, 4.0F, 0.6F);
+				if (t % 7 == 0) sound(level, Dragons.VORGRATH_BREATH, 4.0F, 0.75F + random.nextFloat() * 0.15F);
+				if (t % 3 == 0) for (LivingEntity e : inCone(level, mouth, dir, 26, 12)) burn(level, e, dmg(4), 80);
+				if (t % 4 == 0) {
+					BlockHitResult hit = level.clip(new ClipContext(mouth, mouth.add(dir.scale(26)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, Vorgrath.this));
+					if (hit.getType() == HitResult.Type.BLOCK) patch(level, hit.getLocation(), 2.2, phase() >= 2 ? 160 : 100);
+				}
+			}
+			if (t == FIRE_TO) stopBreath();
+			if (t > FIRE_TO && t < LET_GO) face(Mth.approachDegrees(getYRot(), baseYaw, 4.0F));
+			for (int sp : SPITS) {
+				if (t > sp - 5 && t < sp) gather(level, at(SPIT_OUT, SPIT_UP, 0));
+				if (t == sp) {
+					Vec3 mouth = at(SPIT_OUT, SPIT_UP, 0);
+					spitAt(level, anyone(level, target), mouth, dmg(8));
+					if (phase() >= 2) spitAt(level, anyone(level, target), mouth, dmg(8));
+				}
+			}
+			if (t > HOLD && t < LET_GO && t % 9 == 0) p(level, BASALT_BITS, anchor.add(0, PIVOT_UP - 3 + random.nextDouble() * 9, 0).subtract(out.scale(2.4)), 3, 0.8, 0.05);
+		}
+		@Override public void end(DragonBoss b, ServerLevel level) {
+			stopBreath();
+			setXRot(0.0F);
+		}
+	}
+
 	// --- death ------------------------------------------------------------------------------------------------------
 
 	@Override
 	protected void onDeathStart(ServerLevel level) {
 		roar(level, 8.0F);
+		restoreSurges(level);
 	}
 
 	@Override
