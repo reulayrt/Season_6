@@ -63,7 +63,7 @@ public final class FrostParticles {
 
 		@Override
 		protected Layer getLayer() {
-			return Layer.TRANSLUCENT;
+			return SoftLayer.get();
 		}
 	}
 

@@ -3,7 +3,7 @@
 	"id": "dragons",
 	"version": "${version}",
 	"name": "Dragons",
-	"description": "Dragon boss fights: find a lair with a librarian's dragon map, step through the golden fog gate into the dragon's arena and fight it with up to 12 players. Two phases, revives, no item loss on a wipe; every winner gets the dragon's egg.",
+	"description": "Dragon boss fights: Glacius, Dragon of Frost (lair maps from Master librarians) and Vorgrath, the Ashen Tyrant (a Nether lair, maps from piglin bartering). Step through the golden fog gate into the dragon's arena and fight it with up to 12 players. Two phases, revives, no item loss on a wipe; every winner gets the dragon's egg.",
 	"authors": ["Hoppy08"],
 	"license": "All-Rights-Reserved",
 	"environment": "*",

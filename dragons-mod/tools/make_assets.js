@@ -16,7 +16,9 @@ const write = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: tr
 const json = (file, obj) => write(file, JSON.stringify(obj) + '\n');
 const image = (file, img) => { fs.mkdirSync(path.dirname(file), { recursive: true }); png.write(file, img); };
 
-for (const dragon of [require('./glacius')]) {
+const ONLY_DRAGON = (process.argv.find(a => a.startsWith('--dragon=')) || '').slice(9);
+for (const dragon of [require('./glacius'), require('./vorgrath')]) {
+	if (ONLY_DRAGON && PREVIEW && dragon.name !== ONLY_DRAGON) continue;
 	const m = dragon.geometry();
 	const tex = m.pack();
 	const { tex: t, glow, glow2 } = m.paint(dragon.materials);
@@ -190,6 +192,62 @@ for (const dragon of [require('./glacius')]) {
 	});
 	json(path.join(ASSETS, 'particles/frost_mark_locked.json'), { textures: ['dragons:frost_mark_0'] });
 	console.log('frost particles');
+
+	// ---- fire particles (Vorgrath) ----
+
+	// fire blast: a ragged tongue of flame, bright in the middle; tinted from white-yellow to deep orange in game
+	particle('fire_blast', 4, 32, (u, v, k) => {
+		const r = Math.hypot(u, v * 0.9);
+		const n = fbm(u * 2.2 + k * 9, v * 2.2 - k * 4, 140 + k);
+		const edge = 0.62 + 0.36 * n;
+		const body = 1 - sm(edge * 0.4, edge, r);
+		const core = 1 - sm(0.0, 0.5 + 0.2 * n, r);
+		const a = Math.min(1, body * (0.55 + 0.55 * n)) * (1 - sm(0.8, 0.97, r));
+		return [lerp3([255, 190, 120], [255, 255, 236], core), a];
+	});
+
+	// ember: a small glowing spark with a soft halo
+	particle('ember', 2, 16, (u, v, k) => {
+		const r = Math.hypot(u, v);
+		const a = Math.min(1, Math.exp(-r * r * (k ? 9 : 14)) * 1.25);
+		return [lerp3([255, 220, 150], [255, 255, 255], 1 - sm(0, 0.35, r)), a * (1 - sm(0.85, 0.98, r))];
+	});
+
+	// cinder smoke: a soft, rolling smoke puff (tinted dark grey in game)
+	particle('cinder', 4, 32, (u, v, k) => {
+		const r = Math.hypot(u, v);
+		const n = fbm(u * 1.6 + k * 6, v * 1.6 + k * 2, 170 + k);
+		const a = (1 - sm(0.3, 1.0, r + (0.5 - n) * 0.5)) * (0.55 + 0.45 * n);
+		return [lerp3([200, 200, 200], [255, 255, 255], n), a * 0.95 * (1 - sm(0.8, 0.97, r))];
+	});
+
+	// magma chunk: a jagged lump of rock with glowing cracks (tinted in game as it cools)
+	particle('magma_chunk', 4, 16, (u, v, k) => {
+		const ang = Math.atan2(v, u), r = Math.hypot(u, v);
+		const lim = 0.62 + 0.28 * vnoise(Math.cos(ang) * 1.6 + k * 3, Math.sin(ang) * 1.6, 190 + k);
+		if (r > lim) return [[255, 255, 255], 0];
+		const cr = Math.abs(vnoise(u * 3 + k, v * 3, 200 + k) - 0.5) < 0.06;
+		const shade = 0.55 + 0.45 * (1 - (u + v + 1.4) / 2.8);
+		return [cr ? [255, 236, 170] : [shade * 150, shade * 120, shade * 110], 1];
+	});
+
+	// fire mark: a glowing rune-like ring segment with a spark in the middle, for telegraphs on the ground
+	particle('fire_mark', 1, 16, (u, v) => {
+		const r = Math.hypot(u, v);
+		let a = 0;
+		for (let i = 0; i < 4; i++) {
+			const t = i * Math.PI / 2 + Math.PI / 4;
+			const along = u * Math.cos(t) + v * Math.sin(t), across = -u * Math.sin(t) + v * Math.cos(t);
+			if (along > 0 && along < 0.95) a = Math.max(a, (1 - sm(0.05, 0.13, Math.abs(across))) * (1 - 0.5 * along));
+		}
+		a = Math.max(a, 1 - sm(0.12, 0.3, r));
+		a = Math.max(a, (1 - sm(0.04, 0.1, Math.abs(r - 0.62))) * 0.85);
+		return [[255, 255, 255], Math.min(1, a)];
+	});
+	json(path.join(ASSETS, 'particles/fire_mark_locked.json'), { textures: ['dragons:fire_mark_0'] });
+	// fire wall: low ground flames (rings, burning ground) drawn with the fire blast frames
+	json(path.join(ASSETS, 'particles/fire_wall.json'), { textures: Array.from({ length: 4 }, (_, k) => 'dragons:fire_blast_' + k) });
+	console.log('fire particles');
 }
 
 // ---- egg icons -----------------------------------------------------------------------------------------
@@ -227,6 +285,21 @@ eggIcon('glacius_spawn_egg.png', (x, y, edge, light) => {
 	if (edge) return [36, 60, 96];
 	let c = mx([170, 205, 228], [226, 240, 250], Math.max(0, Math.min(1, 0.45 + light)));
 	if (h3(x >> 1, y >> 1, 3, 9) < 0.28) c = mx([60, 100, 160], [90, 150, 210], Math.max(0, light + 0.5));
+	return clampC(c);
+});
+// Vorgrath egg: charcoal shell with ash flecks and glowing ember cracks
+eggIcon('vorgrath_egg.png', (x, y, edge, light) => {
+	if (edge) return [24, 16, 14];
+	let c = mx([46, 38, 36], [112, 102, 96], Math.max(0, Math.min(1, 0.4 + light)));
+	if (h3(x, y, 2, 5) < 0.1) c = [168, 160, 150];
+	if ((x === 6 && y >= 5 && y <= 7) || (x === 7 && y >= 7 && y <= 9) || (x === 8 && y >= 9 && y <= 11) || (x === 10 && y >= 4 && y <= 6) || (x === 9 && y === 7)) c = [255, 150, 40];
+	if ((x === 7 && y === 8) || (x === 8 && y === 10)) c = [255, 222, 120];
+	return clampC(c);
+});
+eggIcon('vorgrath_spawn_egg.png', (x, y, edge, light) => {
+	if (edge) return [30, 18, 14];
+	let c = mx([58, 48, 46], [118, 106, 98], Math.max(0, Math.min(1, 0.45 + light)));
+	if (h3(x >> 1, y >> 1, 4, 9) < 0.3) c = mx([180, 60, 14], [255, 140, 40], Math.max(0, light + 0.5));
 	return clampC(c);
 });
 console.log('fog gate + egg textures');

@@ -59,9 +59,6 @@ public class Glacius extends DragonBoss {
 		return action >= 0 && action < ANIMS.length ? ANIMS[action] : null;
 	}
 
-	/** Ticks after an air attack before the next one may start (phase 1 / phase 2). */
-	public static final int AIR_GAP = 160, AIR_GAP_2 = 120;
-
 	private static final BlockState PACKED = Blocks.PACKED_ICE.defaultBlockState(), BLUE = Blocks.BLUE_ICE.defaultBlockState();
 	private static final BlockParticleOption ICE_BITS = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.PACKED_ICE.defaultBlockState());
 	private static final BlockParticleOption SNOW_BITS = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.SNOW_BLOCK.defaultBlockState());
@@ -89,8 +86,6 @@ public class Glacius extends DragonBoss {
 	private final List<Patch> patches = new ArrayList<>();
 	private final List<Icicle> icicles = new ArrayList<>();
 	private final List<Bolt> bolts = new ArrayList<>();
-	private Vec3 home;
-	private int airReadyAt;
 
 	public Glacius(EntityType<? extends DragonBoss> type, Level level) {
 		super(type, level);
@@ -113,41 +108,6 @@ public class Glacius extends DragonBoss {
 	@Override
 	protected List<Move> moves(int phase) {
 		return phase >= 2 ? phase2 : phase1;
-	}
-
-	@Override
-	public void wake(int players) {
-		home = position();
-		airReadyAt = tickCount + 200; // a little ground fight first
-		super.wake(players);
-	}
-
-	private Vec3 home() {
-		if (fight() != null) return Vec3.atBottomCenterOf(fight().origin());
-		return home != null ? home : position();
-	}
-
-	private double floorY() {
-		return fight() != null ? fight().origin().getY() : home().y;
-	}
-
-	private float dmg(float base) {
-		return phase() >= 2 ? base * 1.15F : base;
-	}
-
-	/** Keeps a point within {@code maxR} blocks (horizontally) of the arena centre. */
-	private Vec3 inArena(Vec3 p, double maxR) {
-		Vec3 c = home();
-		double dx = p.x - c.x, dz = p.z - c.z, d = Math.sqrt(dx * dx + dz * dz);
-		if (d <= maxR) return p;
-		return new Vec3(c.x + dx / d * maxR, p.y, c.z + dz / d * maxR);
-	}
-
-	/** Moves toward goal by a fraction of the way each tick, at most {@code max} blocks a tick. */
-	private void flyTo(Vec3 goal, double rate, double max) {
-		Vec3 d = goal.subtract(position()).scale(rate);
-		if (d.length() > max) d = d.normalize().scale(max);
-		setDeltaMovement(d);
 	}
 
 	// --- sounds ------------------------------------------------------------------------------------------------
@@ -189,14 +149,6 @@ public class Glacius extends DragonBoss {
 	public void tick() {
 		super.tick();
 		if (level().isClientSide() && !isRemoved()) clientFrost();
-	}
-
-	private void add(ParticleOptions p, Vec3 at, Vec3 v) {
-		level().addParticle(p, true, true, at.x, at.y, at.z, v.x, v.y, v.z);
-	}
-
-	private Vec3 jitter(double h, double v) {
-		return new Vec3(random.nextGaussian() * h, random.nextGaussian() * v, random.nextGaussian() * h);
 	}
 
 	private void clientFrost() {
@@ -256,20 +208,6 @@ public class Glacius extends DragonBoss {
 		tickHazards(level);
 		if (!isFlying() && onGround() && getDeltaMovement().horizontalDistanceSqr() > 0.004 && tickCount % 11 == 0)
 			sound(level, Dragons.GLACIUS_STEP, 2.5F, 0.8F + random.nextFloat() * 0.2F);
-	}
-
-	private void p(ServerLevel level, ParticleOptions p, Vec3 at, int count, double spread, double speed) {
-		level.sendParticles(p, true, true, at.x, at.y, at.z, count, spread, spread, spread, speed);
-	}
-
-	/** One particle with an exact velocity. */
-	private void pv(ServerLevel level, ParticleOptions p, Vec3 at, Vec3 v) {
-		double s = v.length();
-		if (s < 1.0E-6) {
-			p(level, p, at, 1, 0, 0);
-			return;
-		}
-		level.sendParticles(p, true, true, at.x, at.y, at.z, 0, v.x / s, v.y / s, v.z / s, s);
 	}
 
 	private void tickHazards(ServerLevel level) {
@@ -425,13 +363,6 @@ public class Glacius extends DragonBoss {
 		for (LivingEntity e : near(level, c.add(0, 1, 0), 1.9)) hit(level, e, dmg(8), 0.3, 0.9, c);
 	}
 
-	private void ring(ServerLevel level, Vec3 c, double r, int points, ParticleOptions mark) {
-		for (int i = 0; i < points; i++) {
-			double a = i * Math.PI * 2 / points;
-			level.sendParticles(mark, true, true, c.x + Math.cos(a) * r, c.y + 0.25, c.z + Math.sin(a) * r, 1, 0, 0, 0, 0);
-		}
-	}
-
 	/** Impact on the ground: frost rolling out in a ring, ice splinters and chunks flying, a cold flash. */
 	private void shockwave(ServerLevel level, Vec3 c, double r) {
 		int n = Math.max(16, (int) (r * 4));
@@ -474,14 +405,6 @@ public class Glacius extends DragonBoss {
 			pv(level, Dragons.FROST_GLINT, from, mouth.subtract(from).scale(0.1));
 		}
 		if (tickCount % 3 == 0) p(level, Dragons.FROST_BLAST, mouth, 1, 0.1, 0.01);
-	}
-
-	/** Frost thrown out in every direction from c at height c.y. */
-	private void radial(ServerLevel level, ParticleOptions p, Vec3 c, int n, double speed, double lift) {
-		for (int i = 0; i < n; i++) {
-			double a = i * Mth.TWO_PI / n + random.nextDouble() * 0.1;
-			pv(level, p, c, new Vec3(Math.cos(a), lift, Math.sin(a)).scale(speed));
-		}
 	}
 
 	// --- moves ---------------------------------------------------------------------------------------------------------
@@ -791,28 +714,12 @@ public class Glacius extends DragonBoss {
 
 	// --- air attacks ------------------------------------------------------------------------------------------------------
 
-	/** An attack that leaves the ground. Air attacks share {@link #AIR_GAP}; each ends on the ground. */
-	private abstract class AirMove extends Move {
-		AirMove(String name, int action, int length, int cooldown) { super(name, action, length, cooldown); }
-		@Override public final int weight(DragonBoss b, LivingEntity t, double d) {
-			if (tickCount < airReadyAt) return 0;
-			int w = airWeight(t, d);
-			return phase() >= 2 ? w * 5 / 4 : w;
-		}
-		abstract int airWeight(LivingEntity t, double d);
-		@Override public void end(DragonBoss b, ServerLevel level) {
-			setFlying(false);
-			stopBreath();
-			airReadyAt = tickCount + (phase() >= 2 ? AIR_GAP_2 : AIR_GAP);
-		}
-	}
-
 	/** Takes off, flies a straight pass over the target breathing frost onto the ground, lands past it. Phase 2: the frost stays and freezes. */
 	private class Glide extends AirMove {
 		private static final float PITCH = 55.0F, MOUTH_FWD = 6.5F, MOUTH_UP = 1.8F;
 		private Vec3 from, to;
 		Glide() { super("glide", GLIDE, 96, 300); }
-		@Override int airWeight(LivingEntity t, double d) { return d >= 8 ? 14 : 3; }
+		@Override protected int airWeight(LivingEntity t, double d) { return d >= 8 ? 14 : 3; }
 		@Override public float turnRate(int t) { return t < 16 ? 6 : 0; }
 		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
 			double cruise = floorY() + 8;
@@ -865,7 +772,7 @@ public class Glacius extends DragonBoss {
 		private Vec3 mark;
 		private boolean locked;
 		Dive() { super("dive", DIVE, 110, 420); }
-		@Override int airWeight(LivingEntity t, double d) { return d >= 6 ? 16 : 5; }
+		@Override protected int airWeight(LivingEntity t, double d) { return d >= 6 ? 16 : 5; }
 		@Override public float turnRate(int t) { return t < LAUNCH ? 6 : 0; }
 		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
 			mark = null;
@@ -938,7 +845,7 @@ public class Glacius extends DragonBoss {
 		private static final int[] SPITS = { 32, 48, 64 };
 		private Vec3 anchor;
 		Volley() { super("volley", VOLLEY, 108, 400); }
-		@Override int airWeight(LivingEntity t, double d) { return d >= 9 ? 16 : 6; }
+		@Override protected int airWeight(LivingEntity t, double d) { return d >= 9 ? 16 : 6; }
 		@Override public float turnRate(int t) { return t < LAUNCH || t >= 24 && t < SINK ? 7 : 0; }
 		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
 			Vec3 back = target != null ? position().subtract(target.position()).multiply(1, 0, 1) : forward().scale(-1);
@@ -985,7 +892,7 @@ public class Glacius extends DragonBoss {
 		private static final int[] BEATS = { 26, 40, 54 };
 		private Vec3 anchor;
 		Gust() { super("gust", GUST, 84, 360); }
-		@Override int airWeight(LivingEntity t, double d) { return d >= 3 && d <= 16 && angleTo(t) < 60 ? 14 : 0; }
+		@Override protected int airWeight(LivingEntity t, double d) { return d >= 3 && d <= 16 && angleTo(t) < 60 ? 14 : 0; }
 		@Override public float turnRate(int t) { return t < LAUNCH || t >= 18 && t < SINK ? 6 : 0; }
 		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
 			anchor = inArena(position().add(forward().scale(-3)), 36);

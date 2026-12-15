@@ -56,6 +56,8 @@ public abstract class DragonBoss extends Monster {
 	public static final int ACTION_NONE = 0, ACTION_DEATH = 63;
 	public static final float SCALE_PER_PLAYER = 0.7F;
 	public static final int DEATH_TICKS = 110;
+	/** Ticks after an air attack before the next one may start (phase 1 / phase 2). */
+	public static final int AIR_GAP = 160, AIR_GAP_2 = 120;
 
 	// client
 	public final AnimationState actionAnim = new AnimationState();
@@ -71,6 +73,8 @@ public abstract class DragonBoss extends Monster {
 	private int retarget;
 	private int actionSeq;
 	private boolean phaseChangePending, bypassFloor;
+	private Vec3 home;
+	protected int airReadyAt;
 	private final List<Move> picks = new ArrayList<>();
 
 	protected DragonBoss(EntityType<? extends DragonBoss> type, Level level) {
@@ -164,6 +168,8 @@ public abstract class DragonBoss extends Monster {
 	}
 
 	public void wake(int players) {
+		home = position();
+		airReadyAt = tickCount + 200; // a little ground fight first
 		damageScale = 1.0F + SCALE_PER_PLAYER * (Math.max(1, players) - 1);
 		entityData.set(PHASE, 1);
 		if (level() instanceof ServerLevel sl) play(sl, wakeMove(), null);
@@ -426,8 +432,94 @@ public abstract class DragonBoss extends Monster {
 		return out;
 	}
 
-	public void fx(ServerLevel level, ParticleOptions p, Vec3 at, int count, double spread, double speed) {
+	public void p(ServerLevel level, ParticleOptions p, Vec3 at, int count, double spread, double speed) {
 		level.sendParticles(p, true, true, at.x, at.y, at.z, count, spread, spread, spread, speed);
+	}
+
+	/** One particle with an exact velocity. */
+	public void pv(ServerLevel level, ParticleOptions p, Vec3 at, Vec3 v) {
+		double s = v.length();
+		if (s < 1.0E-6) {
+			p(level, p, at, 1, 0, 0);
+			return;
+		}
+		level.sendParticles(p, true, true, at.x, at.y, at.z, 0, v.x / s, v.y / s, v.z / s, s);
+	}
+
+	/** A ring of still particles just above the ground (telegraph marks). */
+	public void ring(ServerLevel level, Vec3 c, double r, int points, ParticleOptions mark) {
+		for (int i = 0; i < points; i++) {
+			double a = i * Math.PI * 2 / points;
+			level.sendParticles(mark, true, true, c.x + Math.cos(a) * r, c.y + 0.25, c.z + Math.sin(a) * r, 1, 0, 0, 0, 0);
+		}
+	}
+
+	/** Particles thrown out in every direction from c at height c.y. */
+	public void radial(ServerLevel level, ParticleOptions p, Vec3 c, int n, double speed, double lift) {
+		for (int i = 0; i < n; i++) {
+			double a = i * Mth.TWO_PI / n + random.nextDouble() * 0.1;
+			pv(level, p, c, new Vec3(Math.cos(a), lift, Math.sin(a)).scale(speed));
+		}
+	}
+
+	/** Client: one particle. */
+	protected void add(ParticleOptions p, Vec3 at, Vec3 v) {
+		level().addParticle(p, true, true, at.x, at.y, at.z, v.x, v.y, v.z);
+	}
+
+	protected Vec3 jitter(double h, double v) {
+		return new Vec3(random.nextGaussian() * h, random.nextGaussian() * v, random.nextGaussian() * h);
+	}
+
+	// --- arena helpers ------------------------------------------------------------------------------------------
+
+	/** Centre of the arena floor (test bosses: where they woke). */
+	protected Vec3 home() {
+		if (fight != null) return Vec3.atBottomCenterOf(fight.origin());
+		return home != null ? home : position();
+	}
+
+	protected double floorY() {
+		return fight != null ? fight.origin().getY() : home().y;
+	}
+
+	/** Phase 2 hits harder. */
+	protected float dmg(float base) {
+		return phase() >= 2 ? base * 1.15F : base;
+	}
+
+	/** Keeps a point within {@code maxR} blocks (horizontally) of the arena centre. */
+	protected Vec3 inArena(Vec3 p, double maxR) {
+		Vec3 c = home();
+		double dx = p.x - c.x, dz = p.z - c.z, d = Math.sqrt(dx * dx + dz * dz);
+		if (d <= maxR) return p;
+		return new Vec3(c.x + dx / d * maxR, p.y, c.z + dz / d * maxR);
+	}
+
+	/** Moves toward goal by a fraction of the way each tick, at most {@code max} blocks a tick. */
+	protected void flyTo(Vec3 goal, double rate, double max) {
+		Vec3 d = goal.subtract(position()).scale(rate);
+		if (d.length() > max) d = d.normalize().scale(max);
+		setDeltaMovement(d);
+	}
+
+	/**
+	 * An attack that leaves the ground. Air attacks share a gap ({@link #AIR_GAP}, phase 2 {@link #AIR_GAP_2}) so the
+	 * fight stays mostly on the ground; none in the first 10 s; each one ends on the ground.
+	 */
+	protected abstract class AirMove extends Move {
+		protected AirMove(String name, int action, int length, int cooldown) { super(name, action, length, cooldown); }
+		@Override public final int weight(DragonBoss b, LivingEntity t, double d) {
+			if (tickCount < airReadyAt) return 0;
+			int w = airWeight(t, d);
+			return phase() >= 2 ? w * 5 / 4 : w;
+		}
+		protected abstract int airWeight(LivingEntity t, double d);
+		@Override public void end(DragonBoss b, ServerLevel level) {
+			setFlying(false);
+			stopBreath();
+			airReadyAt = tickCount + (phase() >= 2 ? AIR_GAP_2 : AIR_GAP);
+		}
 	}
 
 	public void sound(ServerLevel level, SoundEvent s, float volume, float pitch) {
@@ -446,7 +538,9 @@ public abstract class DragonBoss extends Monster {
 		boolean kill = src.is(DamageTypes.GENERIC_KILL);
 		if (!kill) {
 			if (phase() == 0 || current != null && current.invulnerable() || phaseChangePending) return false;
-			if (src.is(DamageTypes.FALL) || src.getEntity() == this) return false;
+			// no free damage from the arena: falls (dives, landings), her own attacks, drowning, a head clipped into a pillar
+			if (src.is(DamageTypes.FALL) || src.is(DamageTypes.DROWN) || src.is(DamageTypes.IN_WALL) || src.is(DamageTypes.CRAMMING)
+					|| src.getEntity() == this) return false;
 			amount /= damageScale;
 		}
 		bypassFloor = kill;

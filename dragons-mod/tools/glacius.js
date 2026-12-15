@@ -535,4 +535,8 @@ function animations(m) {
 	return A;
 }
 
-module.exports = { name: 'glacius', geometry, materials, animations, SLEEP };
+// shared with the other dragons (same skeleton: base, body, chest, neck1/2, head, jaw, wing/hand, arm/forearm/hand_f, thigh/shin/foot, tail1-6)
+const poses = { sym, WINGS_UP, WINGS_DOWN, WINGS_SPREAD, WINGS_FLARE, WINGS_BACK, WINGS_WRAP, WINGS_HALF, LEGS_TUCKED, LEGS_DANGLE, TAIL_STREAM, tailCurl,
+	REST, SLEEP, ROAR_UP, ROAR_HIGH, ROAR_FWD, INHALE, REAR, SLAM, CROUCH, flaps, scales, faceUV, membrane };
+
+module.exports = { name: 'glacius', geometry, materials, animations, SLEEP, poses };

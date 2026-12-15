@@ -28,6 +28,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
@@ -49,7 +50,9 @@ import net.season6.dragons.arena.PlayerState;
 import net.season6.dragons.block.FogGateBlock;
 import net.season6.dragons.boss.DragonBoss;
 import net.season6.dragons.boss.Glacius;
+import net.season6.dragons.boss.Vorgrath;
 import net.season6.dragons.item.DragonEggItem;
+import net.season6.dragons.net.FireRingPayload;
 import net.season6.dragons.net.MusicPayload;
 import net.season6.dragons.world.LairRegistry;
 
@@ -66,10 +69,21 @@ public class Dragons implements ModInitializer {
 	public static final ResourceKey<TradeSet> LIBRARIAN_DRAGON_MAPS = ResourceKey.create(Registries.TRADE_SET, id("librarian_dragon_maps"));
 
 	public static EntityType<Glacius> GLACIUS;
+	public static EntityType<Vorgrath> VORGRATH;
+
+	/**
+	 * Vorgrath's fire. {@code dragon_fire} is in {@code #minecraft:is_fire}; a target with Fire Resistance takes half of
+	 * it as {@code dragon_fire_resisted} instead, which isn't (the effect would block it completely).
+	 */
+	public static final ResourceKey<DamageType> DRAGON_FIRE = ResourceKey.create(Registries.DAMAGE_TYPE, id("dragon_fire")),
+			DRAGON_FIRE_RESISTED = ResourceKey.create(Registries.DAMAGE_TYPE, id("dragon_fire_resisted"));
 
 	public static SoundEvent GLACIUS_ROAR, GLACIUS_ROAR_DEEP, GLACIUS_ROAR_ICE, GLACIUS_GROWL, GLACIUS_HURT, GLACIUS_DEATH,
 			GLACIUS_BREATH_CHARGE, GLACIUS_BREATH, GLACIUS_IMPACT, GLACIUS_WINGS, GLACIUS_SHATTER, GLACIUS_NOVA_CHARGE,
 			GLACIUS_NOVA, GLACIUS_STEP, GLACIUS_BITE;
+	public static SoundEvent VORGRATH_ROAR, VORGRATH_ROAR_DEEP, VORGRATH_GROWL, VORGRATH_HURT, VORGRATH_DEATH, VORGRATH_BREATH_CHARGE,
+			VORGRATH_BREATH, VORGRATH_IMPACT, VORGRATH_WINGS, VORGRATH_ERUPT, VORGRATH_BOMB, VORGRATH_STEP, VORGRATH_BITE, VORGRATH_IGNITE,
+			VORGRATH_LAVA;
 
 	/**
 	 * Frost effects (client particles in {@code client.FrostParticles}): breath / burst puffs, ice splinters, sparkles,
@@ -78,6 +92,14 @@ public class Dragons implements ModInitializer {
 	public static final SimpleParticleType FROST_BLAST = particle("frost_blast"), ICE_SHARD = particle("ice_shard"),
 			FROST_GLINT = particle("frost_glint"), FROST_MIST = particle("frost_mist"),
 			FROST_MARK = particle("frost_mark"), FROST_MARK_LOCKED = particle("frost_mark_locked");
+
+	/**
+	 * Fire effects (client particles in {@code client.FireParticles}): flame tongues, low ground flames, sparks, dark
+	 * smoke, magma lumps, telegraph marks (orange; locked = white-gold).
+	 */
+	public static final SimpleParticleType FIRE_BLAST = particle("fire_blast"), FIRE_WALL = particle("fire_wall"),
+			EMBER = particle("ember"), CINDER = particle("cinder"), MAGMA_CHUNK = particle("magma_chunk"),
+			FIRE_MARK = particle("fire_mark"), FIRE_MARK_LOCKED = particle("fire_mark_locked");
 
 	private static SimpleParticleType particle(String name) {
 		return Registry.register(BuiltInRegistries.PARTICLE_TYPE, id(name), FabricParticleTypes.simple(true));
@@ -100,10 +122,15 @@ public class Dragons implements ModInitializer {
 						.sized(4.0F, 4.5F).eyeHeight(4.0F).clientTrackingRange(16).updateInterval(1).build(glaciusKey));
 		DragonKind.GLACIUS.type = GLACIUS;
 		DragonKind.GLACIUS.egg = registerEgg(DragonKind.GLACIUS);
+		registerSpawnEgg(DragonKind.GLACIUS, GLACIUS);
 
-		ResourceKey<Item> spawnKey = ResourceKey.create(Registries.ITEM, id("glacius_spawn_egg"));
-		Item spawn = Registry.register(BuiltInRegistries.ITEM, spawnKey, new SpawnEggItem(new Item.Properties().setId(spawnKey).spawnEgg(GLACIUS)));
-		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.SPAWN_EGGS).register(output -> output.accept(spawn));
+		ResourceKey<EntityType<?>> vorgrathKey = ResourceKey.create(Registries.ENTITY_TYPE, id("vorgrath"));
+		VORGRATH = Registry.register(BuiltInRegistries.ENTITY_TYPE, vorgrathKey,
+				FabricEntityType.Builder.createMob(Vorgrath::new, MobCategory.MONSTER, mob -> mob.defaultAttributes(DragonBoss::bossAttributes))
+						.sized(4.2F, 4.5F).eyeHeight(4.0F).fireImmune().clientTrackingRange(16).updateInterval(1).build(vorgrathKey));
+		DragonKind.VORGRATH.type = VORGRATH;
+		DragonKind.VORGRATH.egg = registerEgg(DragonKind.VORGRATH);
+		registerSpawnEgg(DragonKind.VORGRATH, VORGRATH);
 
 		GLACIUS_ROAR = sound("entity.glacius.roar");
 		GLACIUS_ROAR_DEEP = sound("entity.glacius.roar_deep");
@@ -121,8 +148,25 @@ public class Dragons implements ModInitializer {
 		GLACIUS_STEP = sound("entity.glacius.step");
 		GLACIUS_BITE = sound("entity.glacius.bite");
 
+		VORGRATH_ROAR = sound("entity.vorgrath.roar");
+		VORGRATH_ROAR_DEEP = sound("entity.vorgrath.roar_deep");
+		VORGRATH_GROWL = sound("entity.vorgrath.growl");
+		VORGRATH_HURT = sound("entity.vorgrath.hurt");
+		VORGRATH_DEATH = sound("entity.vorgrath.death");
+		VORGRATH_BREATH_CHARGE = sound("entity.vorgrath.breath_charge");
+		VORGRATH_BREATH = sound("entity.vorgrath.breath");
+		VORGRATH_IMPACT = sound("entity.vorgrath.impact");
+		VORGRATH_WINGS = sound("entity.vorgrath.wings");
+		VORGRATH_ERUPT = sound("entity.vorgrath.erupt");
+		VORGRATH_BOMB = sound("entity.vorgrath.bomb");
+		VORGRATH_STEP = sound("entity.vorgrath.step");
+		VORGRATH_BITE = sound("entity.vorgrath.bite");
+		VORGRATH_IGNITE = sound("entity.vorgrath.ignite");
+		VORGRATH_LAVA = sound("entity.vorgrath.lava");
+
 		LairRegistry.init();
 		PayloadTypeRegistry.clientboundPlay().register(MusicPayload.TYPE, MusicPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(FireRingPayload.TYPE, FireRingPayload.CODEC);
 
 		ServerTickEvents.END_SERVER_TICK.register(Fights::tick);
 		ServerLivingEntityEvents.ALLOW_DEATH.register((entity, src, amount) -> !(entity instanceof ServerPlayer p) || Fights.allowDeath(p));
@@ -160,6 +204,12 @@ public class Dragons implements ModInitializer {
 				new Item.Properties().setId(key).stacksTo(1).rarity(Rarity.EPIC).fireResistant()));
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.COMBAT).register(output -> output.accept(egg));
 		return egg;
+	}
+
+	private static void registerSpawnEgg(DragonKind kind, EntityType<? extends DragonBoss> type) {
+		ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id(kind.id + "_spawn_egg"));
+		Item spawn = Registry.register(BuiltInRegistries.ITEM, key, new SpawnEggItem(new Item.Properties().setId(key).spawnEgg(type)));
+		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.SPAWN_EGGS).register(output -> output.accept(spawn));
 	}
 
 	private static SoundEvent sound(String path) {

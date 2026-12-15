@@ -1,0 +1,8 @@
+{
+  "type": "dragons:lair",
+  "dragon": "vorgrath",
+  "biomes": "#dragons:has_structure/vorgrath_lair",
+  "spawn_overrides": {},
+  "step": "surface_structures",
+  "terrain_adaptation": "beard_thin"
+}

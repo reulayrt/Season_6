@@ -1,0 +1,1209 @@
+package net.season6.dragons.boss;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.joml.Vector3fc;
+
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ColorParticleOption;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.season6.dragons.Dragons;
+import net.season6.dragons.arena.AshArena;
+import net.season6.dragons.block.FogGateBlock;
+import net.season6.dragons.net.FireRingPayload;
+
+/**
+ * Vorgrath, the Ashen Tyrant. Heavier and more aggressive than Glacius, and her fire lingers on the ground.
+ * Phase 1: bite, a wide claw swipe, tail sweep, a long sweeping fire breath that leaves the ground burning, magma
+ * bombs lobbed at the target, a full-speed charge across the arena, an eruption slam that sends lines of fire pillars
+ * out in every direction, and a roar; air attacks (shared gap {@link #AIR_GAP}): a strafing pass that sets a carpet
+ * of fire, a meteor dive onto a marked spot (stuck afterwards: the punish window) with a ring of fire pillars, and a
+ * rain of fireballs from a hover. At half health she rises, the obsidian pillars explode, fireballs rain down and she
+ * crashes into the floor, which cracks open into magma fissures that flare up one at a time for the rest of the fight.
+ * Phase 2 adds a double bite, wider breath, more pillar lines and bombs, rings of fire spreading out from her slams
+ * (jump over them) and a meteor shower.
+ * <p>
+ * Fire damage ({@code dragons:dragon_fire}) is only halved by Fire Resistance ({@link #burn}); her physical hits hurt
+ * normally. The breath stream, fire rings and her embers are drawn by clients; bursts and hazards are sent by the
+ * server.
+ */
+public class Vorgrath extends DragonBoss {
+	public static final int WAKE = 1, BITE = 2, BITE2 = 3, TAIL = 4, CLAW = 5, BREATH = 6, ERUPTION = 7, CHARGE = 8, ROAR = 9,
+			PHASE = 10, STRAFE = 11, RING = 12, METEORS = 13, METEOR = 14, RAIN = 15, BOMBS = 16;
+	private static final String[] ANIMS = new String[64];
+	static {
+		ANIMS[WAKE] = "wake"; ANIMS[BITE] = "bite"; ANIMS[BITE2] = "bite2"; ANIMS[TAIL] = "tail"; ANIMS[CLAW] = "claw";
+		ANIMS[BREATH] = "breath"; ANIMS[ERUPTION] = "eruption"; ANIMS[CHARGE] = "charge"; ANIMS[ROAR] = "roar"; ANIMS[PHASE] = "phase";
+		ANIMS[STRAFE] = "strafe"; ANIMS[RING] = "ring"; ANIMS[METEORS] = "meteors"; ANIMS[METEOR] = "meteor"; ANIMS[RAIN] = "rain";
+		ANIMS[BOMBS] = "bombs"; ANIMS[ACTION_DEATH] = "death";
+	}
+
+	public static String animation(int action) {
+		return action >= 0 && action < ANIMS.length ? ANIMS[action] : null;
+	}
+
+	/** Fire Resistance doesn't block her fire: it takes this share of it. */
+	public static final float FIRE_RESISTED = 0.5F;
+
+	private static final ParticleOptions WARN = Dragons.FIRE_MARK, WARN_LOCKED = Dragons.FIRE_MARK_LOCKED;
+	private static final ParticleOptions FLASH = ColorParticleOption.create(ParticleTypes.FLASH, 0xFFFFB060);
+	private static final BlockParticleOption BASALT_BITS = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.BASALT.defaultBlockState());
+	private static final BlockParticleOption MAGMA_BITS = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.MAGMA_BLOCK.defaultBlockState());
+	private static final BlockState MAGMA = Blocks.MAGMA_BLOCK.defaultBlockState();
+
+	private final List<Move> phase1 = new ArrayList<>(), phase2 = new ArrayList<>();
+	private final Move wake = new Wake(), phaseChange = new PhaseChange();
+
+	/** Burning ground: hurts players standing in it until {@code until}. */
+	private record Patch(Vec3 at, double r, long until) {}
+	/** A fire pillar about to burst out of the ground at {@code eruptAt}; marked until then. */
+	private record Pillar(Vec3 at, long eruptAt, float damage) {}
+	/** A falling meteor (phase 2 shower): lands on a marked spot. */
+	private record Rock(Vec3 at, long impactAt) {}
+	/** A magma bomb or fireball in flight: ballistic, bursts on blocks or players and leaves burning ground. */
+	private static final class Bomb {
+		Vec3 pos, vel;
+		final Vec3 aim;
+		final float damage;
+		final boolean big;
+		int age;
+		Bomb(Vec3 pos, Vec3 vel, Vec3 aim, float damage, boolean big) { this.pos = pos; this.vel = vel; this.aim = aim; this.damage = damage; this.big = big; }
+	}
+	/** A ring of fire spreading along the ground (clients draw it from {@link FireRingPayload}). */
+	private static final class Wave {
+		final Vec3 c;
+		final long start;
+		final Set<LivingEntity> hit = new HashSet<>();
+		Wave(Vec3 c, long start) { this.c = c; this.start = start; }
+	}
+	/** A crack of magma blocks from the phase change; flares up now and then. */
+	private static final class Fissure {
+		final List<BlockPos> blocks = new ArrayList<>();
+		long warnUntil, flareUntil;
+	}
+	private static final double BOMB_GRAVITY = 0.04, BOMB_SPEED = 0.85;
+	public static final double WAVE_SPEED = 0.45, WAVE_MAX = 30;
+	private static final int FISSURE_WARN = 30, FISSURE_FLARE = 34;
+
+	private final List<Patch> patches = new ArrayList<>();
+	private final List<Pillar> pillars = new ArrayList<>();
+	private final List<Rock> rocks = new ArrayList<>();
+	private final List<Bomb> bombs = new ArrayList<>();
+	private final List<Wave> waves = new ArrayList<>();
+	private final List<Fissure> fissures = new ArrayList<>();
+	/** Blocks the fissures replaced, put back when she goes (the arena is rebuilt anyway; test bosses fight in the world). */
+	private final Map<BlockPos, BlockState> replaced = new LinkedHashMap<>();
+	private long nextFlare;
+
+	public Vorgrath(EntityType<? extends DragonBoss> type, Level level) {
+		super(type, level);
+		Move bite = new Bite(false), claw = new Claw(), tail = new Tail(), breath = new Breath(), bombsMove = new Bombs(), charge = new Charge(),
+				eruption = new Eruption(), roar = new Roar(), strafe = new Strafe(), dive = new MeteorDive(), rain = new Rain();
+		phase1.addAll(List.of(bite, claw, tail, breath, bombsMove, charge, eruption, roar, strafe, dive, rain));
+		phase2.addAll(List.of(new Bite(true), claw, tail, breath, bombsMove, charge, eruption, roar, strafe, dive, rain, new RingMove(), new Meteors()));
+	}
+
+	@Override
+	protected Move wakeMove() {
+		return wake;
+	}
+
+	@Override
+	protected Move phaseChangeMove() {
+		return phaseChange;
+	}
+
+	@Override
+	protected List<Move> moves(int phase) {
+		return phase >= 2 ? phase2 : phase1;
+	}
+
+	@Override
+	protected double approachRange() {
+		return 6.5;
+	}
+
+	@Override
+	public boolean fireImmune() {
+		return true;
+	}
+
+	// --- fire damage --------------------------------------------------------------------------------------------
+
+	/**
+	 * Fire damage: {@code dragons:dragon_fire} (in {@code #minecraft:is_fire}, so Fire Protection counts), or with
+	 * Fire Resistance a share of it as {@code dragons:dragon_fire_resisted} (not in that tag, so the effect doesn't
+	 * block it). Sets the target alight for {@code fireTicks} (unless resisted: vanilla burning would do nothing).
+	 */
+	public void burn(ServerLevel level, LivingEntity e, float amount, int fireTicks) {
+		boolean resist = e.hasEffect(MobEffects.FIRE_RESISTANCE);
+		Holder<DamageType> type = level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE)
+				.getOrThrow(resist ? Dragons.DRAGON_FIRE_RESISTED : Dragons.DRAGON_FIRE);
+		e.hurtServer(level, new DamageSource(type, this), resist ? amount * FIRE_RESISTED : amount);
+		scorch(e, fireTicks);
+	}
+
+	/** Sets e alight (physical hits from a burning dragon); does nothing under Fire Resistance. */
+	private void scorch(LivingEntity e, int ticks) {
+		if (ticks > 0 && !e.hasEffect(MobEffects.FIRE_RESISTANCE) && e.getRemainingFireTicks() < ticks) e.igniteForTicks(ticks);
+	}
+
+	private void push(LivingEntity e, Vec3 from, double push, double lift) {
+		Vec3 d = new Vec3(e.getX() - from.x, 0, e.getZ() - from.z);
+		d = d.lengthSqr() < 1.0E-4 ? forward() : d.normalize();
+		e.push(d.x * push, lift, d.z * push);
+		e.hurtMarked = true;
+	}
+
+	// --- sounds ------------------------------------------------------------------------------------------------
+
+	private void roar(ServerLevel level, float volume) {
+		sound(level, Dragons.VORGRATH_ROAR, volume, 1.0F);
+		sound(level, Dragons.VORGRATH_ROAR_DEEP, volume, 1.0F);
+	}
+
+	private void soundAt(ServerLevel level, Vec3 at, SoundEvent s, float volume, float pitch) {
+		level.playSound(null, at.x, at.y, at.z, s, SoundSource.HOSTILE, volume, pitch);
+	}
+
+	@Override
+	protected SoundEvent getAmbientSound() {
+		return phase() == 0 ? null : Dragons.VORGRATH_GROWL;
+	}
+
+	@Override
+	protected SoundEvent getHurtSound(DamageSource src) {
+		return Dragons.VORGRATH_HURT;
+	}
+
+	@Override
+	protected SoundEvent getDeathSound() {
+		return Dragons.VORGRATH_DEATH;
+	}
+
+	@Override
+	protected float getSoundVolume() {
+		return 5.0F;
+	}
+
+	@Override
+	public int getAmbientSoundInterval() {
+		return 140;
+	}
+
+	// --- client: breath stream and embers ---------------------------------------------------------------------------
+
+	@Override
+	public void tick() {
+		super.tick();
+		if (level().isClientSide() && !isRemoved()) clientFire();
+	}
+
+	private void clientFire() {
+		if (isDeadOrDying()) return;
+		int ph = phase();
+		if (ph == 0) {
+			// asleep: smoke curling from the nostrils, a few embers off the back
+			if (tickCount % 40 == 0) for (int s = -1; s <= 1; s += 2) add(Dragons.CINDER, at(5.9, 0.5, s * 0.35), jitter(0.01, 0.0).add(0, 0.035, 0));
+			if (tickCount % 9 == 0) add(Dragons.EMBER, at(random.nextDouble() * 6 - 3, 1.6 + random.nextDouble(), (random.nextDouble() - 0.5) * 2), jitter(0.01, 0.0).add(0, 0.05, 0));
+			return;
+		}
+		Vector3fc b = breathState();
+		if (b.x() > 0.0F) fireStream(b);
+		// embers rising off the glowing cracks, more in phase 2
+		for (int i = 0; i < (ph >= 2 ? 2 : 1); i++)
+			if (ph >= 2 || tickCount % 2 == 0)
+				add(Dragons.EMBER, at(-5 + random.nextDouble() * 10, 2.6 + random.nextDouble() * 2.2, (random.nextDouble() - 0.5) * 3.5), jitter(0.02, 0.01).add(0, 0.07, 0));
+		if (ph >= 2 && tickCount % 3 == 0)
+			add(ParticleTypes.SMALL_FLAME, at(-4 + random.nextDouble() * 8, 4.3 + random.nextDouble() * 0.6, (random.nextDouble() - 0.5) * 1.2), new Vec3(0, 0.03, 0));
+		if (tickCount % 6 == 0)
+			add(Dragons.CINDER, at(-3 + random.nextDouble() * 6, 4.6 + random.nextDouble(), (random.nextDouble() - 0.5) * 2), jitter(0.01, 0.0).add(0, 0.05, 0));
+		if (isFlying()) {
+			// sparks and ash streaming from the wings
+			for (int s = -1; s <= 1; s += 2) {
+				add(Dragons.EMBER, at(-1 + random.nextDouble() * 2, 3.6, s * (4 + random.nextDouble() * 7)), jitter(0.04, 0.03).add(0, -0.04, 0));
+				if (tickCount % 2 == 0) add(ParticleTypes.ASH, at(-1, 3.6, s * (3 + random.nextDouble() * 8)), jitter(0.05, 0.05));
+			}
+		} else if (b.x() == 0.0F && tickCount % 45 == 0) {
+			for (int s = -1; s <= 1; s += 2) add(Dragons.CINDER, at(6.6, 4.7, s * 0.4), forward().scale(0.04).add(0, 0.04, 0));
+		}
+	}
+
+	/** The fire breath: a roaring stream of flame tongues, sparks and smoke; fire splashes up where it hits the ground. */
+	private void fireStream(Vector3fc b) {
+		float yaw = getYRot() * Mth.DEG_TO_RAD, pitch = b.z() * Mth.DEG_TO_RAD;
+		Vec3 dir = new Vec3(-Mth.sin(yaw) * Mth.cos(pitch), -Mth.sin(pitch), Mth.cos(yaw) * Mth.cos(pitch));
+		Vec3 mouth = at(b.x(), b.y(), 0);
+		for (int i = 0; i < 12; i++) {
+			Vec3 v = dir.add(jitter(0.06, 0.045)).scale(1.1 + random.nextDouble() * 0.8);
+			add(Dragons.FIRE_BLAST, mouth.add(v.scale(random.nextDouble())), v);
+		}
+		for (int i = 0; i < 4; i++) add(Dragons.EMBER, mouth.add(jitter(0.2, 0.2)), dir.add(jitter(0.16, 0.1)).scale(0.8 + random.nextDouble() * 0.7));
+		for (int i = 0; i < 2; i++) add(Dragons.CINDER, mouth.add(dir.scale(5 + random.nextDouble() * 9)).add(jitter(0.6, 0.3)), dir.scale(0.12).add(0, 0.07, 0));
+		BlockHitResult hit = level().clip(new ClipContext(mouth, mouth.add(dir.scale(20)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
+		if (hit.getType() == HitResult.Type.BLOCK) {
+			Vec3 h = hit.getLocation();
+			for (int i = 0; i < 3; i++) add(Dragons.FIRE_BLAST, h.add(jitter(0.5, 0.0)).add(0, 0.3, 0), jitter(0.12, 0.0).add(dir.x * 0.15, 0.12, dir.z * 0.15));
+			for (int i = 0; i < 2; i++) add(Dragons.EMBER, h.add(0, 0.3, 0), jitter(0.15, 0.0).add(0, 0.2 + random.nextDouble() * 0.2, 0));
+			add(Dragons.CINDER, h.add(jitter(0.8, 0.2)).add(0, 1.0, 0), new Vec3(0, 0.06, 0));
+			if (random.nextInt(4) == 0) add(ParticleTypes.LAVA, h.add(0, 0.2, 0), Vec3.ZERO);
+		}
+	}
+
+	// --- ticking hazards -----------------------------------------------------------------------------------------
+
+	@Override
+	protected void customServerAiStep(ServerLevel level) {
+		super.customServerAiStep(level);
+		if (isRemoved()) return;
+		tickHazards(level);
+		if (!isFlying() && onGround() && getDeltaMovement().horizontalDistanceSqr() > 0.004 && tickCount % 10 == 0)
+			sound(level, Dragons.VORGRATH_STEP, 2.5F, 0.75F + random.nextFloat() * 0.2F);
+	}
+
+	private void tickHazards(ServerLevel level) {
+		long now = level.getGameTime();
+		for (Iterator<Patch> it = patches.iterator(); it.hasNext(); ) {
+			Patch pt = it.next();
+			if (now >= pt.until) {
+				it.remove();
+				continue;
+			}
+			if (now % 4 == 0) {
+				// dense enough to read as a no-go area: low flame tongues over the whole patch, plus flames and sparks
+				level.sendParticles(Dragons.FIRE_WALL, true, true, pt.at.x, pt.at.y + 0.1, pt.at.z, 4, pt.r * 0.42, 0.0, pt.r * 0.42, 0.0);
+				level.sendParticles(ParticleTypes.FLAME, true, true, pt.at.x, pt.at.y + 0.2, pt.at.z, 3, pt.r * 0.45, 0.05, pt.r * 0.45, 0.01);
+				level.sendParticles(Dragons.EMBER, true, true, pt.at.x, pt.at.y + 0.3, pt.at.z, 1, pt.r * 0.45, 0.1, pt.r * 0.45, 0.02);
+			}
+			if (now % 12 == 0) level.sendParticles(Dragons.CINDER, true, true, pt.at.x, pt.at.y + 0.8, pt.at.z, 1, pt.r * 0.4, 0.1, pt.r * 0.4, 0.01);
+			if (now % 10 == 0) {
+				for (LivingEntity e : near(level, pt.at, pt.r + 0.5)) {
+					if (Math.abs(e.getY() - pt.at.y) > 2) continue;
+					burn(level, e, 2.0F, 40);
+				}
+			}
+		}
+		for (Iterator<Pillar> it = pillars.iterator(); it.hasNext(); ) {
+			Pillar pl = it.next();
+			long left = pl.eruptAt - now;
+			if (left > 0) {
+				if (left % 3 == 0) {
+					p(level, WARN, pl.at.add(0, 0.25, 0), 2, 0.3, 0.0);
+					if (random.nextInt(3) == 0) p(level, ParticleTypes.LAVA, pl.at.add(0, 0.2, 0), 1, 0.2, 0.0);
+				}
+				continue;
+			}
+			it.remove();
+			firePillar(level, pl.at, pl.damage);
+		}
+		for (Iterator<Rock> it = rocks.iterator(); it.hasNext(); ) {
+			Rock r = it.next();
+			long left = r.impactAt - now;
+			if (left > 0) {
+				if (left % 3 == 0) ring(level, r.at, 2.0, 10, left <= 9 ? WARN_LOCKED : WARN);
+				if (left <= 14) {
+					Vec3 fall = new Vec3(r.at.x + left * 0.35, r.at.y + left * 1.6, r.at.z + left * 0.2);
+					p(level, Dragons.FIRE_BLAST, fall, 2, 0.2, 0.0);
+					p(level, Dragons.MAGMA_CHUNK, fall, 1, 0.15, 0.0);
+					p(level, Dragons.CINDER, fall.add(0.4, 1.2, 0.2), 1, 0.3, 0.0);
+				}
+				continue;
+			}
+			it.remove();
+			Vec3 c = r.at.add(0, 0.3, 0);
+			radial(level, Dragons.FIRE_BLAST, c.add(0, 0.3, 0), 10, 0.35, 0.15);
+			p(level, Dragons.MAGMA_CHUNK, c, 12, 0.4, 0.3);
+			p(level, Dragons.EMBER, c, 14, 0.6, 0.15);
+			p(level, Dragons.CINDER, c.add(0, 1, 0), 3, 0.6, 0.03);
+			p(level, BASALT_BITS, c, 10, 0.5, 0.2);
+			soundAt(level, r.at, Dragons.VORGRATH_IMPACT, 1.8F, 1.2F + random.nextFloat() * 0.3F);
+			for (LivingEntity e : near(level, r.at.add(0, 0.9, 0), 2.4)) {
+				burn(level, e, dmg(10), 60);
+				push(e, r.at, 0.4, 0.3);
+			}
+			patches.add(new Patch(r.at, 1.4, now + 40));
+		}
+		for (Iterator<Bomb> it = bombs.iterator(); it.hasNext(); ) {
+			Bomb b = it.next();
+			if (b.age++ % 3 == 0) ring(level, b.aim, b.big ? 3.0 : 2.4, b.big ? 16 : 12, WARN);
+			b.vel = b.vel.add(0, -BOMB_GRAVITY, 0);
+			Vec3 next = b.pos.add(b.vel);
+			Vec3 burst = null;
+			BlockHitResult hit = level.clip(new ClipContext(b.pos, next, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
+			if (hit.getType() != HitResult.Type.MISS) burst = hit.getLocation();
+			for (LivingEntity e : candidates(level))
+				if (burst == null && e.getBoundingBox().inflate(0.5).clip(b.pos, next).isPresent()) burst = e.position().add(0, 0.6, 0);
+			if (burst == null && b.age > 100) burst = b.pos;
+			if (burst != null) {
+				it.remove();
+				bombBurst(level, burst, b);
+				continue;
+			}
+			b.pos = next;
+			// a spinning lump of magma trailing fire and smoke
+			p(level, Dragons.FIRE_BLAST, b.pos, b.big ? 3 : 2, 0.15, 0.02);
+			p(level, Dragons.MAGMA_CHUNK, b.pos, 1, 0.1, 0.0);
+			p(level, Dragons.EMBER, b.pos, 2, 0.25, 0.03);
+			if (b.age % 2 == 0) pv(level, Dragons.CINDER, b.pos, b.vel.scale(-0.05).add(0, 0.03, 0));
+		}
+		for (Iterator<Wave> it = waves.iterator(); it.hasNext(); ) {
+			Wave w = it.next();
+			double r = (now - w.start) * WAVE_SPEED;
+			if (r > WAVE_MAX + 1) {
+				it.remove();
+				continue;
+			}
+			for (LivingEntity e : candidates(level)) {
+				if (w.hit.contains(e)) continue;
+				double dx = e.getX() - w.c.x, dz = e.getZ() - w.c.z, d = Math.sqrt(dx * dx + dz * dz);
+				// one block of flame: jump over it
+				if (Math.abs(d - r) < 0.9 && e.getY() - w.c.y < 0.9 && e.getY() - w.c.y > -2) {
+					w.hit.add(e);
+					burn(level, e, dmg(8), 60);
+					push(e, w.c, 0.5, 0.35);
+				}
+			}
+		}
+		tickFissures(level, now);
+	}
+
+	/** A column of fire bursting out of the ground; hurts and throws up players on it. */
+	private void firePillar(ServerLevel level, Vec3 at, float damage) {
+		for (int i = 0; i < 6; i++) pv(level, Dragons.FIRE_BLAST, at.add(jitter(0.25, 0.0)).add(0, 0.2, 0), new Vec3(random.nextGaussian() * 0.04, 0.45 + random.nextDouble() * 0.35, random.nextGaussian() * 0.04));
+		p(level, Dragons.EMBER, at.add(0, 1.5, 0), 6, 0.4, 0.12);
+		p(level, Dragons.MAGMA_CHUNK, at.add(0, 0.4, 0), 3, 0.3, 0.25);
+		p(level, Dragons.CINDER, at.add(0, 3.5, 0), 1, 0.4, 0.02);
+		p(level, BASALT_BITS, at.add(0, 0.3, 0), 6, 0.4, 0.15);
+		for (LivingEntity e : near(level, at.add(0, 0.9, 0), 1.6)) {
+			burn(level, e, damage, 60);
+			e.push(0, 0.85, 0);
+			e.hurtMarked = true;
+		}
+	}
+
+	private void launchBomb(ServerLevel level, Vec3 from, Vec3 aim, float damage, boolean big) {
+		Vec3 d = aim.subtract(from);
+		double horiz = Math.sqrt(d.x * d.x + d.z * d.z);
+		int ticks = Math.max(10, (int) Math.ceil(horiz / BOMB_SPEED));
+		Vec3 v = new Vec3(d.x / ticks, (d.y + BOMB_GRAVITY * ticks * (ticks + 1) / 2.0) / ticks, d.z / ticks);
+		bombs.add(new Bomb(from, v, aim, damage, big));
+		p(level, Dragons.FIRE_BLAST, from, 8, 0.3, 0.12);
+		p(level, Dragons.EMBER, from, 8, 0.4, 0.1);
+	}
+
+	private void bombBurst(ServerLevel level, Vec3 c, Bomb b) {
+		double r = b.big ? 3.2 : 2.6;
+		for (int i = 0; i < 12; i++) {
+			double a = i * Mth.TWO_PI / 12;
+			pv(level, Dragons.FIRE_BLAST, c.add(0, 0.4, 0), new Vec3(Math.cos(a) * 0.4, 0.12, Math.sin(a) * 0.4));
+		}
+		pv(level, Dragons.FIRE_BLAST, c.add(0, 0.5, 0), new Vec3(0, 0.6, 0));
+		p(level, Dragons.MAGMA_CHUNK, c.add(0, 0.4, 0), 14, 0.3, 0.35);
+		p(level, Dragons.EMBER, c.add(0, 0.6, 0), 16, 0.6, 0.18);
+		p(level, Dragons.CINDER, c.add(0, 1.2, 0), 4, 0.7, 0.03);
+		p(level, FLASH, c.add(0, 0.6, 0), 1, 0, 0);
+		soundAt(level, c, Dragons.VORGRATH_IMPACT, 2.4F, 0.9F + random.nextFloat() * 0.3F);
+		soundAt(level, c, Dragons.VORGRATH_LAVA, 1.5F, 0.8F);
+		for (LivingEntity e : near(level, c.add(0, 0.6, 0), r)) {
+			burn(level, e, b.damage, 80);
+			push(e, c, 0.6, 0.35);
+		}
+		Vec3 ground = new Vec3(c.x, Math.max(floorY(), Math.floor(c.y)), c.z);
+		patches.add(new Patch(ground, b.big ? 2.4 : 1.8, level.getGameTime() + (phase() >= 2 ? 120 : 70)));
+	}
+
+	/** Sends a fire ring to nearby clients and starts its hit check. */
+	private void wave(ServerLevel level, Vec3 c) {
+		waves.add(new Wave(c, level.getGameTime()));
+		FireRingPayload ring = new FireRingPayload(c.x, c.y, c.z, (float) WAVE_SPEED, (float) WAVE_MAX);
+		for (ServerPlayer pl : level.players())
+			if (pl.distanceToSqr(c) < 160 * 160 && ServerPlayNetworking.canSend(pl, FireRingPayload.TYPE)) ServerPlayNetworking.send(pl, ring);
+	}
+
+	// --- fissures (phase 2) --------------------------------------------------------------------------------------
+
+	/** The floor cracks open: magma lines out from the crash, starting a few blocks from it. */
+	private void openFissures(ServerLevel level, Vec3 c) {
+		int lines = 6;
+		double start = random.nextDouble() * Mth.TWO_PI;
+		int floor = Mth.floor(floorY()) - 1;
+		for (int i = 0; i < lines; i++) {
+			Fissure f = new Fissure();
+			double a = start + i * Mth.TWO_PI / lines + (random.nextDouble() - 0.5) * 0.5;
+			double len = 14 + random.nextDouble() * 14, drift = (random.nextDouble() - 0.5) * 0.06;
+			for (double r = 5; r <= len; r += 0.5) {
+				a += drift;
+				BlockPos pos = BlockPos.containing(c.x + Math.cos(a) * r, floor, c.z + Math.sin(a) * r);
+				Vec3 h = home();
+				if (Math.hypot(pos.getX() + 0.5 - h.x, pos.getZ() + 0.5 - h.z) > 38) break;
+				if (f.blocks.contains(pos)) continue;
+				BlockState was = level.getBlockState(pos);
+				if (was.isAir() || was.getBlock() instanceof FogGateBlock || !level.getBlockState(pos.above()).isAir()) continue;
+				replaced.putIfAbsent(pos, was);
+				level.setBlock(pos, MAGMA, Block.UPDATE_CLIENTS);
+				f.blocks.add(pos);
+				if (random.nextInt(3) == 0) p(level, MAGMA_BITS, Vec3.atCenterOf(pos.above()), 4, 0.3, 0.15);
+			}
+			if (!f.blocks.isEmpty()) fissures.add(f);
+		}
+		nextFlare = level.getGameTime() + 80;
+	}
+
+	private void tickFissures(ServerLevel level, long now) {
+		if (fissures.isEmpty() || isDeadOrDying()) return;
+		if (now >= nextFlare) {
+			Fissure f = fissures.get(random.nextInt(fissures.size()));
+			f.warnUntil = now + FISSURE_WARN;
+			f.flareUntil = f.warnUntil + FISSURE_FLARE;
+			nextFlare = f.flareUntil + 50 + random.nextInt(60);
+			soundAt(level, Vec3.atCenterOf(f.blocks.get(f.blocks.size() / 2)), Dragons.VORGRATH_LAVA, 3.0F, 0.6F);
+		}
+		for (Fissure f : fissures) {
+			if (now < f.warnUntil) {
+				// bubbling and glowing marks along the crack
+				if (now % 3 == 0) for (int i = 0; i < f.blocks.size(); i += 2) {
+					Vec3 at = Vec3.atBottomCenterOf(f.blocks.get(i).above());
+					p(level, WARN, at.add(0, 0.25, 0), 1, 0.2, 0.0);
+					if (random.nextInt(4) == 0) p(level, ParticleTypes.LAVA, at, 1, 0.2, 0.0);
+				}
+			} else if (now < f.flareUntil) {
+				if (now == f.warnUntil) soundAt(level, Vec3.atCenterOf(f.blocks.get(f.blocks.size() / 2)), Dragons.VORGRATH_ERUPT, 4.0F, 0.7F);
+				if (now % 2 == 0) for (int i = 0; i < f.blocks.size(); i += 2) {
+					Vec3 at = Vec3.atBottomCenterOf(f.blocks.get(i).above());
+					pv(level, Dragons.FIRE_BLAST, at.add(jitter(0.2, 0.0)), new Vec3(0, 0.35 + random.nextDouble() * 0.3, 0));
+					if (random.nextInt(3) == 0) p(level, Dragons.EMBER, at.add(0, 1, 0), 2, 0.3, 0.08);
+				}
+				if (now % 8 == 0) {
+					Vec3 mid = Vec3.atBottomCenterOf(f.blocks.get(f.blocks.size() / 2).above());
+					p(level, Dragons.CINDER, mid.add(0, 3, 0), 3, 3.0, 0.02);
+					soundAt(level, mid, Dragons.VORGRATH_BREATH, 2.0F, 0.6F);
+				}
+				if (now % 5 == 0) {
+					for (LivingEntity e : candidates(level)) {
+						if (e.getY() - floorY() > 3.5) continue;
+						for (BlockPos b : f.blocks) {
+							double dx = e.getX() - (b.getX() + 0.5), dz = e.getZ() - (b.getZ() + 0.5);
+							if (dx * dx + dz * dz < 1.3 * 1.3) {
+								burn(level, e, dmg(6), 60);
+								e.push(0, 0.5, 0);
+								e.hurtMarked = true;
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	private void restoreFloor(ServerLevel level) {
+		for (Map.Entry<BlockPos, BlockState> en : replaced.entrySet())
+			if (level.getBlockState(en.getKey()).is(Blocks.MAGMA_BLOCK)) level.setBlock(en.getKey(), en.getValue(), Block.UPDATE_CLIENTS);
+		replaced.clear();
+		fissures.clear();
+	}
+
+	@Override
+	public void remove(RemovalReason reason) {
+		if (level() instanceof ServerLevel sl) {
+			restoreFloor(sl);
+			patches.clear();
+			pillars.clear();
+			rocks.clear();
+			bombs.clear();
+			waves.clear();
+		}
+		super.remove(reason);
+	}
+
+	// --- shared effects -------------------------------------------------------------------------------------------
+
+	/** Impact on the ground: ash and fire rolling out in a ring, rock and magma flying, a hot flash. */
+	private void shockwave(ServerLevel level, Vec3 c, double r) {
+		int n = Math.max(16, (int) (r * 4));
+		for (int i = 0; i < n; i++) {
+			double a = i * Mth.TWO_PI / n, cx = Math.cos(a), cz = Math.sin(a);
+			pv(level, Dragons.CINDER, new Vec3(c.x + cx * 0.8, c.y + 0.4, c.z + cz * 0.8), new Vec3(cx, 0.02, cz).scale(r * 0.06));
+			pv(level, Dragons.FIRE_BLAST, new Vec3(c.x + cx, c.y + 0.5, c.z + cz), new Vec3(cx, 0.05, cz).scale(r * 0.09));
+		}
+		p(level, Dragons.MAGMA_CHUNK, c.add(0, 0.5, 0), (int) (r * 4), r * 0.25, 0.35);
+		p(level, BASALT_BITS, c.add(0, 0.4, 0), (int) (r * 5), r * 0.3, 0.25);
+		p(level, Dragons.EMBER, c.add(0, 1, 0), (int) (r * 4), r * 0.4, 0.1);
+		p(level, FLASH, c.add(0, 0.8, 0), 1, 0, 0);
+		soundAt(level, c, Dragons.VORGRATH_IMPACT, 4.0F, 0.75F);
+	}
+
+	/** Leaving the ground: ash and sparks blown out from under the wings. */
+	private void takeoff(ServerLevel level) {
+		setFlying(true);
+		sound(level, Dragons.VORGRATH_WINGS, 4.5F, 0.5F);
+		Vec3 c = position();
+		for (int i = 0; i < 20; i++) {
+			double a = i * Mth.TWO_PI / 20;
+			pv(level, Dragons.CINDER, c.add(Math.cos(a) * 2, 0.4, Math.sin(a) * 2), new Vec3(Math.cos(a), 0.03, Math.sin(a)).scale(0.45));
+		}
+		p(level, BASALT_BITS, c.add(0, 0.4, 0), 30, 2.5, 0.2);
+		p(level, Dragons.EMBER, c.add(0, 1, 0), 30, 3.0, 0.15);
+	}
+
+	private void touchdown(ServerLevel level, double r) {
+		setFlying(false);
+		setDeltaMovement(Vec3.ZERO);
+		shockwave(level, position(), r);
+	}
+
+	/** Fire gathering in the mouth before a breath or a spit. */
+	private void gather(ServerLevel level, Vec3 mouth) {
+		for (int i = 0; i < 3; i++) {
+			Vec3 from = mouth.add(random.nextGaussian() * 2, random.nextGaussian() * 1.5, random.nextGaussian() * 2);
+			pv(level, Dragons.EMBER, from, mouth.subtract(from).scale(0.1));
+		}
+		if (tickCount % 3 == 0) p(level, Dragons.FIRE_BLAST, mouth, 1, 0.1, 0.01);
+		if (tickCount % 5 == 0) p(level, Dragons.CINDER, mouth.add(0, 0.5, 0), 1, 0.2, 0.01);
+	}
+
+	// --- moves ---------------------------------------------------------------------------------------------------------
+
+	/** Opening roar when the gate seals: a blast of fire into the air. */
+	private class Wake extends Move {
+		Wake() { super("wake", WAKE, 60, 0); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
+		@Override public boolean invulnerable() { return true; }
+		@Override public float turnRate(int t) { return 4; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 18) {
+				roar(level, 7.0F);
+				for (LivingEntity e : near(level, position(), 9)) hit(level, e, 0, 1.0, 0.3, position());
+				Vec3 head = at(4.9, 7.8, 0);
+				for (int i = 0; i < 24; i++) pv(level, Dragons.FIRE_BLAST, head, forward().add(jitter(0.3, 0.2)).add(0, 0.7, 0).scale(0.7 + random.nextDouble() * 0.4));
+				p(level, Dragons.EMBER, head, 40, 2.5, 0.12);
+				p(level, Dragons.CINDER, head.add(0, 2, 0), 8, 2.0, 0.04);
+			}
+		}
+	}
+
+	private class Bite extends Move {
+		private final boolean twice;
+		Bite(boolean twice) { super(twice ? "bite2" : "bite", twice ? BITE2 : BITE, twice ? 54 : 34, 0); this.twice = twice; }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
+			if (d > 12) return 0;
+			return d <= 9 && angleTo(t) < 35 ? 28 : 8;
+		}
+		@Override public float turnRate(int t) { return t < 10 || twice && t > 18 && t < 30 ? 7 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 2) sound(level, Dragons.VORGRATH_GROWL, 3.0F, 1.0F);
+			lunge(level, t, 10);
+			if (twice) lunge(level, t, 30);
+		}
+		private void lunge(ServerLevel level, int t, int at) {
+			if (t >= at && t < at + 6) setDeltaMovement(forward().scale(0.55).add(0, getDeltaMovement().y, 0));
+			if (t == at + 5) {
+				sound(level, Dragons.VORGRATH_BITE, 3.0F, 0.7F);
+				Vec3 jaw = at(5.4, 1.2, 0);
+				for (LivingEntity e : near(level, jaw, 2.8)) {
+					hit(level, e, dmg(10), 0.8, 0.3, position());
+					scorch(e, 60);
+				}
+				p(level, Dragons.FIRE_BLAST, jaw, 5, 0.3, 0.06);
+				p(level, Dragons.EMBER, jaw, 10, 0.4, 0.15);
+			}
+		}
+	}
+
+	/** A wide swipe of the burning foreclaw across the front. */
+	private class Claw extends Move {
+		Claw() { super("claw", CLAW, 40, 40); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d <= 8.5 && angleTo(t) < 60 ? 24 : 0; }
+		@Override public float turnRate(int t) { return t < 10 ? 6 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 4) sound(level, Dragons.VORGRATH_GROWL, 3.0F, 0.85F);
+			if (t >= 12 && t <= 17) {
+				// the claw's path, right to left in front of her
+				double k = (t - 12) / 5.0, a = (-70 + k * 140) * Mth.DEG_TO_RAD, r = 5.5;
+				Vec3 tip = at(2 + Math.cos(a) * r, 1.2, Math.sin(a) * r);
+				p(level, Dragons.FIRE_BLAST, tip, 3, 0.3, 0.05);
+				p(level, Dragons.EMBER, tip, 5, 0.4, 0.12);
+			}
+			if (t == 16) {
+				sound(level, Dragons.VORGRATH_WINGS, 3.0F, 0.9F);
+				sound(level, Dragons.VORGRATH_BITE, 2.5F, 0.6F);
+				for (LivingEntity e : candidates(level)) {
+					if (horizontalDistance(e) > 8.5 || angleTo(e) > 75 || Math.abs(e.getY() - getY()) > 4) continue;
+					hit(level, e, dmg(10), 1.3, 0.4, position());
+					scorch(e, 60);
+				}
+			}
+		}
+	}
+
+	private class Tail extends Move {
+		private final Set<LivingEntity> hitOnce = new HashSet<>();
+		Tail() { super("tail", TAIL, 46, 60); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
+			int beside = 0;
+			for (LivingEntity e : candidates((ServerLevel) level())) if (horizontalDistance(e) < 9.5 && angleTo(e) > 70) beside++;
+			if (beside > 0) return 35;
+			return d < 6 ? 12 : 0;
+		}
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) { hitOnce.clear(); }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 4) sound(level, Dragons.VORGRATH_GROWL, 3.0F, 0.75F);
+			if (t >= 16 && t < 26) {
+				setYRot(getYRot() + 30.0F);
+				yBodyRot = getYRot();
+				yHeadRot = getYRot();
+				if (t == 16) sound(level, Dragons.VORGRATH_WINGS, 3.0F, 0.65F);
+				Vec3 tip = at(-8, 1.0, 0);
+				p(level, Dragons.EMBER, tip, 6, 0.6, 0.15);
+				p(level, Dragons.CINDER, tip.add(0, -0.4, 0), 1, 0.4, 0.03);
+				p(level, BASALT_BITS, tip.add(0, -0.8, 0), 3, 0.6, 0.1);
+				for (LivingEntity e : near(level, position().add(0, 1, 0), 9.5)) {
+					if (hitOnce.add(e)) hit(level, e, dmg(11), 1.5, 0.45, position());
+				}
+			}
+		}
+	}
+
+	/** A long sweeping stream of fire; where it touches the ground it keeps burning. */
+	private class Breath extends Move {
+		/** Mouth (forward, up) every 4 ticks of the charge, measured from the breath animation (she rears her head up). */
+		private static final double[][] CHARGE_MOUTH = { { 6.42, 4.41 }, { 6.25, 4.88 }, { 5.9, 5.56 }, { 5.46, 6.18 }, { 5.16, 6.52 }, { 6.35, 4.98 }, { 6.86, 3.13 } };
+		private static final float MOUTH_FWD = 6.87F, MOUTH_UP = 3.0F, PITCH = 12.0F;
+		private float baseYaw;
+		Breath() { super("breath", BREATH, 80, 90); }
+		private Vec3 chargeMouth(int t) {
+			double k = Math.min(CHARGE_MOUTH.length - 1.001, t / 4.0);
+			int i = (int) k;
+			double f = k - i;
+			double[] a = CHARGE_MOUTH[i], c = CHARGE_MOUTH[i + 1];
+			return at(a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f, 0);
+		}
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d >= 5 && d <= 20 && angleTo(t) < 50 ? 25 : 0; }
+		@Override public float turnRate(int t) { return t < 20 ? 5 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 0) sound(level, Dragons.VORGRATH_BREATH_CHARGE, 3.0F, 0.7F);
+			if (t < 22) gather(level, chargeMouth(t));
+			if (t == 20) baseYaw = getYRot();
+			if (t >= 22 && t < 62) {
+				float spread = phase() >= 2 ? 40 : 25;
+				float yaw = baseYaw - spread + (t - 22) / 40.0F * spread * 2;
+				setYRot(yaw);
+				yBodyRot = yaw;
+				yHeadRot = yaw;
+				breath(MOUTH_FWD, MOUTH_UP, PITCH);
+				float r = yaw * Mth.DEG_TO_RAD;
+				Vec3 dir = new Vec3(-Mth.sin(r) * Mth.cos(PITCH * Mth.DEG_TO_RAD), -Mth.sin(PITCH * Mth.DEG_TO_RAD), Mth.cos(r) * Mth.cos(PITCH * Mth.DEG_TO_RAD));
+				Vec3 mouth = at(MOUTH_FWD, MOUTH_UP, 0);
+				if (t == 22) sound(level, Dragons.VORGRATH_IGNITE, 3.0F, 0.6F);
+				if (t % 7 == 0) sound(level, Dragons.VORGRATH_BREATH, 3.0F, 0.8F + random.nextFloat() * 0.2F);
+				if (t % 3 == 0) for (LivingEntity e : inCone(level, mouth, dir, 18, 12)) burn(level, e, dmg(3.5F), 80);
+				if (t % 6 == 0) {
+					BlockHitResult hit = level.clip(new ClipContext(mouth, mouth.add(dir.scale(20)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, Vorgrath.this));
+					if (hit.getType() == HitResult.Type.BLOCK)
+						patches.add(new Patch(hit.getLocation(), 1.8, level.getGameTime() + (phase() >= 2 ? 140 : 80)));
+				}
+			}
+			if (t == 62) stopBreath();
+		}
+		@Override public void end(DragonBoss b, ServerLevel level) { stopBreath(); }
+	}
+
+	/** Rears back and spits magma bombs that arc onto marked spots around the target (phase 2: more). */
+	private class Bombs extends Move {
+		Bombs() { super("bombs", BOMBS, 60, 100); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d >= 8 && d <= 30 ? 20 : d >= 5 ? 5 : 0; }
+		@Override public float turnRate(int t) { return t < 16 ? 6 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 6) sound(level, Dragons.VORGRATH_BREATH_CHARGE, 2.5F, 1.1F);
+			if (t >= 8 && t < 20) {
+				// the head rears back (3.5, 7.8) and snaps forward to the spit (6.8, 2.6), measured from the animation
+				double k = Math.max(0, (t - 12) / 8.0);
+				gather(level, at(3.5 + 3.3 * k, 7.8 - 5.2 * k, 0));
+			}
+			if (t == 20 && target != null) {
+				sound(level, Dragons.VORGRATH_BOMB, 3.5F, 0.7F);
+				Vec3 mouth = at(6.84, 2.62, 0);
+				Vec3 aim = new Vec3(target.getX(), floorY(), target.getZ());
+				launchBomb(level, mouth, inArena(aim.add(target.getDeltaMovement().scale(6)), 38), dmg(9), true);
+				int extra = phase() >= 2 ? 4 : 2;
+				for (int i = 0; i < extra; i++) {
+					double a = random.nextDouble() * Mth.TWO_PI, r = 3.5 + random.nextDouble() * 4;
+					launchBomb(level, mouth, inArena(aim.add(Math.cos(a) * r, 0, Math.sin(a) * r), 38), dmg(7), false);
+				}
+			}
+		}
+	}
+
+	/** Paws the ground, then charges in a straight line across the arena, trampling and burning what it hits. */
+	private class Charge extends Move {
+		private static final int RUN = 20, STOP = 48, SKID = 54;
+		private final Set<LivingEntity> hitOnce = new HashSet<>();
+		private Vec3 dir;
+		Charge() { super("charge", CHARGE, 72, 160); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d >= 11 ? 22 : d >= 7 ? 6 : 0; }
+		@Override public float turnRate(int t) { return t < RUN - 2 ? 8 : 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			hitOnce.clear();
+			dir = null;
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 2) sound(level, Dragons.VORGRATH_ROAR, 3.5F, 1.2F);
+			if (t < RUN && t % 5 == 0) {
+				sound(level, Dragons.VORGRATH_STEP, 2.5F, 0.6F);
+				p(level, BASALT_BITS, at(3.5, 0.2, 1.4), 8, 0.4, 0.15);
+				p(level, Dragons.EMBER, at(3.5, 0.4, 1.4), 4, 0.4, 0.1);
+			}
+			if (t == RUN) {
+				dir = forward();
+				sound(level, Dragons.VORGRATH_ROAR_DEEP, 4.0F, 1.1F);
+			}
+			if (t >= RUN && t < SKID && dir != null) {
+				double speed = t < STOP ? 0.95 : 0.95 * (SKID - t) / (double) (SKID - STOP);
+				Vec3 next = position().add(dir.scale(speed));
+				if (t < STOP && home().distanceTo(new Vec3(next.x, home().y, next.z)) > 38) {
+					// the cliff: stop short
+					setDeltaMovement(Vec3.ZERO);
+					return;
+				}
+				setDeltaMovement(dir.x * speed, getDeltaMovement().y, dir.z * speed);
+				if (t % 4 == 0) {
+					sound(level, Dragons.VORGRATH_STEP, 3.0F, 0.6F + random.nextFloat() * 0.2F);
+					p(level, BASALT_BITS, at(-1, 0.2, 0), 10, 1.5, 0.2);
+				}
+				p(level, Dragons.EMBER, at(0, 2, 0), 3, 1.5, 0.1);
+				if (t % 5 == 0 && t < STOP) patches.add(new Patch(new Vec3(getX(), floorY(), getZ()), 1.6, level.getGameTime() + 60));
+				Vec3 front = at(3.5, 1.2, 0);
+				for (LivingEntity e : near(level, front, 3.8)) {
+					if (!hitOnce.add(e)) continue;
+					hit(level, e, dmg(13), 2.0, 0.6, position());
+					scorch(e, 60);
+				}
+			}
+			if (t == STOP) sound(level, Dragons.VORGRATH_GROWL, 3.0F, 0.7F);
+		}
+	}
+
+	/** Slams the ground: lines of fire pillars race out in every direction (one at the target). */
+	private class Eruption extends Move {
+		Eruption() { super("eruption", ERUPTION, 52, 80); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d <= 22 ? (phase() >= 2 ? 22 : 18) : 0; }
+		@Override public float turnRate(int t) { return t < 12 ? 6 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 4) sound(level, Dragons.VORGRATH_GROWL, 3.0F, 0.8F);
+			if (t == 16) {
+				Vec3 c = at(3.0, 0, 0);
+				shockwave(level, c, 4);
+				sound(level, Dragons.VORGRATH_ERUPT, 4.0F, 0.6F);
+				for (LivingEntity e : near(level, c.add(0, 1, 0), 4.2)) {
+					hit(level, e, dmg(9), 1.0, 0.5, c);
+					scorch(e, 40);
+				}
+				int lines = phase() >= 2 ? 10 : 6;
+				float base = target != null ? yawTo(target.position()) : getYRot();
+				long now = level.getGameTime();
+				for (int l = 0; l < lines; l++) {
+					float yaw = (base + l * 360.0F / lines) * Mth.DEG_TO_RAD;
+					for (int k = 0; k < 12; k++) {
+						double dist = 4.5 + k * 1.7;
+						Vec3 at = new Vec3(getX() - Mth.sin(yaw) * dist, floorY(), getZ() + Mth.cos(yaw) * dist);
+						if (home().distanceTo(new Vec3(at.x, home().y, at.z)) > 40) break;
+						pillars.add(new Pillar(at, now + 10 + k * 2, dmg(8)));
+					}
+				}
+			}
+			if (t > 26 && t <= 48 && t % 4 == 2) sound(level, Dragons.VORGRATH_ERUPT, 2.5F, 0.8F + (t - 26) * 0.01F);
+		}
+	}
+
+	private class Roar extends Move {
+		Roar() { super("roar", ROAR, 40, 300); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
+			int close = 0;
+			for (LivingEntity e : candidates((ServerLevel) level())) if (horizontalDistance(e) < 7) close++;
+			return close >= 2 ? 15 : close == 1 && d < 4 ? 6 : 0;
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 12) {
+				roar(level, 6.0F);
+				for (LivingEntity e : near(level, position().add(0, 1, 0), 9.5)) {
+					hit(level, e, dmg(2), 1.4, 0.3, position());
+					scorch(e, 40);
+				}
+				radial(level, Dragons.FIRE_BLAST, position().add(0, 2.2, 0), 36, 0.9, 0.05);
+				radial(level, Dragons.CINDER, position().add(0, 0.6, 0), 20, 0.55, 0.02);
+				p(level, Dragons.EMBER, at(6.8, 3.7, 0), 30, 2.0, 0.15);
+			}
+		}
+	}
+
+	/** Half health: rises, the obsidian pillars explode, fireballs rain down, she crashes and the floor cracks open. */
+	private class PhaseChange extends Move {
+		PhaseChange() { super("phase", PHASE, 150, 0); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
+		@Override public boolean invulnerable() { return true; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			takeoff(level);
+			sound(level, Dragons.VORGRATH_HURT, 5.0F, 0.55F);
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			Vec3 center = home();
+			if (t < 30) {
+				Vec3 goal = new Vec3(center.x, floorY() + 12, center.z);
+				Vec3 d = goal.subtract(position());
+				setDeltaMovement(d.scale(0.08).add(0, 0.05, 0));
+				if (t % 8 == 0) sound(level, Dragons.VORGRATH_WINGS, 4.0F, 0.55F);
+			} else if (t < 110) {
+				setDeltaMovement(0, Math.sin(t * 0.15) * 0.05, 0);
+				if (target != null) turnTo(target.position(), 4);
+				if (t % 10 == 0) sound(level, Dragons.VORGRATH_WINGS, 3.0F, 0.55F);
+				// ash storm over the arena
+				level.sendParticles(ParticleTypes.ASH, true, true, center.x, floorY() + 6, center.z, 40, 22, 5, 22, 0.1);
+				if (t % 2 == 0) level.sendParticles(Dragons.EMBER, true, true, center.x, floorY() + 4, center.z, 6, 20, 3, 20, 0.05);
+				if (t % 4 == 0) level.sendParticles(Dragons.CINDER, true, true, center.x, floorY() + 2, center.z, 3, 20, 1, 20, 0.02);
+				p(level, Dragons.FIRE_BLAST, position().add(0, 3, 0), 2, 3.0, 0.03);
+				// fireballs rain on the players
+				if (t >= 52 && t <= 100 && (t - 52) % 12 == 0) {
+					List<? extends LivingEntity> c = candidates(level);
+					if (!c.isEmpty()) {
+						LivingEntity e = c.get(random.nextInt(c.size()));
+						sound(level, Dragons.VORGRATH_BOMB, 3.0F, 0.9F);
+						launchBomb(level, at(6.1, 5.5, 0), new Vec3(e.getX() + random.nextGaussian(), floorY(), e.getZ() + random.nextGaussian()), dmg(6), false);
+					}
+				}
+			}
+			if (t == 30) {
+				roar(level, 9.0F);
+				radial(level, Dragons.FIRE_BLAST, position().add(0, 3, 0), 48, 1.1, 0.0);
+				p(level, Dragons.EMBER, position(), 120, 6.0, 0.3);
+				p(level, FLASH, position().add(0, 3, 0), 1, 0, 0);
+			}
+			if (t == 40) enterPhase(2);
+			if (t == 46) explodePillars(level);
+			if (t >= 110 && t < 122) {
+				Vec3 goal = new Vec3(center.x, floorY(), center.z);
+				Vec3 d = goal.subtract(position());
+				double left = 122 - t;
+				setDeltaMovement(d.scale(1.0 / left));
+				p(level, Dragons.FIRE_BLAST, position().add(0, 2, 0), 4, 1.2, 0.05);
+			}
+			if (t == 122) {
+				touchdown(level, 14);
+				Vec3 c = position();
+				sound(level, Dragons.VORGRATH_ERUPT, 6.0F, 0.5F);
+				for (LivingEntity e : near(level, c.add(0, 1, 0), 16)) {
+					hit(level, e, dmg(10), 1.8, 0.7, c);
+					scorch(e, 60);
+				}
+				openFissures(level, c);
+			}
+			if (t == 128) roar(level, 6.0F);
+		}
+		@Override public void end(DragonBoss b, ServerLevel level) { setFlying(false); }
+	}
+
+	private void explodePillars(ServerLevel level) {
+		if (fight() == null || !(fight().kind().layout() instanceof AshArena arena)) return;
+		BlockPos o = fight().origin();
+		for (BlockPos pos : arena.pillarBlocks(o)) {
+			BlockState st = level.getBlockState(pos);
+			if (!AshArena.isPillarBlock(st)) continue;
+			level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+			if (random.nextInt(4) == 0)
+				level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, st), true, true, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 6, 0.4, 0.4, 0.4, 0.3);
+		}
+		for (AshArena.Pillar pl : arena.pillars()) {
+			Vec3 c = new Vec3(o.getX() + pl.x() + 0.5, o.getY() + 2, o.getZ() + pl.z() + 0.5);
+			soundAt(level, c, Dragons.VORGRATH_IMPACT, 4.0F, 0.6F);
+			soundAt(level, c, Dragons.VORGRATH_ERUPT, 3.0F, 0.8F);
+			radial(level, Dragons.FIRE_BLAST, c.add(0, 2, 0), 16, 0.7, 0.2);
+			p(level, Dragons.MAGMA_CHUNK, c.add(0, 3, 0), 30, 1.5, 0.45);
+			p(level, Dragons.EMBER, c.add(0, 3, 0), 30, 2.0, 0.2);
+			p(level, Dragons.CINDER, c.add(0, 4, 0), 8, 1.5, 0.05);
+			p(level, ParticleTypes.EXPLOSION, c.add(0, 2, 0), 3, 1.0, 0.0);
+			for (LivingEntity e : near(level, c, pl.radius() + 4)) {
+				burn(level, e, dmg(6), 60);
+				push(e, c, 1.0, 0.4);
+			}
+		}
+	}
+
+	// --- air attacks ------------------------------------------------------------------------------------------------------
+
+	/** Takes off, flies a straight pass over the target breathing fire onto the ground: a carpet of fire that keeps burning. */
+	private class Strafe extends AirMove {
+		private static final float PITCH = 55.0F, MOUTH_FWD = 6.6F, MOUTH_UP = 1.8F;
+		private Vec3 from, to;
+		Strafe() { super("strafe", STRAFE, 96, 300); }
+		@Override protected int airWeight(LivingEntity t, double d) { return d >= 8 ? 14 : 3; }
+		@Override public float turnRate(int t) { return t < 16 ? 6 : 0; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			double cruise = floorY() + 8;
+			if (t == 6) takeoff(level);
+			if (t >= 6 && t < 20) setDeltaMovement(forward().scale(0.15).add(0, (cruise - getY()) * 0.12, 0));
+			if (t == 20) {
+				from = position();
+				Vec3 aim = target != null ? target.position() : at(12, 0, 0);
+				Vec3 d = aim.subtract(from).multiply(1, 0, 1);
+				d = d.lengthSqr() < 1 ? forward() : d.normalize();
+				Vec3 end = inArena(aim.add(d.scale(14)), 34);
+				to = new Vec3(end.x, cruise, end.z);
+				sound(level, Dragons.VORGRATH_BREATH_CHARGE, 3.0F, 0.9F);
+			}
+			if (t > 20 && t <= 62 && to != null) {
+				double s = (t - 20) / 42.0;
+				Vec3 at = from.lerp(to, s);
+				setDeltaMovement(new Vec3(at.x, cruise, at.z).subtract(position()));
+				turnTo(to.add(to.subtract(from)), 30);
+				if (t >= 26 && t <= 60) {
+					breath(MOUTH_FWD, MOUTH_UP, PITCH);
+					Vec3 mouth = at(MOUTH_FWD, MOUTH_UP, 0);
+					double ahead = (mouth.y - floorY()) / Math.tan(PITCH * Mth.DEG_TO_RAD);
+					Vec3 ground = new Vec3(mouth.x + forward().x * ahead, floorY(), mouth.z + forward().z * ahead);
+					if (t % 7 == 0) sound(level, Dragons.VORGRATH_BREATH, 3.0F, 0.9F);
+					if (t % 3 == 0) for (LivingEntity e : near(level, ground.add(0, 1, 0), 3.2)) burn(level, e, dmg(phase() >= 2 ? 4 : 3), 80);
+					if (t % 5 == 0) patches.add(new Patch(ground, 2.0, level.getGameTime() + (phase() >= 2 ? 160 : 90)));
+				}
+				if (t > 60) stopBreath();
+			}
+			if (t > 62 && t < 80 && to != null) {
+				Vec3 land = new Vec3(to.x, floorY(), to.z);
+				setDeltaMovement(land.subtract(position()).scale(1.0 / Math.max(1, 80 - t)));
+			}
+			if (t == 80) touchdown(level, 4);
+		}
+	}
+
+	/**
+	 * Meteor dive: climbs high over the target, marks a spot under it (follows the target, then locks), plunges onto
+	 * it wreathed in fire; fire pillars burst in a ring around the crater; stuck for two seconds afterwards.
+	 */
+	private class MeteorDive extends AirMove {
+		private static final int LAUNCH = 8, TOP = 30, LOCK = 44, PLUNGE = 52, IMPACT = 60, STUCK_UNTIL = 100;
+		private Vec3 mark;
+		private boolean locked;
+		MeteorDive() { super("meteor", METEOR, 110, 420); }
+		@Override protected int airWeight(LivingEntity t, double d) { return d >= 6 ? 16 : 5; }
+		@Override public float turnRate(int t) { return t < LAUNCH ? 6 : 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			mark = null;
+			locked = false;
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			double top = floorY() + 18;
+			if (t == 2) sound(level, Dragons.VORGRATH_GROWL, 3.0F, 0.75F);
+			if (t == LAUNCH) takeoff(level);
+			if (t > LAUNCH && t < TOP) {
+				Vec3 over = target != null ? position().lerp(target.position(), 0.4) : position();
+				flyTo(inArena(new Vec3(over.x, top, over.z), 36), 0.12, 1.0);
+				if (t % 8 == 0) sound(level, Dragons.VORGRATH_WINGS, 4.0F, 0.55F);
+			}
+			if (t == TOP) {
+				roar(level, 6.0F);
+				radial(level, Dragons.FIRE_BLAST, at(2.6, 8.8, 0), 20, 0.6, 0.3);
+			}
+			if (t >= TOP && t < PLUNGE) {
+				if (!locked && target != null) mark = inArena(new Vec3(target.getX(), floorY(), target.getZ()), 36);
+				if (t == LOCK) {
+					locked = true;
+					sound(level, Dragons.VORGRATH_BREATH_CHARGE, 3.0F, 1.3F);
+				}
+				if (mark != null) {
+					flyTo(new Vec3(mark.x, top + Math.sin(t * 0.3) * 0.4, mark.z), 0.08, 0.6);
+					turnTo(mark, 8);
+					if (t % 2 == 0) {
+						ring(level, mark, 6.0, 40, locked ? WARN_LOCKED : WARN);
+						ring(level, mark, 3.0, 20, locked ? WARN_LOCKED : WARN);
+					}
+					if (locked && t % 3 == 0) p(level, Dragons.EMBER, mark.add(0, 0.4, 0), 4, 2.5, 0.02);
+				}
+				if (t % 8 == 0) sound(level, Dragons.VORGRATH_WINGS, 3.5F, 0.55F);
+			}
+			if (t == PLUNGE) {
+				sound(level, Dragons.VORGRATH_WINGS, 5.0F, 0.4F);
+				sound(level, Dragons.VORGRATH_ROAR, 4.0F, 1.2F);
+				sound(level, Dragons.VORGRATH_IGNITE, 4.0F, 0.5F);
+			}
+			if (t >= PLUNGE && t < IMPACT && mark != null) {
+				setDeltaMovement(mark.subtract(position()).scale(1.0 / (IMPACT - t)));
+				// a falling star: wreathed in fire, trailing smoke
+				p(level, Dragons.FIRE_BLAST, position().add(0, 2.5, 0), 8, 1.3, 0.05);
+				p(level, Dragons.CINDER, position().add(0, 5, 0), 2, 1.5, 0.03);
+				p(level, Dragons.EMBER, position().add(0, 3, 0), 8, 1.5, 0.1);
+			}
+			if (t == IMPACT) {
+				touchdown(level, 9);
+				Vec3 c = position();
+				sound(level, Dragons.VORGRATH_ERUPT, 5.0F, 0.55F);
+				for (LivingEntity e : near(level, c.add(0, 1, 0), 7)) {
+					hit(level, e, dmg(16), 1.7, 0.7, c);
+					scorch(e, 80);
+				}
+				long now = level.getGameTime();
+				int n = phase() >= 2 ? 16 : 10;
+				for (int i = 0; i < n; i++) {
+					double a = i * Mth.TWO_PI / n + random.nextDouble() * 0.2;
+					pillars.add(new Pillar(new Vec3(c.x + Math.cos(a) * 8, floorY(), c.z + Math.sin(a) * 8), now + 6, dmg(7)));
+					if (phase() >= 2) pillars.add(new Pillar(new Vec3(c.x + Math.cos(a + 0.2) * 12, floorY(), c.z + Math.sin(a + 0.2) * 12), now + 14, dmg(7)));
+				}
+				patches.add(new Patch(new Vec3(c.x, floorY(), c.z), 4.5, now + (phase() >= 2 ? 120 : 70)));
+			}
+			if (t > IMPACT && t < STUCK_UNTIL && t % 5 == 0) {
+				p(level, Dragons.CINDER, position().add(0, 1.5, 0), 2, 2.5, 0.03);
+				p(level, Dragons.EMBER, at(4.5, 0.5, 0), 4, 0.6, 0.12);
+			}
+			if (t == IMPACT + 12) sound(level, Dragons.VORGRATH_GROWL, 3.0F, 0.65F);
+		}
+	}
+
+	/** Hovers out of reach and spits six fireballs at the target (phase 2: one at someone else each time), then lands. */
+	private class Rain extends AirMove {
+		private static final int LAUNCH = 8, SINK = 84, LAND = 100;
+		private static final int[] SPITS = { 28, 36, 44, 52, 60, 68 };
+		private Vec3 anchor;
+		Rain() { super("rain", RAIN, 108, 400); }
+		@Override protected int airWeight(LivingEntity t, double d) { return d >= 9 ? 16 : 6; }
+		@Override public float turnRate(int t) { return t < LAUNCH || t >= 20 && t < SINK ? 7 : 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			Vec3 back = target != null ? position().subtract(target.position()).multiply(1, 0, 1) : forward().scale(-1);
+			back = back.lengthSqr() < 1.0E-4 ? forward().scale(-1) : back.normalize();
+			anchor = inArena(position().add(back.scale(4)), 34);
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == LAUNCH) takeoff(level);
+			if (t > LAUNCH && t < SINK) {
+				flyTo(new Vec3(anchor.x, floorY() + 9 + Math.sin(t * 0.12) * 0.6, anchor.z), t < 24 ? 0.14 : 0.1, 0.8);
+				if (t % 12 == 0) sound(level, Dragons.VORGRATH_WINGS, 3.0F, 0.55F);
+			}
+			for (int s : SPITS) {
+				if (t > s - 4 && t < s) {
+					// the head rears back (4.7, 7.8) and snaps forward to the spit (6.5, 4.5), measured from the animation
+					double k = (t - (s - 4)) / 4.0;
+					gather(level, at(4.7 + 1.8 * k, 7.8 - 3.3 * k, 0));
+				}
+				if (t == s) spit(level, target);
+			}
+			if (t >= SINK && t < LAND) flyTo(new Vec3(getX(), floorY(), getZ()), 1.0 / Math.max(1, LAND - t), 1.2);
+			if (t == LAND) touchdown(level, 3);
+		}
+		private void spit(ServerLevel level, LivingEntity target) {
+			if (target == null) return;
+			Vec3 mouth = at(6.46, 4.47, 0);
+			sound(level, Dragons.VORGRATH_BOMB, 3.0F, 1.1F + random.nextFloat() * 0.2F);
+			launchBomb(level, mouth, inArena(new Vec3(target.getX() + random.nextGaussian(), floorY(), target.getZ() + random.nextGaussian()), 38), dmg(7), false);
+			if (phase() >= 2) {
+				List<? extends LivingEntity> c = candidates(level);
+				LivingEntity other = c.isEmpty() ? null : c.get(random.nextInt(c.size()));
+				Vec3 aim = other != null && other != target ? other.position() : target.position().add(random.nextGaussian() * 5, 0, random.nextGaussian() * 5);
+				launchBomb(level, mouth, inArena(new Vec3(aim.x, floorY(), aim.z), 38), dmg(7), false);
+			}
+		}
+	}
+
+	/** Phase 2: three slams, each sending a ring of fire out across the floor (jump over it). */
+	private class RingMove extends Move {
+		private static final int[] SLAMS = { 18, 38, 58 };
+		RingMove() { super("ring", RING, 100, 360); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
+			for (LivingEntity e : candidates((ServerLevel) level())) if (horizontalDistance(e) < 22) return 14;
+			return 0;
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			for (int s : SLAMS) {
+				if (t == s - 8) sound(level, Dragons.VORGRATH_GROWL, 3.0F, 0.9F);
+				if (t == s) {
+					Vec3 c = new Vec3(getX(), floorY(), getZ());
+					shockwave(level, at(3.0, 0, 0), 3);
+					sound(level, Dragons.VORGRATH_ERUPT, 4.0F, 0.7F);
+					for (LivingEntity e : near(level, at(3.0, 1, 0), 3.5)) hit(level, e, dmg(8), 1.0, 0.5, c);
+					wave(level, c);
+				}
+			}
+			if (t == 66) roar(level, 6.0F);
+		}
+	}
+
+	/** Phase 2: roars at the sky; meteors fall on marked spots, mostly around players. */
+	private class Meteors extends Move {
+		Meteors() { super("meteors", METEORS, 90, 400); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 15; }
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 6) {
+				roar(level, 6.0F);
+				Vec3 head = at(1.7, 9.2, 0);
+				for (int i = 0; i < 16; i++) pv(level, Dragons.FIRE_BLAST, head, new Vec3(random.nextGaussian() * 0.15, 1, random.nextGaussian() * 0.15).scale(1.0 + random.nextDouble() * 0.5));
+				p(level, Dragons.EMBER, head, 30, 1.0, 0.3);
+			}
+			if (t >= 20 && t <= 76 && t % 3 == 0) {
+				List<? extends LivingEntity> c = candidates(level);
+				Vec3 at;
+				if (!c.isEmpty() && random.nextFloat() < 0.6F) {
+					LivingEntity e = c.get(random.nextInt(c.size()));
+					at = new Vec3(e.getX() + random.nextGaussian() * 2.2, floorY(), e.getZ() + random.nextGaussian() * 2.2);
+				} else {
+					Vec3 h = home();
+					double a = random.nextDouble() * Math.PI * 2, r = Math.sqrt(random.nextDouble()) * 36;
+					at = new Vec3(h.x + Math.cos(a) * r, floorY(), h.z + Math.sin(a) * r);
+				}
+				rocks.add(new Rock(at, level.getGameTime() + 28));
+			}
+		}
+	}
+
+	// --- death ------------------------------------------------------------------------------------------------------
+
+	@Override
+	protected void onDeathStart(ServerLevel level) {
+		roar(level, 8.0F);
+	}
+
+	@Override
+	protected void onDeathTick(ServerLevel level, int t) {
+		if (t % 4 == 0) {
+			Vec3 at = at(random.nextDouble() * 8 - 4, 1 + random.nextDouble() * 3, random.nextDouble() * 4 - 2);
+			p(level, Dragons.FIRE_BLAST, at, 3, 0.5, 0.05);
+			p(level, Dragons.EMBER, at, 10, 0.8, 0.12);
+			p(level, Dragons.CINDER, at.add(0, 1, 0), 2, 0.6, 0.03);
+			p(level, BASALT_BITS, at, 6, 0.6, 0.1);
+		}
+		if (t % 10 == 0) sound(level, Dragons.VORGRATH_LAVA, 3.0F, 0.6F + t * 0.004F);
+		if (t == DEATH_TICKS - 5) {
+			Vec3 c = position().add(0, 2, 0);
+			radial(level, Dragons.FIRE_BLAST, c, 48, 0.9, 0.12);
+			radial(level, Dragons.CINDER, position().add(0, 0.6, 0), 24, 0.5, 0.02);
+			p(level, Dragons.EMBER, c, 200, 3.0, 0.35);
+			p(level, Dragons.MAGMA_CHUNK, c, 60, 2.0, 0.4);
+			p(level, ParticleTypes.ASH, c, 300, 4.0, 0.2);
+			p(level, FLASH, c, 1, 0, 0);
+			sound(level, Dragons.VORGRATH_ERUPT, 6.0F, 0.8F);
+		}
+	}
+}

@@ -28,7 +28,7 @@ import net.season6.dragons.boss.DragonBoss;
 /**
  * Ops: {@code /dragons summon <dragon> [players]} (a boss right here, no arena, fights nearby survival players),
  * {@code /dragons gate <dragon>} (a 5x6 mist wall in front of you), {@code /dragons enter <dragon>} (start/join a fight
- * as if through a gate here), {@code /dragons act <move>} (the nearest dragon plays a move now), {@code /dragons fights},
+ * as if through a gate here), {@code /dragons map <dragon>} (a map to the nearest lair from here), {@code /dragons act <move>} (the nearest dragon plays a move now), {@code /dragons fights},
  * {@code /dragons end} (ends every fight, sends everyone back).
  */
 final class DragonsCommand {
@@ -40,6 +40,7 @@ final class DragonsCommand {
 								.executes(ctx -> summon(ctx, IntegerArgumentType.getInteger(ctx, "players"))))))
 				.then(Commands.literal("gate").then(kindArg().executes(DragonsCommand::gate)))
 				.then(Commands.literal("enter").then(kindArg().executes(DragonsCommand::enter)))
+				.then(Commands.literal("map").then(kindArg().executes(DragonsCommand::map)))
 				.then(Commands.literal("act").then(Commands.argument("move", StringArgumentType.word())
 						.suggests((ctx, b) -> {
 							DragonBoss boss = nearest(ctx.getSource());
@@ -105,6 +106,21 @@ final class DragonsCommand {
 		ServerPlayer p = ctx.getSource().getPlayerOrException();
 		boolean ok = Fights.enter(p, k, GlobalPos.of(p.level().dimension(), p.blockPosition()), p.position(), p.getYRot());
 		return ok ? 1 : 0;
+	}
+
+	/** A lair map from here (the same map a librarian or piglin would give). */
+	private static int map(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+		DragonKind k = kind(ctx);
+		if (k == null) return 0;
+		ServerPlayer p = ctx.getSource().getPlayerOrException();
+		net.minecraft.world.item.ItemStack map = net.season6.dragons.world.LairMaps.create(p.level(), k, p.blockPosition());
+		if (map.isEmpty()) {
+			ctx.getSource().sendFailure(Component.literal("No " + k.id + " lair found from here"));
+			return 0;
+		}
+		p.getInventory().placeItemBackInInventory(map);
+		ctx.getSource().sendSuccess(() -> Component.literal("Gave a map to the nearest " + k.id + " lair"), true);
+		return 1;
 	}
 
 	private static DragonBoss nearest(CommandSourceStack src) {

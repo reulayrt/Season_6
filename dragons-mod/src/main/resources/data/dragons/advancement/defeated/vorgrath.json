@@ -1,0 +1,27 @@
+{
+  "parent": "dragons:root",
+  "criteria": {
+    "defeated": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "display": {
+    "frame": "challenge",
+    "announce_to_chat": true,
+    "show_toast": true,
+    "icon": {
+      "id": "dragons:vorgrath_egg"
+    },
+    "title": {
+      "translate": "advancements.dragons.defeated.vorgrath.title"
+    },
+    "description": {
+      "translate": "advancements.dragons.defeated.vorgrath.description"
+    }
+  },
+  "requirements": [
+    [
+      "defeated"
+    ]
+  ]
+}

@@ -502,5 +502,455 @@
         "attenuation_distance": 64
       }
     ]
+  },
+  "entity.vorgrath.roar": {
+    "subtitle": "subtitles.dragons.vorgrath.roar",
+    "sounds": [
+      {
+        "name": "minecraft:mob/ravager/roar1",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/roar2",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/roar3",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/roar4",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/growl1",
+        "pitch": 0.62,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/growl2",
+        "pitch": 0.62,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/growl3",
+        "pitch": 0.62,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/growl4",
+        "pitch": 0.62,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.roar_deep": {
+    "subtitle": "subtitles.dragons.vorgrath.roar_deep",
+    "sounds": [
+      {
+        "name": "minecraft:mob/warden/roar_1",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/warden/roar_2",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/warden/roar_3",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/warden/roar_4",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/warden/roar_5",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.growl": {
+    "subtitle": "subtitles.dragons.vorgrath.growl",
+    "sounds": [
+      {
+        "name": "minecraft:mob/hoglin/angry1",
+        "pitch": 0.38,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/hoglin/angry2",
+        "pitch": 0.38,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/hoglin/angry3",
+        "pitch": 0.38,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/hoglin/angry4",
+        "pitch": 0.38,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/hoglin/angry5",
+        "pitch": 0.38,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/hoglin/angry6",
+        "pitch": 0.38,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.hurt": {
+    "subtitle": "subtitles.dragons.vorgrath.hurt",
+    "sounds": [
+      {
+        "name": "minecraft:mob/enderdragon/hit1",
+        "pitch": 0.6,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/hit2",
+        "pitch": 0.6,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/hit3",
+        "pitch": 0.6,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/hit4",
+        "pitch": 0.6,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/hurt1",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/hurt2",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/hurt3",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/hurt4",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.death": {
+    "subtitle": "subtitles.dragons.vorgrath.death",
+    "sounds": [
+      {
+        "name": "minecraft:mob/enderdragon/end",
+        "pitch": 0.7,
+        "attenuation_distance": 128
+      }
+    ]
+  },
+  "entity.vorgrath.breath_charge": {
+    "subtitle": "subtitles.dragons.vorgrath.breath_charge",
+    "sounds": [
+      {
+        "name": "minecraft:block/respawn_anchor/charge1",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:block/respawn_anchor/charge2",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:block/respawn_anchor/charge3",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.breath": {
+    "subtitle": "subtitles.dragons.vorgrath.breath",
+    "sounds": [
+      {
+        "name": "minecraft:mob/blaze/breathe1",
+        "pitch": 0.42,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/blaze/breathe2",
+        "pitch": 0.42,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/blaze/breathe3",
+        "pitch": 0.42,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/blaze/breathe4",
+        "pitch": 0.42,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:fire/fire",
+        "pitch": 0.6,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.impact": {
+    "subtitle": "subtitles.dragons.vorgrath.impact",
+    "sounds": [
+      {
+        "name": "minecraft:random/explode1",
+        "pitch": 0.55,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:random/explode2",
+        "pitch": 0.55,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:random/explode3",
+        "pitch": 0.55,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:random/explode4",
+        "pitch": 0.55,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:item/mace/smash_ground_heavy",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.wings": {
+    "subtitle": "subtitles.dragons.vorgrath.wings",
+    "sounds": [
+      {
+        "name": "minecraft:mob/enderdragon/wings1",
+        "pitch": 0.62,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/wings2",
+        "pitch": 0.62,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/wings3",
+        "pitch": 0.62,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/wings4",
+        "pitch": 0.62,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/wings5",
+        "pitch": 0.62,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/wings6",
+        "pitch": 0.62,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.erupt": {
+    "subtitle": "subtitles.dragons.vorgrath.erupt",
+    "sounds": [
+      {
+        "name": "minecraft:block/respawn_anchor/deplete1",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:block/respawn_anchor/deplete2",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:random/explode1",
+        "pitch": 0.4,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:random/explode2",
+        "pitch": 0.4,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:random/explode3",
+        "pitch": 0.4,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:random/explode4",
+        "pitch": 0.4,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.bomb": {
+    "subtitle": "subtitles.dragons.vorgrath.bomb",
+    "sounds": [
+      {
+        "name": "minecraft:mob/ghast/fireball4",
+        "pitch": 0.55,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/wither/shoot",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.step": {
+    "subtitle": "subtitles.dragons.vorgrath.step",
+    "sounds": [
+      {
+        "name": "minecraft:block/basalt/step1",
+        "pitch": 0.4,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:block/basalt/step2",
+        "pitch": 0.4,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:block/basalt/step3",
+        "pitch": 0.4,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:block/basalt/step4",
+        "pitch": 0.4,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:block/basalt/step5",
+        "pitch": 0.4,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:block/basalt/step6",
+        "pitch": 0.4,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/step1",
+        "pitch": 0.6,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/step2",
+        "pitch": 0.6,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/step3",
+        "pitch": 0.6,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/step4",
+        "pitch": 0.6,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/step5",
+        "pitch": 0.6,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.bite": {
+    "subtitle": "subtitles.dragons.vorgrath.bite",
+    "sounds": [
+      {
+        "name": "minecraft:mob/ravager/bite1",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/bite2",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/bite3",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.ignite": {
+    "subtitle": "subtitles.dragons.vorgrath.ignite",
+    "sounds": [
+      {
+        "name": "minecraft:fire/ignite",
+        "pitch": 0.5,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.vorgrath.lava": {
+    "subtitle": "subtitles.dragons.vorgrath.lava",
+    "sounds": [
+      {
+        "name": "minecraft:liquid/lavapop",
+        "pitch": 0.6,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/magmacube/big1",
+        "pitch": 0.45,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/magmacube/big2",
+        "pitch": 0.45,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/magmacube/big3",
+        "pitch": 0.45,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/magmacube/big4",
+        "pitch": 0.45,
+        "attenuation_distance": 64
+      }
+    ]
   }
 }
