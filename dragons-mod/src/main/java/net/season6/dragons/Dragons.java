@@ -47,6 +47,7 @@ import net.minecraft.world.level.material.PushReaction;
 import net.season6.dragons.arena.Fight;
 import net.season6.dragons.arena.Fights;
 import net.season6.dragons.arena.PlayerState;
+import net.season6.dragons.block.DragonFireBlock;
 import net.season6.dragons.block.FogGateBlock;
 import net.season6.dragons.boss.DragonBoss;
 import net.season6.dragons.boss.Glacius;
@@ -100,6 +101,16 @@ public class Dragons implements ModInitializer {
 	public static final SimpleParticleType FIRE_BLAST = particle("fire_blast"), FIRE_WALL = particle("fire_wall"),
 			EMBER = particle("ember"), CINDER = particle("cinder"), MAGMA_CHUNK = particle("magma_chunk"),
 			FIRE_MARK = particle("fire_mark"), FIRE_MARK_LOCKED = particle("fire_mark_locked");
+	/**
+	 * Defined fire: {@code flame} an upright tongue of flame (ground fire, rings, her body), {@code big_flame} the same
+	 * twice the size, {@code fireball} a glowing ball of fire (bombs, meteors), {@code fire_column} an emitter that
+	 * builds a pillar of flame on the client from one packet.
+	 */
+	public static final SimpleParticleType FLAME = particle("flame"), BIG_FLAME = particle("big_flame"), FIREBALL = particle("fireball"),
+			FIRE_COLUMN = particle("fire_column");
+
+	/** Dragon fire on the ground (see {@link DragonFireBlock}). */
+	public static Block FIRE_BLOCK;
 
 	private static SimpleParticleType particle(String name) {
 		return Registry.register(BuiltInRegistries.PARTICLE_TYPE, id(name), FabricParticleTypes.simple(true));
@@ -115,6 +126,11 @@ public class Dragons implements ModInitializer {
 		Fight.init();
 
 		for (DragonKind kind : DragonKind.values()) registerGate(kind);
+		ResourceKey<Block> fireKey = ResourceKey.create(Registries.BLOCK, id("dragon_fire"));
+		FIRE_BLOCK = Registry.register(BuiltInRegistries.BLOCK, fireKey, new DragonFireBlock(BlockBehaviour.Properties.of()
+				.setId(fireKey).noCollision().noOcclusion().replaceable().instabreak().noLootTable().lightLevel(s -> 15)
+				.sound(SoundType.WOOL).pushReaction(PushReaction.DESTROY).isValidSpawn((s, l, p, t) -> false)
+				.isRedstoneConductor((s, l, p) -> false).isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p) -> false)));
 
 		ResourceKey<EntityType<?>> glaciusKey = ResourceKey.create(Registries.ENTITY_TYPE, id("glacius"));
 		GLACIUS = Registry.register(BuiltInRegistries.ENTITY_TYPE, glaciusKey,

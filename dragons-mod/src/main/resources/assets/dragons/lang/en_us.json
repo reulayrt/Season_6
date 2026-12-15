@@ -72,5 +72,6 @@
   "subtitles.dragons.vorgrath.step": "Heavy footsteps",
   "subtitles.dragons.vorgrath.bite": "Jaws snap",
   "subtitles.dragons.vorgrath.ignite": "Flames ignite",
-  "subtitles.dragons.vorgrath.lava": "Magma bubbles"
+  "subtitles.dragons.vorgrath.lava": "Magma bubbles",
+  "block.dragons.dragon_fire": "Dragon Fire"
 }

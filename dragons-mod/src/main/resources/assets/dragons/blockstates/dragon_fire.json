@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "dragons:block/dragon_fire_0"
+      },
+      {
+        "model": "dragons:block/dragon_fire_1"
+      },
+      {
+        "model": "dragons:block/dragon_fire_0",
+        "y": 90
+      },
+      {
+        "model": "dragons:block/dragon_fire_1",
+        "y": 90
+      }
+    ]
+  }
+}

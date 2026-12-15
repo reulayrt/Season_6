@@ -38,6 +38,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.season6.dragons.Dragons;
 import net.season6.dragons.arena.AshArena;
+import net.season6.dragons.block.DragonFireBlock;
 import net.season6.dragons.block.FogGateBlock;
 import net.season6.dragons.net.FireRingPayload;
 
@@ -177,6 +178,12 @@ public class Vorgrath extends DragonBoss {
 		if (ticks > 0 && !e.hasEffect(MobEffects.FIRE_RESISTANCE) && e.getRemainingFireTicks() < ticks) e.igniteForTicks(ticks);
 	}
 
+	/** Burning ground: real dragon fire on the floor (lights it up) that hurts players standing in it for {@code ticks}. */
+	private void patch(ServerLevel level, Vec3 at, double r, int ticks) {
+		patches.add(new Patch(at, r, level.getGameTime() + ticks));
+		DragonFireBlock.igniteDisc(level, at, r, ticks, random);
+	}
+
 	private void push(LivingEntity e, Vec3 from, double push, double lift) {
 		Vec3 d = new Vec3(e.getX() - from.x, 0, e.getZ() - from.z);
 		d = d.lengthSqr() < 1.0E-4 ? forward() : d.normalize();
@@ -235,10 +242,13 @@ public class Vorgrath extends DragonBoss {
 			// asleep: smoke curling from the nostrils, a few embers off the back
 			if (tickCount % 40 == 0) for (int s = -1; s <= 1; s += 2) add(Dragons.CINDER, at(5.9, 0.5, s * 0.35), jitter(0.01, 0.0).add(0, 0.035, 0));
 			if (tickCount % 9 == 0) add(Dragons.EMBER, at(random.nextDouble() * 6 - 3, 1.6 + random.nextDouble(), (random.nextDouble() - 0.5) * 2), jitter(0.01, 0.0).add(0, 0.05, 0));
+			// asleep, she still smoulders: small flames along the spine now and then
+			if (tickCount % 7 == 0) add(Dragons.FLAME, at(-3 + random.nextDouble() * 5, 2.2 + random.nextDouble() * 0.4, (random.nextDouble() - 0.5) * 0.8), new Vec3(0, 0.02, 0));
 			return;
 		}
 		Vector3fc b = breathState();
 		if (b.x() > 0.0F) fireStream(b);
+		bodyFlames(ph);
 		// embers rising off the glowing cracks, more in phase 2
 		for (int i = 0; i < (ph >= 2 ? 2 : 1); i++)
 			if (ph >= 2 || tickCount % 2 == 0)
@@ -258,13 +268,44 @@ public class Vorgrath extends DragonBoss {
 		}
 	}
 
-	/** The fire breath: a roaring stream of flame tongues, sparks and smoke; fire splashes up where it hits the ground. */
+	/**
+	 * Her body burns: tongues of flame lick up from the plates along her spine and neck, flames drip from her jaws,
+	 * her steps leave flames behind; in phase 2 she is ablaze from head to tail. Flying, her wings stream fire.
+	 */
+	private void bodyFlames(int ph) {
+		int n = ph >= 2 ? 4 : 2;
+		for (int i = 0; i < n; i++) {
+			double f = -5.5 + random.nextDouble() * 10.5; // tail club to the back of the head
+			double up = f > 3 ? 4.4 + (f - 3) * 0.25 : f < -2 ? 3.4 + (f + 2) * 0.3 : 4.3;
+			add(Dragons.FLAME, at(f, up + random.nextDouble() * 0.3, (random.nextDouble() - 0.5) * 0.9), new Vec3(0, 0.03 + random.nextDouble() * 0.03, 0));
+		}
+		// big tongues of flame off her back: now and then in phase 1, all the time in phase 2
+		if (ph >= 2 || tickCount % 4 == 0)
+			add(Dragons.BIG_FLAME, at(-3 + random.nextDouble() * 6, 3.9, (random.nextDouble() - 0.5) * 1.2), new Vec3(0, 0.05, 0));
+		if (ph >= 2 && tickCount % 4 == 0) add(Dragons.FLAME, at(-8.6 + random.nextDouble(), 1.0, (random.nextDouble() - 0.5) * 0.8), new Vec3(0, 0.03, 0)); // the tail club
+		// licks of flame at the corners of her jaws
+		if (tickCount % (ph >= 2 ? 3 : 5) == 0) {
+			double s = random.nextBoolean() ? 0.45 : -0.45;
+			add(Dragons.FLAME, at(6.4, 3.9, s), forward().scale(0.02).add(0, 0.01, 0));
+		}
+		if (isFlying()) {
+			for (int s = -1; s <= 1; s += 2) {
+				add(ph >= 2 ? Dragons.BIG_FLAME : Dragons.FLAME, at(-1.5 + random.nextDouble() * 2.5, 3.3, s * (3.5 + random.nextDouble() * 7.5)), forward().scale(-0.12).add(0, -0.02, 0));
+			}
+		} else if (getDeltaMovement().horizontalDistanceSqr() > 0.004 && tickCount % 3 == 0) {
+			// flames where her feet come down
+			double side = random.nextBoolean() ? 1.6 : -1.6, fwd = random.nextBoolean() ? 2.6 : -1.8;
+			add(Dragons.FLAME, at(fwd, 0.05, side), new Vec3(0, 0.02, 0));
+		}
+	}
+
+	/** The fire breath: the jet itself is drawn by the renderer; here the flames, sparks and smoke around it, and the splash where it hits. */
 	private void fireStream(Vector3fc b) {
 		float yaw = getYRot() * Mth.DEG_TO_RAD, pitch = b.z() * Mth.DEG_TO_RAD;
 		Vec3 dir = new Vec3(-Mth.sin(yaw) * Mth.cos(pitch), -Mth.sin(pitch), Mth.cos(yaw) * Mth.cos(pitch));
 		Vec3 mouth = at(b.x(), b.y(), 0);
-		for (int i = 0; i < 12; i++) {
-			Vec3 v = dir.add(jitter(0.06, 0.045)).scale(1.1 + random.nextDouble() * 0.8);
+		for (int i = 0; i < 10; i++) {
+			Vec3 v = dir.add(jitter(0.07, 0.05)).scale(1.1 + random.nextDouble() * 0.8);
 			add(Dragons.FIRE_BLAST, mouth.add(v.scale(random.nextDouble())), v);
 		}
 		for (int i = 0; i < 4; i++) add(Dragons.EMBER, mouth.add(jitter(0.2, 0.2)), dir.add(jitter(0.16, 0.1)).scale(0.8 + random.nextDouble() * 0.7));
@@ -273,6 +314,8 @@ public class Vorgrath extends DragonBoss {
 		if (hit.getType() == HitResult.Type.BLOCK) {
 			Vec3 h = hit.getLocation();
 			for (int i = 0; i < 3; i++) add(Dragons.FIRE_BLAST, h.add(jitter(0.5, 0.0)).add(0, 0.3, 0), jitter(0.12, 0.0).add(dir.x * 0.15, 0.12, dir.z * 0.15));
+			// flames splashing up where the stream lands
+			for (int i = 0; i < 3; i++) add(Dragons.BIG_FLAME, h.add(jitter(1.0, 0.0)), new Vec3(dir.x * 0.12, 0.06, dir.z * 0.12));
 			for (int i = 0; i < 2; i++) add(Dragons.EMBER, h.add(0, 0.3, 0), jitter(0.15, 0.0).add(0, 0.2 + random.nextDouble() * 0.2, 0));
 			add(Dragons.CINDER, h.add(jitter(0.8, 0.2)).add(0, 1.0, 0), new Vec3(0, 0.06, 0));
 			if (random.nextInt(4) == 0) add(ParticleTypes.LAVA, h.add(0, 0.2, 0), Vec3.ZERO);
@@ -298,13 +341,12 @@ public class Vorgrath extends DragonBoss {
 				it.remove();
 				continue;
 			}
-			if (now % 4 == 0) {
-				// dense enough to read as a no-go area: low flame tongues over the whole patch, plus flames and sparks
-				level.sendParticles(Dragons.FIRE_WALL, true, true, pt.at.x, pt.at.y + 0.1, pt.at.z, 4, pt.r * 0.42, 0.0, pt.r * 0.42, 0.0);
-				level.sendParticles(ParticleTypes.FLAME, true, true, pt.at.x, pt.at.y + 0.2, pt.at.z, 3, pt.r * 0.45, 0.05, pt.r * 0.45, 0.01);
-				level.sendParticles(Dragons.EMBER, true, true, pt.at.x, pt.at.y + 0.3, pt.at.z, 1, pt.r * 0.45, 0.1, pt.r * 0.45, 0.02);
+			if (now % 5 == 0) {
+				// the fire blocks are the patch; taller tongues of flame leap up between them
+				level.sendParticles(Dragons.FLAME, true, true, pt.at.x, pt.at.y + 0.05, pt.at.z, 2, pt.r * 0.4, 0.0, pt.r * 0.4, 0.0);
+				level.sendParticles(Dragons.EMBER, true, true, pt.at.x, pt.at.y + 0.6, pt.at.z, 1, pt.r * 0.45, 0.1, pt.r * 0.45, 0.02);
 			}
-			if (now % 12 == 0) level.sendParticles(Dragons.CINDER, true, true, pt.at.x, pt.at.y + 0.8, pt.at.z, 1, pt.r * 0.4, 0.1, pt.r * 0.4, 0.01);
+			if (now % 16 == 0) level.sendParticles(Dragons.CINDER, true, true, pt.at.x, pt.at.y + 1.8, pt.at.z, 1, pt.r * 0.4, 0.1, pt.r * 0.4, 0.01);
 			if (now % 10 == 0) {
 				for (LivingEntity e : near(level, pt.at, pt.r + 0.5)) {
 					if (Math.abs(e.getY() - pt.at.y) > 2) continue;
@@ -332,7 +374,8 @@ public class Vorgrath extends DragonBoss {
 				if (left % 3 == 0) ring(level, r.at, 2.0, 10, left <= 9 ? WARN_LOCKED : WARN);
 				if (left <= 14) {
 					Vec3 fall = new Vec3(r.at.x + left * 0.35, r.at.y + left * 1.6, r.at.z + left * 0.2);
-					p(level, Dragons.FIRE_BLAST, fall, 2, 0.2, 0.0);
+						p(level, Dragons.FIREBALL, fall, 2, 0.15, 0.0);
+					p(level, Dragons.FIRE_BLAST, fall.add(0.3, 0.9, 0.2), 1, 0.2, 0.0);
 					p(level, Dragons.MAGMA_CHUNK, fall, 1, 0.15, 0.0);
 					p(level, Dragons.CINDER, fall.add(0.4, 1.2, 0.2), 1, 0.3, 0.0);
 				}
@@ -341,6 +384,8 @@ public class Vorgrath extends DragonBoss {
 			it.remove();
 			Vec3 c = r.at.add(0, 0.3, 0);
 			radial(level, Dragons.FIRE_BLAST, c.add(0, 0.3, 0), 10, 0.35, 0.15);
+			radial(level, Dragons.FLAME, r.at, 10, 0.16, 0.0);
+			column(level, r.at, 3.0);
 			p(level, Dragons.MAGMA_CHUNK, c, 12, 0.4, 0.3);
 			p(level, Dragons.EMBER, c, 14, 0.6, 0.15);
 			p(level, Dragons.CINDER, c.add(0, 1, 0), 3, 0.6, 0.03);
@@ -350,7 +395,7 @@ public class Vorgrath extends DragonBoss {
 				burn(level, e, dmg(10), 60);
 				push(e, r.at, 0.4, 0.3);
 			}
-			patches.add(new Patch(r.at, 1.4, now + 40));
+			patch(level, r.at, 1.6, 50);
 		}
 		for (Iterator<Bomb> it = bombs.iterator(); it.hasNext(); ) {
 			Bomb b = it.next();
@@ -369,9 +414,9 @@ public class Vorgrath extends DragonBoss {
 				continue;
 			}
 			b.pos = next;
-			// a spinning lump of magma trailing fire and smoke
-			p(level, Dragons.FIRE_BLAST, b.pos, b.big ? 3 : 2, 0.15, 0.02);
-			p(level, Dragons.MAGMA_CHUNK, b.pos, 1, 0.1, 0.0);
+			// a blazing ball of fire trailing flame and smoke
+			p(level, Dragons.FIREBALL, b.pos, b.big ? 2 : 1, b.big ? 0.12 : 0.05, 0.0);
+			p(level, Dragons.FIRE_BLAST, b.pos.subtract(b.vel.scale(0.5)), b.big ? 2 : 1, 0.15, 0.02);
 			p(level, Dragons.EMBER, b.pos, 2, 0.25, 0.03);
 			if (b.age % 2 == 0) pv(level, Dragons.CINDER, b.pos, b.vel.scale(-0.05).add(0, 0.03, 0));
 		}
@@ -398,8 +443,10 @@ public class Vorgrath extends DragonBoss {
 
 	/** A column of fire bursting out of the ground; hurts and throws up players on it. */
 	private void firePillar(ServerLevel level, Vec3 at, float damage) {
-		for (int i = 0; i < 6; i++) pv(level, Dragons.FIRE_BLAST, at.add(jitter(0.25, 0.0)).add(0, 0.2, 0), new Vec3(random.nextGaussian() * 0.04, 0.45 + random.nextDouble() * 0.35, random.nextGaussian() * 0.04));
+		column(level, at, 4.5);
+		for (int i = 0; i < 3; i++) pv(level, Dragons.FIRE_BLAST, at.add(jitter(0.25, 0.0)).add(0, 0.2, 0), new Vec3(random.nextGaussian() * 0.04, 0.45 + random.nextDouble() * 0.35, random.nextGaussian() * 0.04));
 		p(level, Dragons.EMBER, at.add(0, 1.5, 0), 6, 0.4, 0.12);
+		patch(level, at, 0.6, 36);
 		p(level, Dragons.MAGMA_CHUNK, at.add(0, 0.4, 0), 3, 0.3, 0.25);
 		p(level, Dragons.CINDER, at.add(0, 3.5, 0), 1, 0.4, 0.02);
 		p(level, BASALT_BITS, at.add(0, 0.3, 0), 6, 0.4, 0.15);
@@ -408,6 +455,11 @@ public class Vorgrath extends DragonBoss {
 			e.push(0, 0.85, 0);
 			e.hurtMarked = true;
 		}
+	}
+
+	/** A pillar of flame {@code height} blocks tall, built by each client from one packet. */
+	private void column(ServerLevel level, Vec3 at, double height) {
+		level.sendParticles(Dragons.FIRE_COLUMN, true, true, at.x, at.y, at.z, 0, 0.0, 1.0, 0.0, height);
 	}
 
 	private void launchBomb(ServerLevel level, Vec3 from, Vec3 aim, float damage, boolean big) {
@@ -427,6 +479,8 @@ public class Vorgrath extends DragonBoss {
 			pv(level, Dragons.FIRE_BLAST, c.add(0, 0.4, 0), new Vec3(Math.cos(a) * 0.4, 0.12, Math.sin(a) * 0.4));
 		}
 		pv(level, Dragons.FIRE_BLAST, c.add(0, 0.5, 0), new Vec3(0, 0.6, 0));
+		radial(level, Dragons.BIG_FLAME, new Vec3(c.x, Math.max(floorY(), Math.floor(c.y)), c.z), 8, 0.18, 0.0);
+		column(level, new Vec3(c.x, Math.max(floorY(), Math.floor(c.y)), c.z), b.big ? 3.5 : 2.5);
 		p(level, Dragons.MAGMA_CHUNK, c.add(0, 0.4, 0), 14, 0.3, 0.35);
 		p(level, Dragons.EMBER, c.add(0, 0.6, 0), 16, 0.6, 0.18);
 		p(level, Dragons.CINDER, c.add(0, 1.2, 0), 4, 0.7, 0.03);
@@ -438,7 +492,7 @@ public class Vorgrath extends DragonBoss {
 			push(e, c, 0.6, 0.35);
 		}
 		Vec3 ground = new Vec3(c.x, Math.max(floorY(), Math.floor(c.y)), c.z);
-		patches.add(new Patch(ground, b.big ? 2.4 : 1.8, level.getGameTime() + (phase() >= 2 ? 120 : 70)));
+		patch(level, ground, b.big ? 2.4 : 1.8, phase() >= 2 ? 120 : 70);
 	}
 
 	/** Sends a fire ring to nearby clients and starts its hit check. */
@@ -496,10 +550,17 @@ public class Vorgrath extends DragonBoss {
 					if (random.nextInt(4) == 0) p(level, ParticleTypes.LAVA, at, 1, 0.2, 0.0);
 				}
 			} else if (now < f.flareUntil) {
-				if (now == f.warnUntil) soundAt(level, Vec3.atCenterOf(f.blocks.get(f.blocks.size() / 2)), Dragons.VORGRATH_ERUPT, 4.0F, 0.7F);
-				if (now % 2 == 0) for (int i = 0; i < f.blocks.size(); i += 2) {
+				if (now == f.warnUntil) {
+					soundAt(level, Vec3.atCenterOf(f.blocks.get(f.blocks.size() / 2)), Dragons.VORGRATH_ERUPT, 4.0F, 0.7F);
+					for (int i = 0; i < f.blocks.size(); i++) {
+						BlockPos b = f.blocks.get(i).above();
+						DragonFireBlock.ignite(level, b, FISSURE_FLARE + random.nextInt(8));
+						if (i % 3 == 0) column(level, Vec3.atBottomCenterOf(b), 3.0 + random.nextDouble() * 1.5);
+					}
+				}
+				if (now % 3 == 0) for (int i = 0; i < f.blocks.size(); i += 2) {
 					Vec3 at = Vec3.atBottomCenterOf(f.blocks.get(i).above());
-					pv(level, Dragons.FIRE_BLAST, at.add(jitter(0.2, 0.0)), new Vec3(0, 0.35 + random.nextDouble() * 0.3, 0));
+					pv(level, Dragons.BIG_FLAME, at.add(jitter(0.2, 0.0)), new Vec3(0, 0.1 + random.nextDouble() * 0.1, 0));
 					if (random.nextInt(3) == 0) p(level, Dragons.EMBER, at.add(0, 1, 0), 2, 0.3, 0.08);
 				}
 				if (now % 8 == 0) {
@@ -554,6 +615,7 @@ public class Vorgrath extends DragonBoss {
 			double a = i * Mth.TWO_PI / n, cx = Math.cos(a), cz = Math.sin(a);
 			pv(level, Dragons.CINDER, new Vec3(c.x + cx * 0.8, c.y + 0.4, c.z + cz * 0.8), new Vec3(cx, 0.02, cz).scale(r * 0.06));
 			pv(level, Dragons.FIRE_BLAST, new Vec3(c.x + cx, c.y + 0.5, c.z + cz), new Vec3(cx, 0.05, cz).scale(r * 0.09));
+			pv(level, Dragons.FLAME, new Vec3(c.x + cx * 1.2, c.y, c.z + cz * 1.2), new Vec3(cx, 0.0, cz).scale(r * 0.07));
 		}
 		p(level, Dragons.MAGMA_CHUNK, c.add(0, 0.5, 0), (int) (r * 4), r * 0.25, 0.35);
 		p(level, BASALT_BITS, c.add(0, 0.4, 0), (int) (r * 5), r * 0.3, 0.25);
@@ -587,6 +649,7 @@ public class Vorgrath extends DragonBoss {
 			Vec3 from = mouth.add(random.nextGaussian() * 2, random.nextGaussian() * 1.5, random.nextGaussian() * 2);
 			pv(level, Dragons.EMBER, from, mouth.subtract(from).scale(0.1));
 		}
+		p(level, Dragons.FLAME, mouth.add(0, -0.4, 0), 1, 0.15, 0.0);
 		if (tickCount % 3 == 0) p(level, Dragons.FIRE_BLAST, mouth, 1, 0.1, 0.01);
 		if (tickCount % 5 == 0) p(level, Dragons.CINDER, mouth.add(0, 0.5, 0), 1, 0.2, 0.01);
 	}
@@ -605,6 +668,8 @@ public class Vorgrath extends DragonBoss {
 				for (LivingEntity e : near(level, position(), 9)) hit(level, e, 0, 1.0, 0.3, position());
 				Vec3 head = at(4.9, 7.8, 0);
 				for (int i = 0; i < 24; i++) pv(level, Dragons.FIRE_BLAST, head, forward().add(jitter(0.3, 0.2)).add(0, 0.7, 0).scale(0.7 + random.nextDouble() * 0.4));
+				column(level, head, 9.0);
+				radial(level, Dragons.BIG_FLAME, new Vec3(getX(), floorY(), getZ()), 18, 0.35, 0.0);
 				p(level, Dragons.EMBER, head, 40, 2.5, 0.12);
 				p(level, Dragons.CINDER, head.add(0, 2, 0), 8, 2.0, 0.04);
 			}
@@ -634,6 +699,7 @@ public class Vorgrath extends DragonBoss {
 					scorch(e, 60);
 				}
 				p(level, Dragons.FIRE_BLAST, jaw, 5, 0.3, 0.06);
+				p(level, Dragons.BIG_FLAME, jaw.add(0, -0.6, 0), 3, 0.3, 0.0);
 				p(level, Dragons.EMBER, jaw, 10, 0.4, 0.15);
 			}
 		}
@@ -651,6 +717,7 @@ public class Vorgrath extends DragonBoss {
 				double k = (t - 12) / 5.0, a = (-70 + k * 140) * Mth.DEG_TO_RAD, r = 5.5;
 				Vec3 tip = at(2 + Math.cos(a) * r, 1.2, Math.sin(a) * r);
 				p(level, Dragons.FIRE_BLAST, tip, 3, 0.3, 0.05);
+				p(level, Dragons.BIG_FLAME, tip.add(0, -1.2, 0), 2, 0.3, 0.0); // the burning claw rakes a trail of flame
 				p(level, Dragons.EMBER, tip, 5, 0.4, 0.12);
 			}
 			if (t == 16) {
@@ -684,6 +751,7 @@ public class Vorgrath extends DragonBoss {
 				if (t == 16) sound(level, Dragons.VORGRATH_WINGS, 3.0F, 0.65F);
 				Vec3 tip = at(-8, 1.0, 0);
 				p(level, Dragons.EMBER, tip, 6, 0.6, 0.15);
+				p(level, Dragons.FLAME, tip.add(0, -0.9, 0), 3, 0.6, 0.0);
 				p(level, Dragons.CINDER, tip.add(0, -0.4, 0), 1, 0.4, 0.03);
 				p(level, BASALT_BITS, tip.add(0, -0.8, 0), 3, 0.6, 0.1);
 				for (LivingEntity e : near(level, position().add(0, 1, 0), 9.5)) {
@@ -729,7 +797,7 @@ public class Vorgrath extends DragonBoss {
 				if (t % 6 == 0) {
 					BlockHitResult hit = level.clip(new ClipContext(mouth, mouth.add(dir.scale(20)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, Vorgrath.this));
 					if (hit.getType() == HitResult.Type.BLOCK)
-						patches.add(new Patch(hit.getLocation(), 1.8, level.getGameTime() + (phase() >= 2 ? 140 : 80)));
+						patch(level, hit.getLocation(), 1.8, phase() >= 2 ? 140 : 80);
 				}
 			}
 			if (t == 62) stopBreath();
@@ -800,7 +868,8 @@ public class Vorgrath extends DragonBoss {
 					p(level, BASALT_BITS, at(-1, 0.2, 0), 10, 1.5, 0.2);
 				}
 				p(level, Dragons.EMBER, at(0, 2, 0), 3, 1.5, 0.1);
-				if (t % 5 == 0 && t < STOP) patches.add(new Patch(new Vec3(getX(), floorY(), getZ()), 1.6, level.getGameTime() + 60));
+				p(level, Dragons.BIG_FLAME, at(-1 + random.nextDouble() * 4, 2.6, 0), 2, 0.8, 0.0);
+				if (t % 4 == 0 && t < STOP) patch(level, new Vec3(getX(), floorY(), getZ()), 1.6, 60);
 				Vec3 front = at(3.5, 1.2, 0);
 				for (LivingEntity e : near(level, front, 3.8)) {
 					if (!hitOnce.add(e)) continue;
@@ -859,6 +928,8 @@ public class Vorgrath extends DragonBoss {
 					scorch(e, 40);
 				}
 				radial(level, Dragons.FIRE_BLAST, position().add(0, 2.2, 0), 36, 0.9, 0.05);
+				radial(level, Dragons.BIG_FLAME, new Vec3(getX(), floorY(), getZ()), 24, 0.45, 0.0);
+				radial(level, Dragons.FLAME, new Vec3(getX(), floorY(), getZ()), 30, 0.7, 0.0);
 				radial(level, Dragons.CINDER, position().add(0, 0.6, 0), 20, 0.55, 0.02);
 				p(level, Dragons.EMBER, at(6.8, 3.7, 0), 30, 2.0, 0.15);
 			}
@@ -890,6 +961,7 @@ public class Vorgrath extends DragonBoss {
 				if (t % 2 == 0) level.sendParticles(Dragons.EMBER, true, true, center.x, floorY() + 4, center.z, 6, 20, 3, 20, 0.05);
 				if (t % 4 == 0) level.sendParticles(Dragons.CINDER, true, true, center.x, floorY() + 2, center.z, 3, 20, 1, 20, 0.02);
 				p(level, Dragons.FIRE_BLAST, position().add(0, 3, 0), 2, 3.0, 0.03);
+				p(level, Dragons.BIG_FLAME, position().add(0, 2, 0), 2, 2.5, 0.0);
 				// fireballs rain on the players
 				if (t >= 52 && t <= 100 && (t - 52) % 12 == 0) {
 					List<? extends LivingEntity> c = candidates(level);
@@ -903,6 +975,7 @@ public class Vorgrath extends DragonBoss {
 			if (t == 30) {
 				roar(level, 9.0F);
 				radial(level, Dragons.FIRE_BLAST, position().add(0, 3, 0), 48, 1.1, 0.0);
+				column(level, position().add(0, 4, 0), 10.0);
 				p(level, Dragons.EMBER, position(), 120, 6.0, 0.3);
 				p(level, FLASH, position().add(0, 3, 0), 1, 0, 0);
 			}
@@ -914,6 +987,7 @@ public class Vorgrath extends DragonBoss {
 				double left = 122 - t;
 				setDeltaMovement(d.scale(1.0 / left));
 				p(level, Dragons.FIRE_BLAST, position().add(0, 2, 0), 4, 1.2, 0.05);
+				p(level, Dragons.BIG_FLAME, position().add(0, 1, 0), 4, 1.5, 0.0);
 			}
 			if (t == 122) {
 				touchdown(level, 14);
@@ -924,6 +998,12 @@ public class Vorgrath extends DragonBoss {
 					scorch(e, 60);
 				}
 				openFissures(level, c);
+				// the crash sets the middle of the floor ablaze and throws up pillars of fire around her
+				patch(level, new Vec3(c.x, floorY(), c.z), 6.0, 100);
+				for (int i = 0; i < 10; i++) {
+					double a = i * Mth.TWO_PI / 10;
+					column(level, new Vec3(c.x + Math.cos(a) * 9, floorY(), c.z + Math.sin(a) * 9), 6.0);
+				}
 			}
 			if (t == 128) roar(level, 6.0F);
 		}
@@ -945,6 +1025,7 @@ public class Vorgrath extends DragonBoss {
 			soundAt(level, c, Dragons.VORGRATH_IMPACT, 4.0F, 0.6F);
 			soundAt(level, c, Dragons.VORGRATH_ERUPT, 3.0F, 0.8F);
 			radial(level, Dragons.FIRE_BLAST, c.add(0, 2, 0), 16, 0.7, 0.2);
+			column(level, c.add(0, -2, 0), 12.0);
 			p(level, Dragons.MAGMA_CHUNK, c.add(0, 3, 0), 30, 1.5, 0.45);
 			p(level, Dragons.EMBER, c.add(0, 3, 0), 30, 2.0, 0.2);
 			p(level, Dragons.CINDER, c.add(0, 4, 0), 8, 1.5, 0.05);
@@ -990,7 +1071,7 @@ public class Vorgrath extends DragonBoss {
 					Vec3 ground = new Vec3(mouth.x + forward().x * ahead, floorY(), mouth.z + forward().z * ahead);
 					if (t % 7 == 0) sound(level, Dragons.VORGRATH_BREATH, 3.0F, 0.9F);
 					if (t % 3 == 0) for (LivingEntity e : near(level, ground.add(0, 1, 0), 3.2)) burn(level, e, dmg(phase() >= 2 ? 4 : 3), 80);
-					if (t % 5 == 0) patches.add(new Patch(ground, 2.0, level.getGameTime() + (phase() >= 2 ? 160 : 90)));
+					if (t % 4 == 0) patch(level, ground, 2.0, phase() >= 2 ? 160 : 90);
 				}
 				if (t > 60) stopBreath();
 			}
@@ -1056,6 +1137,8 @@ public class Vorgrath extends DragonBoss {
 				setDeltaMovement(mark.subtract(position()).scale(1.0 / (IMPACT - t)));
 				// a falling star: wreathed in fire, trailing smoke
 				p(level, Dragons.FIRE_BLAST, position().add(0, 2.5, 0), 8, 1.3, 0.05);
+				p(level, Dragons.BIG_FLAME, position().add(0, 1.5, 0), 6, 1.8, 0.0);
+				p(level, Dragons.FIREBALL, at(4, 3, 0), 2, 1.0, 0.0);
 				p(level, Dragons.CINDER, position().add(0, 5, 0), 2, 1.5, 0.03);
 				p(level, Dragons.EMBER, position().add(0, 3, 0), 8, 1.5, 0.1);
 			}
@@ -1074,7 +1157,7 @@ public class Vorgrath extends DragonBoss {
 					pillars.add(new Pillar(new Vec3(c.x + Math.cos(a) * 8, floorY(), c.z + Math.sin(a) * 8), now + 6, dmg(7)));
 					if (phase() >= 2) pillars.add(new Pillar(new Vec3(c.x + Math.cos(a + 0.2) * 12, floorY(), c.z + Math.sin(a + 0.2) * 12), now + 14, dmg(7)));
 				}
-				patches.add(new Patch(new Vec3(c.x, floorY(), c.z), 4.5, now + (phase() >= 2 ? 120 : 70)));
+				patch(level, new Vec3(c.x, floorY(), c.z), 4.5, phase() >= 2 ? 120 : 70);
 			}
 			if (t > IMPACT && t < STUCK_UNTIL && t % 5 == 0) {
 				p(level, Dragons.CINDER, position().add(0, 1.5, 0), 2, 2.5, 0.03);
@@ -1190,6 +1273,7 @@ public class Vorgrath extends DragonBoss {
 		if (t % 4 == 0) {
 			Vec3 at = at(random.nextDouble() * 8 - 4, 1 + random.nextDouble() * 3, random.nextDouble() * 4 - 2);
 			p(level, Dragons.FIRE_BLAST, at, 3, 0.5, 0.05);
+			p(level, Dragons.BIG_FLAME, at.add(0, -0.8, 0), 3, 1.0, 0.0);
 			p(level, Dragons.EMBER, at, 10, 0.8, 0.12);
 			p(level, Dragons.CINDER, at.add(0, 1, 0), 2, 0.6, 0.03);
 			p(level, BASALT_BITS, at, 6, 0.6, 0.1);
@@ -1198,6 +1282,8 @@ public class Vorgrath extends DragonBoss {
 		if (t == DEATH_TICKS - 5) {
 			Vec3 c = position().add(0, 2, 0);
 			radial(level, Dragons.FIRE_BLAST, c, 48, 0.9, 0.12);
+			column(level, position(), 12.0);
+			radial(level, Dragons.BIG_FLAME, new Vec3(getX(), floorY(), getZ()), 24, 0.5, 0.0);
 			radial(level, Dragons.CINDER, position().add(0, 0.6, 0), 24, 0.5, 0.02);
 			p(level, Dragons.EMBER, c, 200, 3.0, 0.35);
 			p(level, Dragons.MAGMA_CHUNK, c, 60, 2.0, 0.4);

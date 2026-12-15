@@ -3,8 +3,11 @@ package net.season6.dragons.client;
 import net.fabricmc.fabric.api.client.particle.v1.ParticleProviderRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.particle.NoRenderParticle;
+import net.minecraft.client.particle.ParticleProvider;
 import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.client.particle.SpriteSet;
+import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import net.season6.dragons.Dragons;
@@ -14,7 +17,8 @@ import net.season6.dragons.Dragons;
  * <ul>
  * <li>{@link Blast}: a tongue of flame (breath, bursts, pillars). Leaves fast, brakes hard, swells and cools from
  * white-yellow through orange to a dark red, rising a little.</li>
- * <li>{@link Wall}: a short, low flame for fire on the ground (rings, burning patches).</li>
+ * <li>{@link Flame}: an upright, flickering tongue of flame (ground fire, rings, pillars, her body).</li>
+ * <li>{@link Fireball}: a glowing ball of fire (bombs, meteors); {@link Column}: a pillar of flame built from one packet.</li>
  * <li>{@link Ember}: a glowing spark that drifts up, flickers and goes out.</li>
  * <li>{@link Cinder}: dark smoke that rolls upward and spreads (lit by the world, not glowing).</li>
  * <li>{@link Chunk}: a lump of magma that flies, falls, lands and cools.</li>
@@ -29,7 +33,11 @@ public final class FireParticles {
 	public static void register() {
 		ParticleProviderRegistry reg = ParticleProviderRegistry.getInstance();
 		reg.register(Dragons.FIRE_BLAST, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Blast(l, x, y, z, xd, yd, zd, sprites));
-		reg.register(Dragons.FIRE_WALL, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Wall(l, x, y, z, xd, yd, zd, sprites));
+		reg.register(Dragons.FIRE_WALL, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Flame(l, x, y, z, xd, yd, zd, sprites, 0.32F, 0.5F));
+		reg.register(Dragons.FLAME, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Flame(l, x, y, z, xd, yd, zd, sprites, 0.45F, 0.3F));
+		reg.register(Dragons.BIG_FLAME, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Flame(l, x, y, z, xd, yd, zd, sprites, 0.95F, 0.55F));
+		reg.register(Dragons.FIREBALL, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Fireball(l, x, y, z, xd, yd, zd, sprites));
+		reg.register(Dragons.FIRE_COLUMN, (ParticleProvider<SimpleParticleType>) (t, l, x, y, z, xd, yd, zd, r) -> new Column(l, x, y, z, yd));
 		reg.register(Dragons.EMBER, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Ember(l, x, y, z, xd, yd, zd, sprites));
 		reg.register(Dragons.CINDER, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Cinder(l, x, y, z, xd, yd, zd, sprites));
 		reg.register(Dragons.MAGMA_CHUNK, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Chunk(l, x, y, z, xd, yd, zd, sprites));
@@ -134,20 +142,39 @@ public final class FireParticles {
 		}
 	}
 
-	public static class Wall extends Fire {
+	/**
+	 * An upright tongue of flame (turns only around the vertical axis, so it always stands up), its 8 frames played in
+	 * a loop; the base sits at the spawn point. Colours are in the texture (white-hot core, yellow, orange, red rim).
+	 */
+	public static class Flame extends Fire {
+		private final SpriteSet sprites;
 		private final float size;
+		private final int frame0;
 
-		Wall(ClientLevel level, double x, double y, double z, double xd, double yd, double zd, SpriteSet sprites) {
+		Flame(ClientLevel level, double x, double y, double z, double xd, double yd, double zd, SpriteSet sprites, float base, float spread) {
 			super(level, x, y, z, xd, yd, zd, sprites);
+			this.sprites = sprites;
 			this.hasPhysics = false;
-			this.friction = 0.85F;
-			this.gravity = -0.06F;
-			this.lifetime = 8 + random.nextInt(6);
-			this.size = 0.32F + random.nextFloat() * 0.22F;
-			this.quadSize = size * 0.5F;
-			this.roll = this.oRoll = (random.nextFloat() - 0.5F) * 0.5F;
+			this.friction = 0.9F;
+			this.gravity = -0.02F;
+			this.lifetime = 9 + random.nextInt(8);
+			this.size = base * (1.0F - spread * 0.5F + random.nextFloat() * spread);
+			this.frame0 = random.nextInt(8);
+			this.roll = this.oRoll = (random.nextFloat() - 0.5F) * 0.25F;
+			this.quadSize = size * 0.6F;
+			// the quad is centred on the particle: lift it so the flame stands on the spawn point
+			setPos(x, y + size * 0.85, z);
+			this.xo = this.x;
+			this.yo = this.y;
+			this.zo = this.z;
 			this.alpha = 0.0F;
-			heat(0.15F);
+			setColor(1.0F, 1.0F, 1.0F);
+			setSprite(sprites.get(frame0, 7));
+		}
+
+		@Override
+		public FacingCameraMode getFacingCameraMode() {
+			return FacingCameraMode.LOOKAT_Y;
 		}
 
 		@Override
@@ -155,14 +182,79 @@ public final class FireParticles {
 			super.tick();
 			if (removed) return;
 			float k = (float) age / lifetime;
-			quadSize = size * (0.5F + 0.5F * Mth.sin(Math.min(1.0F, k * 1.6F) * Mth.HALF_PI));
-			alpha = 0.95F * Math.min(1.0F, age / 1.5F) * (1.0F - k * k) * cameraFade(x, y, z, 1.0 + quadSize);
-			heat(0.15F + k * 0.8F);
+			quadSize = size * (k < 0.25F ? 0.6F + 1.6F * k : 1.0F - 0.35F * (k - 0.25F) / 0.75F);
+			alpha = Math.min(1.0F, age / 1.5F) * (k > 0.65F ? 1.0F - (k - 0.65F) / 0.35F : 1.0F) * cameraFade(x, y, z, 0.8 + quadSize);
+			// dims and reddens as it dies down
+			float c = 1.0F - 0.35F * k;
+			setColor(1.0F, c, c * 0.9F);
+			setSprite(sprites.get((frame0 + age / 2) % 8, 7));
 		}
 
 		@Override
 		public int getLightCoords(float partialTick) {
 			return FULL_BRIGHT;
+		}
+	}
+
+	/** A glowing ball of fire with a ragged corona; short-lived (a moving fireball spawns one a tick). */
+	public static class Fireball extends Fire {
+		private final SpriteSet sprites;
+		private final float size;
+
+		Fireball(ClientLevel level, double x, double y, double z, double xd, double yd, double zd, SpriteSet sprites) {
+			super(level, x, y, z, xd, yd, zd, sprites);
+			this.sprites = sprites;
+			this.hasPhysics = false;
+			this.friction = 0.8F;
+			this.gravity = 0.0F;
+			this.lifetime = 3 + random.nextInt(2);
+			this.size = 0.75F + random.nextFloat() * 0.35F;
+			this.quadSize = size;
+			this.spin = (random.nextFloat() - 0.5F) * 0.4F;
+			this.alpha = 1.0F;
+			setColor(1.0F, 1.0F, 1.0F);
+		}
+
+		@Override
+		public void tick() {
+			super.tick();
+			if (removed) return;
+			quadSize = size * (1.0F - 0.2F * age / lifetime);
+			alpha = cameraFade(x, y, z, 1.2 + quadSize);
+			setSprite(sprites.get(random.nextInt(4), 3));
+		}
+
+		@Override
+		public int getLightCoords(float partialTick) {
+			return FULL_BRIGHT;
+		}
+	}
+
+	/** Builds a pillar of flame (height = the particle's y speed, default 5) out of big flames over ~0.6 s. */
+	public static class Column extends NoRenderParticle {
+		private final double height;
+
+		Column(ClientLevel level, double x, double y, double z, double height) {
+			super(level, x, y, z);
+			this.height = height > 0.5 ? height : 5.0;
+			this.lifetime = 12;
+		}
+
+		@Override
+		public void tick() {
+			if (age++ >= lifetime) {
+				remove();
+				return;
+			}
+			double grow = Math.min(1.0, age / 4.0) * height;
+			for (int i = 0; i < 3; i++) {
+				double h = random.nextDouble() * grow * 0.85;
+				level.addParticle(Dragons.BIG_FLAME, true, true, x + (random.nextDouble() - 0.5) * 0.7, y + h, z + (random.nextDouble() - 0.5) * 0.7,
+						(random.nextDouble() - 0.5) * 0.04, 0.12 + random.nextDouble() * 0.12, (random.nextDouble() - 0.5) * 0.04);
+			}
+			level.addParticle(Dragons.FLAME, true, true, x + (random.nextDouble() - 0.5) * 1.2, y, z + (random.nextDouble() - 0.5) * 1.2, 0, 0.05, 0);
+			if (age % 2 == 0) level.addParticle(Dragons.EMBER, true, true, x, y + grow, z, (random.nextDouble() - 0.5) * 0.15, 0.2, (random.nextDouble() - 0.5) * 0.15);
+			if (age == 6) level.addParticle(Dragons.CINDER, true, true, x, y + grow + 0.5, z, 0, 0.06, 0);
 		}
 	}
 

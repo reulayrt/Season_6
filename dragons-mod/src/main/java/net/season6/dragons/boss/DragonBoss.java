@@ -62,6 +62,8 @@ public abstract class DragonBoss extends Monster {
 	// client
 	public final AnimationState actionAnim = new AnimationState();
 	public int clientAction;
+	/** Client: ticks the breath stream has been on (0 = off); the drawn jet grows out of the mouth over the first few. */
+	public int breathTicks;
 
 	protected Fight fight;
 	protected boolean standalone;
@@ -582,6 +584,12 @@ public abstract class DragonBoss extends Monster {
 	protected void onDeathStart(ServerLevel level) {}
 
 	protected void onDeathTick(ServerLevel level, int t) {}
+
+	@Override
+	public void tick() {
+		super.tick();
+		if (level().isClientSide()) breathTicks = breathState().x() > 0.0F ? breathTicks + 1 : 0;
+	}
 
 	@Override
 	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {

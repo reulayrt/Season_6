@@ -14,8 +14,8 @@
         "probability": 0.03
       }
     ],
-    "minecraft:visual/sky_color": "#3a4d66",
-    "minecraft:visual/fog_color": "#a8bfd6"
+    "minecraft:visual/sky_color": "#0a1324",
+    "minecraft:visual/fog_color": "#1b2b44"
   },
   "carvers": [],
   "downfall": 0,

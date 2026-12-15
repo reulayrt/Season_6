@@ -195,16 +195,67 @@ for (const dragon of [require('./glacius'), require('./vorgrath')]) {
 
 	// ---- fire particles (Vorgrath) ----
 
-	// fire blast: a ragged tongue of flame, bright in the middle; tinted from white-yellow to deep orange in game
+	// fire blast: a dense ball of flame with curling licks and a crisp edge, bright in the middle; tinted from white-yellow
+	// to deep orange in game
 	particle('fire_blast', 4, 32, (u, v, k) => {
-		const r = Math.hypot(u, v * 0.9);
-		const n = fbm(u * 2.2 + k * 9, v * 2.2 - k * 4, 140 + k);
-		const edge = 0.62 + 0.36 * n;
-		const body = 1 - sm(edge * 0.4, edge, r);
-		const core = 1 - sm(0.0, 0.5 + 0.2 * n, r);
-		const a = Math.min(1, body * (0.55 + 0.55 * n)) * (1 - sm(0.8, 0.97, r));
-		return [lerp3([255, 190, 120], [255, 255, 236], core), a];
+		const ang = Math.atan2(v, u), r = Math.hypot(u, v * 0.92);
+		const n = fbm(u * 2.4 + k * 9, v * 2.4 - k * 4, 140 + k);
+		// flame licks around the rim: the edge reaches out in tongues
+		const lick = vnoise(Math.cos(ang) * 2.2 + k * 5, Math.sin(ang) * 2.2 - k * 3, 150 + k);
+		const edge = 0.5 + 0.3 * n + 0.22 * lick;
+		const body = 1 - sm(edge - 0.07, edge, r);
+		// curls: brighter swirls inside the ball
+		const curl = Math.abs(vnoise(u * 3.4 + k * 2, v * 3.4, 160 + k) - 0.5) < 0.09 ? 1 : 0;
+		const core = Math.max(1 - sm(0.0, 0.42 + 0.2 * n, r), curl * 0.7 * (1 - sm(0.3, edge, r)));
+		const a = Math.min(1, body * (0.82 + 0.3 * n)) * (1 - sm(0.86, 0.99, r));
+		return [lerp3([255, 186, 110], [255, 255, 240], core), a];
 	});
+
+	// ---- defined fire: colours baked in (white-hot core, yellow, orange, red rim) ----
+	const heatColour = h => { // h 1 = white-hot, 0 = dark red rim
+		const stops = [[0, [150, 28, 8]], [0.18, [225, 70, 12]], [0.4, [255, 140, 26]], [0.62, [255, 204, 72]], [0.82, [255, 244, 176]], [1, [255, 255, 236]]];
+		h = Math.max(0, Math.min(1, h));
+		for (let i = 1; i < stops.length; i++) if (h <= stops[i][0]) {
+			const [a, ca] = stops[i - 1], [b, cb] = stops[i];
+			return lerp3(ca, cb, (h - a) / (b - a));
+		}
+		return stops[stops.length - 1][1];
+	};
+	// flame: an upright tongue of fire, base at the bottom, flickering tip; 8 frames played in a loop in game
+	particle('flame', 8, 32, (u, v, k) => {
+		const p = k / 8 * Math.PI * 2;
+		const h = (0.8 - v) / 1.72; // 0 base .. 1 tip
+		if (h < -0.1 || h > 1.08) return [[0, 0, 0], 0];
+		const sway = 0.13 * Math.pow(Math.max(0, h), 1.5) * Math.sin(p + h * 4.4) + 0.05 * h * Math.sin(2 * p + h * 9);
+		const bump = h < 0.24 ? Math.sqrt(Math.max(0, 1 - Math.pow((0.24 - h) / 0.32, 2))) : Math.pow(Math.max(0, (1.02 - h) / 0.78), 1.25);
+		const rag = 0.82 + 0.36 * vnoise(h * 7 - k * 1.7, u * 2 + k, 210);
+		let w = 0.56 * bump * rag;
+		let dist = w > 0.01 ? Math.abs(u - sway) / w : 9;
+		// a second, thinner tongue licking up beside the first, and a loose lick of flame above the tip
+		const side = Math.sin(p * 1 + 1.3) > 0 ? 1 : -1;
+		const h2 = h * 1.25 - 0.05, w2 = 0.24 * Math.sqrt(Math.max(0, 1 - Math.pow((h2 - 0.45) / 0.55, 2)));
+		if (w2 > 0.01) dist = Math.min(dist, Math.abs(u - sway - side * (0.28 + 0.1 * h)) / w2 * 1.05);
+		const lh = 0.86 + 0.14 * ((k * 3) % 8) / 8, lu = sway + 0.06 * Math.sin(p * 2);
+		const lick = Math.hypot((u - lu) / 0.09, (h - lh) / 0.07);
+		if (lick < 1) dist = Math.min(dist, lick + 0.2);
+		if (dist >= 1) return [[0, 0, 0], 0];
+		const heat = 1 - dist * 0.62 - Math.max(0, h) * 0.58 + 0.12 * (1 - Math.min(1, Math.abs(h - 0.15) * 3));
+		const a = (dist < 0.86 ? 1 : 0.6) * (1 - sm(0.9, 1.06, h));
+		return [heatColour(heat), a];
+	});
+	json(path.join(ASSETS, 'particles/big_flame.json'), { textures: Array.from({ length: 8 }, (_, k) => 'dragons:flame_' + k) });
+
+	// fireball: a glowing ball with a ragged corona of flame; 4 frames
+	particle('fireball', 4, 32, (u, v, k) => {
+		const ang = Math.atan2(v, u), r = Math.hypot(u, v);
+		const n = vnoise(Math.cos(ang) * 2.6 + k * 4, Math.sin(ang) * 2.6 + k * 2, 230 + k);
+		const edge = 0.55 + 0.36 * n;
+		if (r > edge) return [[0, 0, 0], 0];
+		const swirl = fbm(u * 3 + k, v * 3 - k, 240 + k);
+		const heat = 1.08 - (r / edge) * 0.9 + (swirl - 0.5) * 0.35;
+		return [heatColour(heat), r > edge - 0.08 ? 0.6 : 1];
+	});
+	console.log('defined fire particles');
 
 	// ember: a small glowing spark with a soft halo
 	particle('ember', 2, 16, (u, v, k) => {
@@ -245,9 +296,38 @@ for (const dragon of [require('./glacius'), require('./vorgrath')]) {
 		return [[255, 255, 255], Math.min(1, a)];
 	});
 	json(path.join(ASSETS, 'particles/fire_mark_locked.json'), { textures: ['dragons:fire_mark_0'] });
-	// fire wall: low ground flames (rings, burning ground) drawn with the fire blast frames
-	json(path.join(ASSETS, 'particles/fire_wall.json'), { textures: Array.from({ length: 4 }, (_, k) => 'dragons:fire_blast_' + k) });
+	// fire wall: low ground flames (rings, burning ground) drawn with the flame frames
+	json(path.join(ASSETS, 'particles/fire_wall.json'), { textures: Array.from({ length: 8 }, (_, k) => 'dragons:flame_' + k) });
 	console.log('fire particles');
+
+	// flame jet (Vorgrath's breath, drawn as a ribbon scrolling along the stream): u along the jet (tiles every 64 px),
+	// v across it; a white-hot core, ragged tongues of flame at the edges, streaks racing along
+	{
+		const W = 64, H = 32, img = png.create(W, H);
+		const per = (x, y, px, seed) => { // value noise periodic in x with period px cells
+			const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+			const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+			const val = (a, b) => hash3(((a % px) + px) % px, b, seed, 41);
+			const top = val(xi, yi) + (val(xi + 1, yi) - val(xi, yi)) * sx, bot = val(xi, yi + 1) + (val(xi + 1, yi + 1) - val(xi, yi + 1)) * sx;
+			return top + (bot - top) * sy;
+		};
+		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+			const s = (y + 0.5) / H * 2 - 1, side = s < 0 ? 0 : 1, t = Math.abs(s);
+			const xs = x / W; // 0..1 along one tile
+			// edge of the flame: tongues reaching out, different on each side
+			const edge = 0.5 + 0.32 * per(xs * 6, side * 7, 6, 250) + 0.16 * per(xs * 13, side * 7 + 3, 13, 251);
+			if (t > edge) { const o = (y * W + x) * 4; img.data[o + 3] = 0; continue; }
+			const streak = per(xs * 4, s * 5 + 20, 4, 252) * 0.6 + per(xs * 9, s * 9 + 40, 9, 253) * 0.4;
+			const heat = 1.05 - (t / edge) * 0.95 + (streak - 0.5) * 0.45;
+			const c = heatColour(heat);
+			const a = t > edge - 0.08 ? 0.55 : Math.min(1, 0.75 + heat * 0.4);
+			const o = (y * W + x) * 4;
+			img.data[o] = Math.round(c[0]); img.data[o + 1] = Math.round(c[1]); img.data[o + 2] = Math.round(c[2]);
+			img.data[o + 3] = Math.round(a * 255);
+		}
+		image(path.join(ASSETS, 'textures/entity/vorgrath/flame_jet.png'), img);
+	}
+	console.log('flame jet');
 }
 
 // ---- egg icons -----------------------------------------------------------------------------------------
