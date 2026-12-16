@@ -27,6 +27,8 @@ import net.season6.dragons.Dragons;
  */
 public final class FireParticles {
 	private static final int FULL_BRIGHT = 0xF000F0;
+	/** The fireball sprites, kept for {@link #flyingFireball} (made directly, not through the particle provider). */
+	private static SpriteSet fireballSprites;
 
 	private FireParticles() {}
 
@@ -36,7 +38,10 @@ public final class FireParticles {
 		reg.register(Dragons.FIRE_WALL, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Flame(l, x, y, z, xd, yd, zd, sprites, 0.32F, 0.5F));
 		reg.register(Dragons.FLAME, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Flame(l, x, y, z, xd, yd, zd, sprites, 0.45F, 0.3F));
 		reg.register(Dragons.BIG_FLAME, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Flame(l, x, y, z, xd, yd, zd, sprites, 0.95F, 0.55F));
-		reg.register(Dragons.FIREBALL, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Fireball(l, x, y, z, xd, yd, zd, sprites));
+		reg.register(Dragons.FIREBALL, sprites -> {
+			fireballSprites = sprites;
+			return (t, l, x, y, z, xd, yd, zd, r) -> new Fireball(l, x, y, z, xd, yd, zd, sprites);
+		});
 		reg.register(Dragons.FIRE_COLUMN, (ParticleProvider<SimpleParticleType>) (t, l, x, y, z, xd, yd, zd, r) -> new Column(l, x, y, z, yd));
 		reg.register(Dragons.EMBER, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Ember(l, x, y, z, xd, yd, zd, sprites));
 		reg.register(Dragons.CINDER, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Cinder(l, x, y, z, xd, yd, zd, sprites));
@@ -196,10 +201,22 @@ public final class FireParticles {
 		}
 	}
 
-	/** A glowing ball of fire with a ragged corona; short-lived (a moving fireball spawns one a tick). */
+	/**
+	 * The head of a flying fireball ({@link Shots}): one particle for the whole flight that moves itself along the same
+	 * arc as the server's (gravity, then move, no drag), so it is drawn smoothly between ticks. The tracker removes it
+	 * when the fireball hits something. Null until the particle sprites are loaded.
+	 */
+	public static Fireball flyingFireball(ClientLevel level, double x, double y, double z, double xd, double yd, double zd, double gravity, int life, boolean big) {
+		if (fireballSprites == null) return null;
+		return new Fireball(level, x, y, z, xd, yd, zd, fireballSprites).fly(gravity, life, big);
+	}
+
+	/** A glowing ball of fire with a ragged corona: short-lived (a fireball's trail), or a flying fireball's head. */
 	public static class Fireball extends Fire {
 		private final SpriteSet sprites;
-		private final float size;
+		private float size;
+		/** A flying head: keeps its size and changes frame every other tick. */
+		private boolean steady;
 
 		Fireball(ClientLevel level, double x, double y, double z, double xd, double yd, double zd, SpriteSet sprites) {
 			super(level, x, y, z, xd, yd, zd, sprites);
@@ -215,13 +232,28 @@ public final class FireParticles {
 			setColor(1.0F, 1.0F, 1.0F);
 		}
 
+		private Fireball fly(double g, int life, boolean big) {
+			friction = 1.0F;
+			gravity = (float) (g / 0.04); // Particle.tick: yd -= 0.04 * gravity, then move
+			lifetime = life;
+			size = big ? 1.4F : 1.0F;
+			quadSize = size;
+			steady = true;
+			return this;
+		}
+
 		@Override
 		public void tick() {
 			super.tick();
 			if (removed) return;
-			quadSize = size * (1.0F - 0.2F * age / lifetime);
+			if (steady) {
+				quadSize = size;
+				if (age % 2 == 0) setSprite(sprites.get(age / 2 % 4, 3));
+			} else {
+				quadSize = size * (1.0F - 0.2F * age / lifetime);
+				setSprite(sprites.get(random.nextInt(4), 3));
+			}
 			alpha = cameraFade(x, y, z, 1.2 + quadSize);
-			setSprite(sprites.get(random.nextInt(4), 3));
 		}
 
 		@Override

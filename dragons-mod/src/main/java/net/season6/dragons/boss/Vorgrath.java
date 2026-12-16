@@ -39,11 +39,13 @@ import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.season6.dragons.DragonKind;
 import net.season6.dragons.Dragons;
 import net.season6.dragons.arena.AshArena;
 import net.season6.dragons.block.DragonFireBlock;
 import net.season6.dragons.block.FogGateBlock;
 import net.season6.dragons.net.FireRingPayload;
+import net.season6.dragons.net.ShotPayload;
 
 /**
  * Vorgrath, the Ashen Tyrant. Heavier and more aggressive than Glacius, and her fire lingers on the ground.
@@ -94,9 +96,20 @@ public class Vorgrath extends DragonBoss {
 	private static final double ORBIT_UP = 22.0, ORBIT_R = 30.0, CLING_UP = 19.5;
 	/** Ticks of fighting on the ground between two sky sieges (phase 1 / 2), and from waking to the first. */
 	private static final int SIEGE_GAP = 380, SIEGE_GAP_2 = 280, FIRST_SIEGE = 400;
-	/** Lava surges (phase 2): ticks between two, warning, lava, cooling crust; how far out from the centre they reach. */
-	private static final int SURGE_GAP = 140, SURGE_WARN = 40, SURGE_LAVA = 180, SURGE_COOL = 30;
+	/** Health multiplier ({@link #healthMult}). */
+	public static final float HEALTH_MULT = 2.5F;
+	/**
+	 * Magma eruptions (phase 2): ticks between two, warning (the floor glows); the phase change's lava flood: lava,
+	 * cooling crust; how far out from the centre either reaches.
+	 */
+	private static final int SURGE_GAP = 140, SURGE_WARN = 40, SURGE_COOL = 30;
 	private static final double SURGE_MAX_R = 39.0;
+	/** Eruptions: damage (base), how fast they throw players up (blocks a tick: ~7 blocks high) and out. */
+	private static final float ERUPT_DAMAGE = 6.0F;
+	private static final double ERUPT_LIFT = 1.0, ERUPT_PUSH = 0.3;
+	/** Eruptions blow lava holes into the floor: at most this many open at once, this far apart, kept this far from players. */
+	private static final int MAX_HOLES = 20;
+	private static final double HOLE_GAP = 6.0, HOLE_CLEAR = 2.5;
 
 	private final List<Move> phase1 = new ArrayList<>(), phase2 = new ArrayList<>();
 	private final Move wake = new Wake(), phaseChange = new PhaseChange();
@@ -135,6 +148,8 @@ public class Vorgrath extends DragonBoss {
 		long warnUntil, flareUntil;
 	}
 	private static final double BOMB_GRAVITY = 0.04, BOMB_SPEED = 0.85;
+	/** A fireball still flying after this many ticks bursts where it is. */
+	private static final int BOMB_LIFE = 100;
 	public static final double WAVE_SPEED = 0.45, WAVE_MAX = 30;
 	private static final int FISSURE_WARN = 30, FISSURE_FLARE = 34;
 
@@ -147,16 +162,22 @@ public class Vorgrath extends DragonBoss {
 	/** Blocks the fissures replaced, put back when she goes (the arena is rebuilt anyway; test bosses fight in the world). */
 	private final Map<BlockPos, BlockState> replaced = new LinkedHashMap<>();
 	private long nextFlare;
-	/** A pool of lava welling up through the floor: glowing crust (get off), lava, a cooling crust, then the floor again. */
+	/**
+	 * The floor heating up: a glowing crust (get off), then either a pool of lava, a cooling crust and the floor again
+	 * (the phase change's flood) or, for an {@code erupt}ion (phase 2), a blast of fire and magma straight up.
+	 */
 	private static final class Surge {
 		final Vec3 c;
+		final double r;
 		final Map<BlockPos, BlockState> cells = new LinkedHashMap<>();
 		final long floodAt, coolAt, endAt;
-		boolean flooded, cooled;
-		Surge(Vec3 c, long floodAt, long coolAt, long endAt) { this.c = c; this.floodAt = floodAt; this.coolAt = coolAt; this.endAt = endAt; }
+		boolean flooded, cooled, erupt;
+		Surge(Vec3 c, double r, long floodAt, long coolAt, long endAt) { this.c = c; this.r = r; this.floodAt = floodAt; this.coolAt = coolAt; this.endAt = endAt; }
 	}
 	private final List<Surge> surges = new ArrayList<>();
 	private long nextSurge;
+	/** Lava holes the eruptions blew into the floor (the top block of each; filled ones are dropped when counting). */
+	private final List<BlockPos> holes = new ArrayList<>();
 
 	public Vorgrath(EntityType<? extends DragonBoss> type, Level level) {
 		super(type, level);
@@ -200,6 +221,12 @@ public class Vorgrath extends DragonBoss {
 	@Override
 	protected float damageMult() {
 		return phase() >= 2 ? 1.4F : 1.2F;
+	}
+
+	/** An end-game fight: 2,500 health (Logan, 1.5.0: Protection IV netherite + Sharpness V chipped through 1,000 too easily). */
+	@Override
+	protected float healthMult() {
+		return HEALTH_MULT;
 	}
 
 	@Override
@@ -269,11 +296,15 @@ public class Vorgrath extends DragonBoss {
 		DragonFireBlock.igniteDisc(level, at, r, ticks, random);
 	}
 
+	/** Throws e up at {@code vy} (see {@link DragonBoss#fling}: pillars or flares landing together don't stack). */
+	private static void lift(LivingEntity e, double vy) {
+		fling(e, 0, vy, 0);
+	}
+
 	private void push(LivingEntity e, Vec3 from, double push, double lift) {
 		Vec3 d = new Vec3(e.getX() - from.x, 0, e.getZ() - from.z);
 		d = d.lengthSqr() < 1.0E-4 ? forward() : d.normalize();
-		e.push(d.x * push, lift, d.z * push);
-		e.hurtMarked = true;
+		fling(e, d.x * push, lift, d.z * push);
 	}
 
 	// --- sounds ------------------------------------------------------------------------------------------------
@@ -492,18 +523,13 @@ public class Vorgrath extends DragonBoss {
 			if (hit.getType() != HitResult.Type.MISS) burst = hit.getLocation();
 			for (LivingEntity e : candidates(level))
 				if (burst == null && e.getBoundingBox().inflate(0.5).clip(b.pos, next).isPresent()) burst = e.position().add(0, 0.6, 0);
-			if (burst == null && b.age > 100) burst = b.pos;
+			if (burst == null && b.age > BOMB_LIFE) burst = b.pos;
 			if (burst != null) {
 				it.remove();
 				bombBurst(level, burst, b);
 				continue;
 			}
-			b.pos = next;
-			// a blazing ball of fire trailing flame and smoke
-			p(level, Dragons.FIREBALL, b.pos, b.big ? 2 : 1, b.big ? 0.12 : 0.05, 0.0);
-			p(level, Dragons.FIRE_BLAST, b.pos.subtract(b.vel.scale(0.5)), b.big ? 2 : 1, 0.15, 0.02);
-			p(level, Dragons.EMBER, b.pos, 2, 0.25, 0.03);
-			if (b.age % 2 == 0) pv(level, Dragons.CINDER, b.pos, b.vel.scale(-0.05).add(0, 0.03, 0));
+			b.pos = next; // clients fly and draw it themselves (ShotPayload, sent at launch)
 		}
 		for (Iterator<Wave> it = waves.iterator(); it.hasNext(); ) {
 			Wave w = it.next();
@@ -524,13 +550,14 @@ public class Vorgrath extends DragonBoss {
 			}
 		}
 		tickFissures(level, now);
-		// phase 2: the floor floods under the players again and again
+		// phase 2: the floor erupts under the players again and again
 		if (phase() >= 2 && current != phaseChange && !isDeadOrDying() && now >= nextSurge) {
 			List<? extends LivingEntity> c = candidates(level);
 			if (!c.isEmpty() && surges.size() < 3) {
 				LivingEntity e = c.get(random.nextInt(c.size()));
 				double a = random.nextDouble() * Mth.TWO_PI, off = random.nextDouble() * 3.0;
-				surge(level, new Vec3(e.getX() + Math.cos(a) * off, floorY(), e.getZ() + Math.sin(a) * off), 4.0 + random.nextDouble() * 2.0, SURGE_WARN, SURGE_LAVA);
+				Surge sg = surge(level, new Vec3(e.getX() + Math.cos(a) * off, floorY(), e.getZ() + Math.sin(a) * off), 4.0 + random.nextDouble() * 2.0, SURGE_WARN, 0);
+				if (sg != null) sg.erupt = true;
 			}
 			nextSurge = now + SURGE_GAP + random.nextInt(80);
 		}
@@ -540,13 +567,14 @@ public class Vorgrath extends DragonBoss {
 	// --- lava surges -------------------------------------------------------------------------------------------------
 
 	/**
-	 * Lava wells up through the floor around c: the floor turns to glowing magma (warning for {@code warn} ticks), then
-	 * to lava (flush with the floor, a block deep) for {@code lava} ticks, then a cooling crust, then the floor again.
-	 * Pillars and the gate are left alone; the floor blocks are put back exactly.
+	 * The floor heats up around c: it turns to glowing magma (warning for {@code warn} ticks), then to lava (flush with
+	 * the floor, a block deep) for {@code lava} ticks, then a cooling crust, then the floor again (or it erupts: set
+	 * {@link Surge#erupt} on the result). Pillars, the gate and anything built on the floor are left alone; the floor
+	 * blocks are put back exactly. Null if there was no floor to heat.
 	 */
-	private void surge(ServerLevel level, Vec3 c, double r, int warn, int lava) {
+	private Surge surge(ServerLevel level, Vec3 c, double r, int warn, int lava) {
 		long now = level.getGameTime();
-		Surge sg = new Surge(c, now + warn, now + warn + lava, now + warn + lava + SURGE_COOL);
+		Surge sg = new Surge(c, r, now + warn, now + warn + lava, now + warn + lava + SURGE_COOL);
 		int y = Mth.floor(floorY()) - 1;
 		Vec3 h = home();
 		int rr = (int) Math.ceil(r + 1);
@@ -564,12 +592,13 @@ public class Vorgrath extends DragonBoss {
 				sg.cells.put(pos.immutable(), was);
 			}
 		}
-		if (sg.cells.isEmpty()) return;
+		if (sg.cells.isEmpty()) return null;
 		surges.add(sg);
 		for (Map.Entry<BlockPos, BlockState> en : sg.cells.entrySet())
 			if (!en.getValue().isAir()) level.setBlock(en.getKey(), MAGMA, Block.UPDATE_CLIENTS);
 		soundAt(level, c, Dragons.VORGRATH_LAVA, 3.0F, 0.5F);
 		soundAt(level, c, SoundEvents.LAVA_AMBIENT, 2.0F, 0.6F);
+		return sg;
 	}
 
 	private boolean inAnySurge(BlockPos pos) {
@@ -596,7 +625,18 @@ public class Vorgrath extends DragonBoss {
 						if (random.nextInt(5) == 0) p(level, ParticleTypes.LAVA, at, 1, 0.2, 0.0);
 					}
 				}
+				if (sg.erupt && now % 3 == 0) {
+					// a ring of marks round the edge (seen over anything built), white-gold just before it blows
+					long left = sg.floodAt - now;
+					ring(level, new Vec3(sg.c.x, floorY(), sg.c.z), sg.r + 0.5, (int) (sg.r * 5), left <= 12 ? WARN_LOCKED : WARN);
+					if (left <= 12) p(level, Dragons.EMBER, new Vec3(sg.c.x, floorY() + 0.3, sg.c.z), 6, sg.r * 0.4, 0.12);
+				}
 				if ((sg.floodAt - now) % 15 == 0) soundAt(level, sg.c, Dragons.VORGRATH_LAVA, 2.5F, 0.55F + (float) (sg.floodAt - now) * 0.004F);
+				continue;
+			}
+			if (sg.erupt) {
+				erupt(level, sg);
+				it.remove();
 				continue;
 			}
 			if (!sg.flooded) {
@@ -634,6 +674,93 @@ public class Vorgrath extends DragonBoss {
 		}
 	}
 
+	/**
+	 * The glowing floor blows (phase 2): fire and magma blast straight up out of it, anyone on it is burnt and thrown
+	 * into the air (about 7 blocks), and the floor comes back at once, with a lava hole or two blown into it.
+	 */
+	private void erupt(ServerLevel level, Surge sg) {
+		Vec3 c = new Vec3(sg.c.x, floorY(), sg.c.z);
+		restore(level, sg);
+		if (DragonKind.isArena(level)) blowHoles(level, sg); // a test boss in the world leaves the ground alone
+		// pillars of flame across the whole patch, magma flung high, a burst of sparks and smoke
+		column(level, c, 9.0);
+		int n = 5 + (int) sg.r;
+		for (int i = 0; i < n; i++) {
+			double a = i * Mth.TWO_PI / n + random.nextDouble() * 0.6, rr = sg.r * (0.35 + random.nextDouble() * 0.55);
+			column(level, c.add(Math.cos(a) * rr, 0, Math.sin(a) * rr), 4.5 + random.nextDouble() * 3.0);
+		}
+		for (int i = 0; i < 22; i++)
+			pv(level, Dragons.FIRE_BLAST, c.add(jitter(sg.r * 0.55, 0.0)).add(0, 0.3, 0), new Vec3(random.nextGaussian() * 0.06, 0.55 + random.nextDouble() * 0.55, random.nextGaussian() * 0.06));
+		for (int i = 0; i < 24; i++)
+			pv(level, Dragons.MAGMA_CHUNK, c.add(jitter(sg.r * 0.5, 0.0)).add(0, 0.5, 0), new Vec3(random.nextGaussian() * 0.2, 0.6 + random.nextDouble() * 0.55, random.nextGaussian() * 0.2));
+		p(level, ParticleTypes.LAVA, c.add(0, 0.5, 0), 30, sg.r * 0.5, 0.0);
+		p(level, Dragons.EMBER, c.add(0, 2.0, 0), 36, sg.r * 0.5, 0.3);
+		p(level, Dragons.CINDER, c.add(0, 7.0, 0), 8, sg.r * 0.4, 0.05);
+		p(level, MAGMA_BITS, c.add(0, 0.4, 0), 40, sg.r * 0.5, 0.35);
+		p(level, FLASH, c.add(0, 1.0, 0), 1, 0.0, 0.0);
+		soundAt(level, c, Dragons.VORGRATH_ERUPT, 4.0F, 0.75F);
+		soundAt(level, c, SoundEvents.GENERIC_EXPLODE.value(), 3.0F, 0.55F);
+		soundAt(level, c, SoundEvents.LAVA_POP, 3.0F, 0.5F);
+		// scorched for a moment (looks only)
+		DragonFireBlock.igniteDisc(level, c, sg.r * 0.6, 30, random);
+		for (LivingEntity e : candidates(level)) {
+			double dx = e.getX() - c.x, dz = e.getZ() - c.z, d = Math.sqrt(dx * dx + dz * dz);
+			if (d > sg.r + 0.8 || e.getY() < c.y - 2.5 || e.getY() > c.y + 3.0) continue; // down in a crack or hole too: thrown out
+			burn(level, e, dmg(ERUPT_DAMAGE), 80);
+			// blown out of a crack or hole: put on the floor first, or its walls stop the sideways throw and you drop back in
+			if (e.getY() < c.y - 0.1) e.teleportTo(e.getX(), c.y + 0.05, e.getZ());
+			double ox = d < 0.01 ? 0 : dx / d * ERUPT_PUSH, oz = d < 0.01 ? 0 : dz / d * ERUPT_PUSH;
+			e.setDeltaMovement(e.getDeltaMovement().x * 0.2 + ox, ERUPT_LIFT, e.getDeltaMovement().z * 0.2 + oz);
+			throwNow(e);
+		}
+	}
+
+	/**
+	 * One or two small lava holes in the patch the eruption blew (lava a block down, like the cracks): never next to a
+	 * player (nobody is thrown up and lands in one), {@link #HOLE_GAP} apart, at most {@link #MAX_HOLES} open. Players'
+	 * own floor blocks (filled cracks and holes) blow open too.
+	 */
+	private void blowHoles(ServerLevel level, Surge sg) {
+		holes.removeIf(h -> !level.getBlockState(h).isAir()); // filled in again
+		List<BlockPos> cells = new ArrayList<>();
+		for (Map.Entry<BlockPos, BlockState> en : sg.cells.entrySet()) if (!en.getValue().isAir()) cells.add(en.getKey());
+		java.util.Collections.shuffle(cells, new java.util.Random(random.nextLong()));
+		int want = random.nextInt(3) == 0 ? 2 : 1;
+		for (BlockPos p : cells) {
+			if (want == 0 || holes.size() >= MAX_HOLES) break;
+			if (!clearForHole(level, p)) continue;
+			hole(level, p);
+			int extra = random.nextInt(4); // 1-4 blocks
+			for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL.shuffledCopy(random)) {
+				if (extra == 0) break;
+				BlockPos q = p.relative(d);
+				if (sg.cells.containsKey(q) && !sg.cells.get(q).isAir() && clearForHole(level, q)) {
+					hole(level, q);
+					extra--;
+				}
+			}
+			holes.add(p);
+			want--;
+		}
+	}
+
+	private boolean clearForHole(ServerLevel level, BlockPos p) {
+		Vec3 at = Vec3.atBottomCenterOf(p);
+		for (BlockPos h : holes) if (h.distSqr(p) < HOLE_GAP * HOLE_GAP) return false;
+		for (LivingEntity e : candidates(level)) {
+			double dx = e.getX() - at.x, dz = e.getZ() - at.z;
+			if (dx * dx + dz * dz < HOLE_CLEAR * HOLE_CLEAR) return false;
+		}
+		return level.getBlockState(p.above()).isAir() || level.getBlockState(p.above()).getBlock() instanceof DragonFireBlock;
+	}
+
+	/** A one-block hole: the floor block gone, lava a block down (stays until the arena is rebuilt, or players fill it). */
+	private void hole(ServerLevel level, BlockPos top) {
+		level.setBlock(top, AIR, Block.UPDATE_ALL);
+		level.setBlock(top.below(), LAVA, Block.UPDATE_ALL);
+		p(level, Dragons.FIRE_BLAST, Vec3.atCenterOf(top), 3, 0.3, 0.1);
+	}
+
 	/** The crust breaks: lava, a burst of fire in the middle, anyone still on it is burnt and thrown up. */
 	private void flood(ServerLevel level, Surge sg) {
 		for (BlockPos p : sg.cells.keySet()) {
@@ -651,8 +778,7 @@ public class Vorgrath extends DragonBoss {
 		for (LivingEntity e : candidates(level)) {
 			if (!sg.cells.containsKey(BlockPos.containing(e.getX(), floorY() - 0.5, e.getZ())) || e.getY() > floorY() + 1.5) continue;
 			burn(level, e, dmg(6), 100);
-			e.push(0, 0.55, 0);
-			e.hurtMarked = true;
+			lift(e, 0.55);
 		}
 	}
 
@@ -708,8 +834,7 @@ public class Vorgrath extends DragonBoss {
 		p(level, BASALT_BITS, at.add(0, 0.3, 0), 6, 0.4, 0.15);
 		for (LivingEntity e : near(level, at.add(0, 0.9, 0), 1.6)) {
 			burn(level, e, damage, 60);
-			e.push(0, 0.85, 0);
-			e.hurtMarked = true;
+			lift(e, 0.85);
 		}
 	}
 
@@ -724,6 +849,10 @@ public class Vorgrath extends DragonBoss {
 		int ticks = Math.max(10, (int) Math.ceil(horiz / BOMB_SPEED));
 		Vec3 v = new Vec3(d.x / ticks, (d.y + BOMB_GRAVITY * ticks * (ticks + 1) / 2.0) / ticks, d.z / ticks);
 		bombs.add(new Bomb(from, v, aim, damage, big));
+		// one packet: each client flies the fireball along the same arc (smooth, no gaps between particle packets)
+		ShotPayload shot = new ShotPayload(from.x, from.y, from.z, v.x, v.y, v.z, (float) BOMB_GRAVITY, BOMB_LIFE, big);
+		for (ServerPlayer pl : level.players())
+			if (pl.distanceToSqr(from) < 160 * 160 && ServerPlayNetworking.canSend(pl, ShotPayload.TYPE)) ServerPlayNetworking.send(pl, shot);
 		p(level, Dragons.FIRE_BLAST, from, 8, 0.3, 0.12);
 		p(level, Dragons.EMBER, from, 8, 0.4, 0.1);
 	}
@@ -831,8 +960,7 @@ public class Vorgrath extends DragonBoss {
 							double dx = e.getX() - (b.getX() + 0.5), dz = e.getZ() - (b.getZ() + 0.5);
 							if (dx * dx + dz * dz < 1.3 * 1.3) {
 								burn(level, e, dmg(6), 60);
-								e.push(0, 0.5, 0);
-								e.hurtMarked = true;
+								lift(e, 0.5);
 								break;
 							}
 						}

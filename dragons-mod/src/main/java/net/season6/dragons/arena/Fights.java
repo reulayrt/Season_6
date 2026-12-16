@@ -130,14 +130,14 @@ public final class Fights {
 		}
 	}
 
-	/** Survival players can't place blocks or empty buckets in an arena (like adventure mode); restored outside. */
+	/**
+	 * Survival players build in arenas since 1.5.0 (where: {@link ArenaRules}). Up to 1.4.0 arenas took their build
+	 * right away like adventure mode; this gives it back to anyone still saved without it.
+	 */
 	private static void buildRights(ServerPlayer p) {
-		if (p.gameMode.getGameModeForPlayer() != net.minecraft.world.level.GameType.SURVIVAL) return;
-		boolean arena = DragonKind.isArena(p.level());
-		if (arena == p.getAbilities().mayBuild) {
-			p.getAbilities().mayBuild = !arena;
-			p.onUpdateAbilities();
-		}
+		if (p.gameMode.getGameModeForPlayer() != net.minecraft.world.level.GameType.SURVIVAL || p.getAbilities().mayBuild) return;
+		p.getAbilities().mayBuild = true;
+		p.onUpdateAbilities();
 	}
 
 	static void remove(Fight f) {

@@ -112,6 +112,15 @@ public class FrostArena implements ArenaLayout {
 		}
 	}
 
+	@Override
+	public BlockState original(BlockPos o, BlockPos pos) {
+		int i = pos.getY() - (o.getY() - Y_BELOW);
+		if (i < 0 || i >= Y_BELOW + Y_ABOVE) return AIR;
+		BlockState[] col = new BlockState[Y_BELOW + Y_ABOVE];
+		column(pos.getX() - o.getX(), pos.getZ() - o.getZ(), col);
+		return col[i];
+	}
+
 	/** Fills one column, index 0 = y0 - Y_BELOW. */
 	private void column(int dx, int dz, BlockState[] col) {
 		java.util.Arrays.fill(col, AIR);

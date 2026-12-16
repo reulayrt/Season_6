@@ -34,6 +34,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
@@ -54,6 +55,7 @@ import net.season6.dragons.boss.Glacius;
 import net.season6.dragons.boss.Vorgrath;
 import net.season6.dragons.item.DragonEggItem;
 import net.season6.dragons.net.FireRingPayload;
+import net.season6.dragons.net.ShotPayload;
 import net.season6.dragons.net.MusicPayload;
 import net.season6.dragons.world.LairRegistry;
 
@@ -183,6 +185,7 @@ public class Dragons implements ModInitializer {
 		LairRegistry.init();
 		PayloadTypeRegistry.clientboundPlay().register(MusicPayload.TYPE, MusicPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(FireRingPayload.TYPE, FireRingPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(ShotPayload.TYPE, ShotPayload.CODEC);
 
 		ServerTickEvents.END_SERVER_TICK.register(Fights::tick);
 		ServerLivingEntityEvents.ALLOW_DEATH.register((entity, src, amount) -> !(entity instanceof ServerPlayer p) || Fights.allowDeath(p));
@@ -190,6 +193,9 @@ public class Dragons implements ModInitializer {
 				!(entity instanceof Player p && PlayerState.isDowned(p)) || src.is(DamageTypes.GENERIC_KILL));
 		AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) -> PlayerState.isDowned(player) ? InteractionResult.FAIL : InteractionResult.PASS);
 		UseItemCallback.EVENT.register((player, level, hand) -> PlayerState.isDowned(player) ? InteractionResult.FAIL : InteractionResult.PASS);
+		// no buckets in an arena (survival): no water on her fire, no scooping the cracks' lava, no lava walls
+		UseItemCallback.EVENT.register((player, level, hand) -> !player.isCreative() && !player.isSpectator() && DragonKind.isArena(level)
+				&& player.getItemInHand(hand).getItem() instanceof BucketItem ? InteractionResult.FAIL : InteractionResult.PASS);
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> PlayerState.isDowned(player) ? InteractionResult.FAIL : InteractionResult.PASS);
 		UseEntityCallback.EVENT.register((player, level, hand, entity, hit) -> PlayerState.isDowned(player) ? InteractionResult.FAIL : InteractionResult.PASS);
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> Fights.onJoin(handler.player));

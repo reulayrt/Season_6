@@ -11,9 +11,13 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.season6.dragons.DragonKind;
+import net.season6.dragons.arena.ArenaRules;
 import net.season6.dragons.arena.PlayerState;
 
-/** Downed players crawl (both sides, from the synced attachment); nobody but creative players breaks blocks in an arena. */
+/**
+ * Downed players crawl (both sides, from the synced attachment). In an arena survival players only break the floor and
+ * what was built on it ({@link ArenaRules}; both sides, so the client doesn't predict breaks the server refuses).
+ */
 @Mixin(Player.class)
 abstract class PlayerMixin {
 	@Inject(method = "getDesiredPose", at = @At("HEAD"), cancellable = true)
@@ -23,6 +27,7 @@ abstract class PlayerMixin {
 
 	@Inject(method = "blockActionRestricted", at = @At("HEAD"), cancellable = true)
 	private void dragons$arenaRestricted(Level level, BlockPos pos, GameType type, CallbackInfoReturnable<Boolean> cir) {
-		if (type != GameType.CREATIVE && type != GameType.SPECTATOR && DragonKind.isArena(level)) cir.setReturnValue(true);
+		if (type == GameType.CREATIVE || type == GameType.SPECTATOR || !DragonKind.isArena(level)) return;
+		if (type != GameType.SURVIVAL || !ArenaRules.mayBreak(level, pos)) cir.setReturnValue(true);
 	}
 }

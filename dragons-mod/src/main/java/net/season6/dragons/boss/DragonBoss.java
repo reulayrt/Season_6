@@ -5,13 +5,16 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
@@ -29,10 +32,13 @@ import net.minecraft.world.entity.ai.control.LookControl;
 import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.season6.dragons.DragonKind;
+import net.season6.dragons.arena.ArenaRules;
 import net.season6.dragons.arena.Fight;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
@@ -170,6 +176,14 @@ public abstract class DragonBoss extends Monster {
 		return phase() >= 2 ? 1.15F : 1.0F;
 	}
 
+	/**
+	 * How many times its 1000 health it really has: damage taken is divided by this too (the health attribute is
+	 * capped at 1024), so the boss bar and the half-health phase change stay as they are.
+	 */
+	protected float healthMult() {
+		return 1.0F;
+	}
+
 	/** Gap between moves. */
 	protected int recoverTicks() {
 		return phase() >= 2 ? 10 + random.nextInt(14) : 22 + random.nextInt(22);
@@ -291,6 +305,7 @@ public abstract class DragonBoss extends Monster {
 		setZza(0.0F);
 		setXxa(0.0F);
 		if (phase() == 0) return;
+		if (tickCount % 2 == 0) smashBuilds(level);
 
 		LivingEntity tgt = pickTarget(level);
 		if (phaseChangePending && (current == null || !current.invulnerable())) {
@@ -480,9 +495,33 @@ public abstract class DragonBoss extends Monster {
 		if (push > 0 || lift > 0) {
 			Vec3 d = new Vec3(e.getX() - from.x, 0, e.getZ() - from.z);
 			d = d.lengthSqr() < 1.0E-4 ? forward() : d.normalize();
-			e.push(d.x * push, lift, d.z * push);
+			fling(e, d.x * push, lift, d.z * push);
+		}
+	}
+
+	/**
+	 * Knocks e by (vx, vy, vz) like vanilla knockback: half of its old sideways motion is kept and an upward push sets the
+	 * upward speed instead of adding to it. A player's motion on the server is only decayed by 2% a tick (the client moves
+	 * players), so adding pushes stacked hits landing close together into launches of 15 blocks and more.
+	 */
+	/**
+	 * Sends e's new motion at once. A player's own server tick runs between the boss's tick and the motion packet and
+	 * damps it (in lava by half: an eruption only lifted a player in a crack 1.5 blocks), so a player gets it now and no
+	 * second, damped copy at the end of the tick; mobs move on the server and are just marked.
+	 */
+	public static void throwNow(LivingEntity e) {
+		if (e instanceof ServerPlayer p) {
+			p.connection.send(new ClientboundSetEntityMotionPacket(p));
+			p.hurtMarked = false;
+		} else {
 			e.hurtMarked = true;
 		}
+	}
+
+	public static void fling(LivingEntity e, double vx, double vy, double vz) {
+		Vec3 d = e.getDeltaMovement();
+		e.setDeltaMovement(d.x * 0.5 + vx, vy > 0 ? vy : d.y, d.z * 0.5 + vz);
+		e.hurtMarked = true;
 	}
 
 	public List<LivingEntity> near(ServerLevel level, Vec3 c, double r) {
@@ -567,6 +606,24 @@ public abstract class DragonBoss extends Monster {
 		return base * damageMult() * w;
 	}
 
+	/**
+	 * Blocks players built in an arena ({@link ArenaRules#isBuilt}) that it walks, lands or crashes into are smashed (no
+	 * drops), so forts can't trap it or wall it off. Its feet's layer down is left alone (filled cracks stay filled).
+	 */
+	private void smashBuilds(ServerLevel level) {
+		if (!DragonKind.isArena(level)) return;
+		AABB box = getBoundingBox().inflate(0.5, 0.0, 0.5);
+		int smashed = 0;
+		for (BlockPos p : BlockPos.betweenClosed(Mth.floor(box.minX), Mth.floor(box.minY + 0.01), Mth.floor(box.minZ),
+				Mth.floor(box.maxX), Mth.floor(box.maxY), Mth.floor(box.maxZ))) {
+			BlockState s = level.getBlockState(p);
+			if (s.isAir() || !ArenaRules.isBuilt(level, p, s)) continue;
+			level.destroyBlock(p, false, this);
+			if (++smashed >= 32) break;
+		}
+		if (smashed > 0) level.playSound(null, getX(), getY(), getZ(), SoundEvents.ZOMBIE_BREAK_WOODEN_DOOR, SoundSource.HOSTILE, 2.0F, 0.6F);
+	}
+
 	/** 1, or less under Slowness: movement speed against its base value (never below 0.35, Speed doesn't help). */
 	public double slow() {
 		double base = getAttributeBaseValue(Attributes.MOVEMENT_SPEED);
@@ -627,7 +684,7 @@ public abstract class DragonBoss extends Monster {
 			// no free damage from the arena: falls (dives, landings), her own attacks, drowning, a head clipped into a pillar
 			if (src.is(DamageTypes.FALL) || src.is(DamageTypes.DROWN) || src.is(DamageTypes.IN_WALL) || src.is(DamageTypes.CRAMMING)
 					|| src.getEntity() == this) return false;
-			amount /= damageScale;
+			amount /= damageScale * healthMult();
 		}
 		bypassFloor = kill;
 		try {

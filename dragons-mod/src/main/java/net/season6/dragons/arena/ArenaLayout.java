@@ -2,6 +2,7 @@ package net.season6.dragons.arena;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -20,6 +21,12 @@ public interface ArenaLayout {
 	}
 
 	void build(ServerLevel level, BlockPos origin);
+
+	/**
+	 * The block {@link #build} puts at pos for the arena at origin (air outside it). Pure, so clients get the same
+	 * answer ({@link ArenaRules}: what players built, what they may break).
+	 */
+	BlockState original(BlockPos origin, BlockPos pos);
 
 	/** Where players arrive (inside the arena, near its gate). */
 	Vec3 entry(BlockPos origin);

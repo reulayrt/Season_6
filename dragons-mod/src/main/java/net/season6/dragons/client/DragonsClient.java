@@ -10,6 +10,7 @@ import net.season6.dragons.boss.Glacius;
 import net.season6.dragons.boss.Vorgrath;
 import net.season6.dragons.net.FireRingPayload;
 import net.season6.dragons.net.MusicPayload;
+import net.season6.dragons.net.ShotPayload;
 
 public final class DragonsClient implements ClientModInitializer {
 	@Override
@@ -21,6 +22,8 @@ public final class DragonsClient implements ClientModInitializer {
 		SoftLayer.init();
 		ClientPlayNetworking.registerGlobalReceiver(FireRingPayload.TYPE, (payload, context) -> FireRings.add(payload));
 		ClientTickEvents.END_CLIENT_TICK.register(FireRings::tick);
+		ClientPlayNetworking.registerGlobalReceiver(ShotPayload.TYPE, (payload, context) -> Shots.add(payload));
+		ClientTickEvents.END_CLIENT_TICK.register(Shots::tick);
 		ClientPlayNetworking.registerGlobalReceiver(MusicPayload.TYPE, (payload, context) -> BossMusic.set(payload.kind(), payload.phase()));
 		ClientTickEvents.END_CLIENT_TICK.register(BossMusic::tick);
 	}
