@@ -3,6 +3,7 @@ package net.season6.dragons.client;
 import net.fabricmc.fabric.api.client.particle.v1.ParticleProviderRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.util.Mth;
@@ -64,6 +65,12 @@ public final class FrostParticles {
 		@Override
 		protected Layer getLayer() {
 			return SoftLayer.get();
+		}
+
+		/** Own group, own cap (see {@link BossParticleGroup}). */
+		@Override
+		public ParticleRenderType getGroup() {
+			return BossParticleGroup.GROUP;
 		}
 	}
 

@@ -4,10 +4,12 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.season6.dragons.DragonKind;
 import net.season6.dragons.Dragons;
 import net.season6.dragons.boss.Glacius;
 import net.season6.dragons.boss.Vorgrath;
+import net.season6.dragons.net.ChannelPayload;
 import net.season6.dragons.net.FireRingPayload;
 import net.season6.dragons.net.MusicPayload;
 import net.season6.dragons.net.ShotPayload;
@@ -26,5 +28,9 @@ public final class DragonsClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(Shots::tick);
 		ClientPlayNetworking.registerGlobalReceiver(MusicPayload.TYPE, (payload, context) -> BossMusic.set(payload.kind(), payload.phase()));
 		ClientTickEvents.END_CLIENT_TICK.register(BossMusic::tick);
+		ClientPlayNetworking.registerGlobalReceiver(ChannelPayload.TYPE, (payload, context) -> PhaseFx.receive(payload));
+		Vorgrath.phaseFx = PhaseFx::tick;
+		ClientTickEvents.END_CLIENT_TICK.register(CameraShake::tick);
+		HudElementRegistry.addLast(Dragons.id("burst_flash"), CameraShake::renderFlash);
 	}
 }

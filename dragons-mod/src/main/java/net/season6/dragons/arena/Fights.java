@@ -19,6 +19,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
@@ -33,6 +34,8 @@ public final class Fights {
 	private static final Map<DragonKind, BitSet> SLOTS = new EnumMap<>(DragonKind.class);
 	/** Last tick a player was told the gate is sealed (no chat spam while standing in it). */
 	private static final Map<UUID, Long> TOLD = new HashMap<>();
+	/** Logged in inside an arena with no fight there: sent out on the next tick ({@link #onJoin}). */
+	private static final Set<UUID> SEND_OUT = new HashSet<>();
 
 	public static Fight of(ServerPlayer p) {
 		return BY_PLAYER.get(p.getUUID());
@@ -82,7 +85,14 @@ public final class Fights {
 			BY_GATE.put(key, f);
 		}
 		if (f.state() != Fight.State.GATHERING) {
-			tell(player, Component.translatable("dragons.gate.sealed"));
+			if (f.canRejoin(player)) {
+				// left the running fight (logged out, sent out): back in while it lasts
+				f.rejoin(player);
+				BY_PLAYER.put(player.getUUID(), f);
+				return true;
+			}
+			// sealed while the battle goes on; after the kill or a wipe (until the arena closes) it's over
+			tell(player, Component.translatable(f.state() == Fight.State.ACTIVE ? "dragons.gate.sealed" : "dragons.gate.over"));
 			return false;
 		}
 		f.join(player);
@@ -121,6 +131,13 @@ public final class Fights {
 	}
 
 	public static void tick(MinecraftServer server) {
+		if (!SEND_OUT.isEmpty()) {
+			for (UUID id : SEND_OUT) {
+				ServerPlayer p = server.getPlayerList().getPlayer(id);
+				if (p != null && DragonKind.isArena(p.level()) && !BY_PLAYER.containsKey(id)) sendBack(p);
+			}
+			SEND_OUT.clear();
+		}
 		for (Fight f : all()) {
 			f.tick();
 			if (f.state() == Fight.State.ENDED) remove(f);
@@ -160,13 +177,30 @@ public final class Fights {
 
 	public static void onJoin(ServerPlayer p) {
 		p.setAttached(PlayerState.DOWNED, null);
-		if (DragonKind.isArena(p.level()) && !BY_PLAYER.containsKey(p.getUUID())) sendBack(p);
+		// Fabric's JOIN comes in the middle of PlayerList.placeNewPlayer, before vanilla adds the player to the level
+		// they logged in to: teleporting them out right here left a stale copy of them in the overworld (up to 1.5.0;
+		// their client stopped getting teleports once they went through a gate and out again). Out on the next tick.
+		if (DragonKind.isArena(p.level()) && !BY_PLAYER.containsKey(p.getUUID())) SEND_OUT.add(p.getUUID());
+		for (Fight f : BY_GATE.values())
+			if (f.awaits(p.getUUID())) p.sendSystemMessage(Component.translatable("dragons.left.self", f.kind().bossName()).withStyle(net.minecraft.ChatFormatting.GOLD));
 	}
 
 	public static void onDisconnect(ServerPlayer p) {
 		Fight f = BY_PLAYER.remove(p.getUUID());
 		if (f != null) f.drop(p.getUUID());
+		clearDowned(p);
+	}
+
+	/**
+	 * Takes the downed state off (attachment, glow, slowness) when a player leaves a fight downed: wipe, logout, sent
+	 * out. Glowing is a neutral effect, so {@link #restore} alone left wiped players glowing outside.
+	 */
+	static void clearDowned(ServerPlayer p) {
+		boolean was = PlayerState.isDowned(p);
 		p.setAttached(PlayerState.DOWNED, null);
+		if (!was) return;
+		p.removeEffect(MobEffects.GLOWING);
+		p.removeEffect(MobEffects.SLOWNESS);
 	}
 
 	public static void shutdown() {
@@ -181,7 +215,7 @@ public final class Fights {
 		PlayerState.Return r = p.getAttached(PlayerState.RETURN);
 		MinecraftServer server = p.level().getServer();
 		ServerLevel level = r == null ? null : server.getLevel(r.dim());
-		p.setAttached(PlayerState.DOWNED, null);
+		clearDowned(p);
 		p.setAttached(PlayerState.RETURN, null);
 		restore(p);
 		if (level == null) {

@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.NoRenderParticle;
 import net.minecraft.client.particle.ParticleProvider;
+import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.core.particles.SimpleParticleType;
@@ -109,6 +110,12 @@ public final class FireParticles {
 		protected Layer getLayer() {
 			return SoftLayer.get();
 		}
+
+		/** Own group, own cap (see {@link BossParticleGroup}). */
+		@Override
+		public ParticleRenderType getGroup() {
+			return BossParticleGroup.GROUP;
+		}
 	}
 
 	public static class Blast extends Fire {
@@ -209,6 +216,73 @@ public final class FireParticles {
 	public static Fireball flyingFireball(ClientLevel level, double x, double y, double z, double xd, double yd, double zd, double gravity, int life, boolean big) {
 		if (fireballSprites == null) return null;
 		return new Fireball(level, x, y, z, xd, yd, zd, fireballSprites).fly(gravity, life, big);
+	}
+
+	/**
+	 * A wisp of fire drawn to a moving point ({@code target}, e.g. the orb at Vorgrath's chest while she channels):
+	 * spirals in, speeding up, sheds sparks, and is gone when it gets there (or the target is). Made directly, not
+	 * through a particle provider. Null until the particle sprites are loaded.
+	 */
+	public static Wisp wisp(ClientLevel level, double x, double y, double z, java.util.function.Supplier<Vec3> target, float size, double swirl) {
+		if (fireballSprites == null) return null;
+		return new Wisp(level, x, y, z, fireballSprites, target, size, swirl);
+	}
+
+	public static class Wisp extends Fire {
+		private final SpriteSet sprites;
+		private final java.util.function.Supplier<Vec3> target;
+		private final float size;
+		private final double swirl;
+		private double speed = 0.25;
+
+		Wisp(ClientLevel level, double x, double y, double z, SpriteSet sprites, java.util.function.Supplier<Vec3> target, float size, double swirl) {
+			super(level, x, y, z, 0.0, 0.08, 0.0, sprites);
+			this.sprites = sprites;
+			this.target = target;
+			this.size = size;
+			this.swirl = swirl;
+			this.hasPhysics = false;
+			this.friction = 1.0F;
+			this.gravity = 0.0F;
+			this.lifetime = 90;
+			this.quadSize = size * 0.4F;
+			this.spin = (random.nextFloat() - 0.5F) * 0.5F;
+			this.alpha = 0.0F;
+			setColor(1.0F, 1.0F, 1.0F);
+		}
+
+		@Override
+		public void tick() {
+			Vec3 t = target.get();
+			if (t == null) {
+				remove();
+				return;
+			}
+			double dx = t.x - x, dy = t.y - y, dz = t.z - z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+			if (d < 0.9 || d < speed) {
+				remove();
+				return;
+			}
+			speed = Math.min(1.4, speed * 1.07 + 0.02);
+			// toward the target, plus a sideways swirl (less as it closes in), so the streams spiral into it
+			double nx = dx / d, ny = dy / d, nz = dz / d, sw = swirl * Math.min(1.0, d / 12.0);
+			double wx = (nx - nz * sw) * speed, wy = ny * speed, wz = (nz + nx * sw) * speed;
+			xd += (wx - xd) * 0.3;
+			yd += (wy - yd) * 0.3;
+			zd += (wz - zd) * 0.3;
+			super.tick();
+			if (removed) return;
+			quadSize = size * Math.min(1.0F, 0.4F + age * 0.15F) * (d < 4 ? (float) Math.max(0.35, d / 4) : 1.0F);
+			if (age % 2 == 0) setSprite(sprites.get(age / 2 % 4, 3));
+			alpha = Math.min(1.0F, age / 3.0F) * cameraFade(x, y, z, 1.0 + quadSize);
+			// a few sparks shed at random (an even trail read as a string of beads)
+			if (random.nextFloat() < 0.3F) level.addParticle(Dragons.EMBER, x, y, z, -xd * 0.08 + (random.nextDouble() - 0.5) * 0.08, -yd * 0.08 + 0.02, -zd * 0.08 + (random.nextDouble() - 0.5) * 0.08);
+		}
+
+		@Override
+		public int getLightCoords(float partialTick) {
+			return FULL_BRIGHT;
+		}
 	}
 
 	/** A glowing ball of fire with a ragged corona: short-lived (a fireball's trail), or a flying fireball's head. */

@@ -1,0 +1,1 @@
+{ "type": "minecraft:crafting_shaped", "category": "redstone", "key": { "D": "minecraft:diamond", "P": "minecraft:paper", "C": "minecraft:copper_ingot", "J": "minecraft:jukebox", "R": "minecraft:redstone" }, "pattern": [ "DPD", "CJC", "RRR" ], "result": { "id": "phonon:speaker", "count": 1 } }

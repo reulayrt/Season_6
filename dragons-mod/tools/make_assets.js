@@ -328,6 +328,31 @@ for (const dragon of [require('./glacius'), require('./vorgrath')]) {
 		image(path.join(ASSETS, 'textures/entity/vorgrath/flame_jet.png'), img);
 	}
 	console.log('flame jet');
+
+	// fire core (Vorgrath's phase change: the orb of fire she gathers at her chest): a white-hot heart, a yellow-orange
+	// ball, ragged tongues of flame reaching out round the rim; drawn as two counter-turning billboards
+	{
+		const S = 64, img = png.create(S, S);
+		const ang = (a, n, seed) => { // value noise around the circle, period n cells
+			const x = (a / (Math.PI * 2) + 1) % 1 * n, xi = Math.floor(x), f = x - xi, s = f * f * (3 - 2 * f);
+			const v = k => hash3(((k % n) + n) % n, 0, seed, 43);
+			return v(xi) + (v(xi + 1) - v(xi)) * s;
+		};
+		for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+			const dx = (x + 0.5) / S * 2 - 1, dy = (y + 0.5) / S * 2 - 1, r = Math.sqrt(dx * dx + dy * dy), a = Math.atan2(dy, dx);
+			const rim = 0.62 + 0.22 * ang(a, 9, 300) + 0.12 * ang(a, 17, 301); // tongues of flame round the edge
+			const o = (y * S + x) * 4;
+			if (r > rim) { img.data[o + 3] = 0; continue; }
+			const t = r / rim;
+			const heat = 1.08 - t * 0.95 + (ang(a + t * 2.2, 13, 302) - 0.5) * 0.25 * t;
+			const c = heatColour(heat);
+			const alpha = t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45 * 0.75;
+			img.data[o] = Math.round(c[0]); img.data[o + 1] = Math.round(c[1]); img.data[o + 2] = Math.round(c[2]);
+			img.data[o + 3] = Math.round(alpha * 255);
+		}
+		image(path.join(ASSETS, 'textures/entity/vorgrath/fire_core.png'), img);
+	}
+	console.log('fire core');
 }
 
 // ---- egg icons -----------------------------------------------------------------------------------------

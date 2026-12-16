@@ -8,7 +8,7 @@
 const { Model, anim, pose, hash3, mix, smooth } = require('./model');
 const glacius = require('./glacius');
 const { sym, WINGS_UP, WINGS_DOWN, WINGS_SPREAD, WINGS_FLARE, WINGS_BACK, WINGS_HALF, LEGS_TUCKED, LEGS_DANGLE, TAIL_STREAM, tailCurl,
-	REST, ROAR_UP, ROAR_FWD, INHALE, REAR, SLAM, CROUCH, flaps, scales, faceUV } = glacius.poses;
+	REST, ROAR_UP, ROAR_FWD, INHALE, REAR, SLAM, CROUCH, WINGS_WRAP, flaps, scales, faceUV } = glacius.poses;
 
 // ---- geometry ------------------------------------------------------------------------------------------
 
@@ -352,7 +352,7 @@ const materials = {
 function animations(m) {
 	const G = glacius.animations(m);
 	const A = {};
-	for (const k of ['sleep', 'fly', 'wake', 'bite', 'bite2', 'tail', 'roar', 'phase', 'death']) A[k] = G[k];
+	for (const k of ['sleep', 'fly', 'wake', 'bite', 'bite2', 'tail', 'roar', 'death']) A[k] = G[k];
 	A.eruption = G.spikes; // forelimbs slammed down at 0.8 s
 	A.strafe = G.glide; // fire pass: same flight as the glide
 	A.meteor = G.dive; // sky dive
@@ -468,6 +468,50 @@ function animations(m) {
 		[7.5, pose(GRIP, LOOK, sym('arm', { r: [10, 0, 0] }), sym('thigh', { r: [30, 0, 0] }), WINGS_UP), 'l'],
 		[7.8, pose(AIR, WINGS_DOWN, { neck1: { r: [-12, 0, 0] } })],
 		[8.1, pose(AIR, WINGS_UP)], [8.5, pose(AIR, WINGS_DOWN)],
+	]);
+
+	// phase change (1.6.0, 12.5 s; server ticks in brackets): rises (0 - 1.5 s), roars at the sky (1.65 s [33]), then
+	// channels (2.0 - 7.5 s [40 - 150]): hangs in the air reared back, wings and arms spread wide while fire streams
+	// into her chest, slowly drawing them in around it, trembling more and more; curls up tight in her wings (7.5 -
+	// 8.15 s), bursts open at 8.2 s [164] roaring at the sky, beats her wings, dives (10.0 s [200]), crashes at 10.8 s
+	// [216], roars on the ground (11.1 s [222])
+	const CH_HOVER = pose(LEGS_DANGLE, { body: { r: [-10, 0, 0] }, neck1: { r: [6, 0, 0] }, head: { r: [-6, 0, 0] }, tail1: { r: [-6, 0, 0] } });
+	const CH_CLIMB = pose(LEGS_DANGLE, TAIL_STREAM, { body: { r: [-16, 0, 0] }, neck1: { r: [-6, 0, 0] } });
+	const SUMMON = pose(CH_HOVER, ROAR_UP, { body: { r: [-18, 0, 0] }, head: { r: [-36, 0, 0] }, jaw: { r: [52, 0, 0] } }, WINGS_FLARE);
+	const OPEN = (k = 0) => pose({ body: { r: [-24 + k * 8, 0, 0] }, chest: { s: [1.05 + k * 0.03, 1.07 + k * 0.03, 1.03] },
+		neck1: { r: [-12 + k * 14, 0, 0] }, neck2: { r: [-6 + k * 6, 0, 0] }, head: { r: [-10 + k * 6, 0, 0] }, jaw: { r: [30 - k * 8, 0, 0] } },
+		sym('arm', { r: [-58 + k * 8, 0, 26 - k * 30] }), sym('forearm', { r: [20 + k * 30, 0, 0] }), sym('thigh', { r: [20, 0, 0] }), sym('shin', { r: [14, 0, 0] }),
+		sym('wing', { ra: [-6 - k * 8, -10 - k * 40, 38 - k * 20] }), sym('hand', { ra: [0, 4 - k * 30, -6] }), { tail1: { r: [-14, 0, 0] } }, tailCurl(6 * k, -4));
+	const shudder = (base, t, amp) => [
+		[t, pose(base, { body: { r: [0, 0, amp] }, neck1: { r: [0, -amp * 1.5, 0] } })],
+		[t + 0.1, pose(base, { body: { r: [0, 0, -amp] }, neck1: { r: [0, amp * 1.5, 0] } })],
+	];
+	const COCOON = pose({ base: { p: [0, -1, 0] }, body: { r: [8, 0, 0] }, neck1: { r: [36, 0, 0] }, neck2: { r: [14, 0, 0] }, head: { r: [14, 0, 0] }, jaw: { r: [0, 0, 0] } },
+		WINGS_WRAP, sym('arm', { r: [-30, 0, -10] }), sym('forearm', { r: [70, 0, 0] }), LEGS_DANGLE, tailCurl(16, -16));
+	const BURST = pose({ base: { p: [0, 1, 0] }, body: { r: [-28, 0, 0] }, chest: { s: [1.08, 1.1, 1.05] } }, ROAR_UP, { head: { r: [-36, 0, 0] }, jaw: { r: [56, 0, 0] } },
+		sym('arm', { r: [-44, 0, 34] }), sym('forearm', { r: [10, 0, 0] }), sym('thigh', { r: [26, 0, 0] }), sym('wing', { ra: [-4, -22, 44] }), sym('hand', { ra: [0, 4, -14] }),
+		{ tail1: { r: [18, 0, 0] }, tail2: { r: [8, 0, 0] } });
+	const DIVE = k => pose(WINGS_BACK, sym('arm', { r: [-50 - k * 5, 0, 0] }), sym('thigh', { r: [-20 - k * 5, 0, 0] }),
+		{ body: { r: [26 + k * 2, 0, 0] }, neck1: { r: [18 + k * 2, 0, 0] }, head: { r: [-24, 0, 0] }, jaw: { r: [30 + k * 6, 0, 0] } }, TAIL_STREAM);
+	a('phase', 12.5, false, [
+		[0, REST], [0.3, pose(CROUCH, WINGS_UP)], [0.4, pose({ body: { r: [-12, 0, 0] } }, sym('thigh', { r: [30, 0, 0] }), sym('shin', { r: [-10, 0, 0] }), sym('arm', { r: [-40, 0, 0] }), WINGS_DOWN), 'l'],
+		...flaps(CH_CLIMB, 0.55, 1.35, 0.4),
+		[1.5, pose(SUMMON, { jaw: { r: [-30, 0, 0] } })], [1.65, SUMMON, 'l'], [1.95, pose(SUMMON, { jaw: { r: [-6, 0, 0] } })],
+		// channelling: open wide, breathing the fire in (slow wing swells), arms gathering in toward the chest
+		[2.4, OPEN(0)], [3.1, pose(OPEN(0), sym('wing', { ra: [0, 0, -6] }))], [3.8, OPEN(0.1)], [4.5, pose(OPEN(0.2), sym('wing', { ra: [0, 0, -6] }))],
+		[5.2, OPEN(0.35)], [5.8, pose(OPEN(0.5), sym('wing', { ra: [0, 0, -5] }))],
+		...shudder(OPEN(0.6), 6.2, 1.5), ...shudder(OPEN(0.7), 6.5, 2), ...shudder(OPEN(0.8), 6.8, 2.5), ...shudder(OPEN(0.9), 7.1, 3),
+		[7.35, OPEN(1)],
+		// the hush: wrapped tight round the fire
+		[7.75, COCOON], ...shudder(COCOON, 7.85, 1.5), [8.1, pose(COCOON, { base: { p: [0, -1.5, 0] } }, sym('wing', { r: [-6, -10, 0] }))],
+		// the burst
+		[8.2, BURST, 'l'], [8.9, pose(BURST, { jaw: { r: [-4, 0, 0] } })], [9.5, pose(BURST, { body: { r: [8, 0, 0] } }, { jaw: { r: [-10, 0, 0] } })],
+		...flaps(pose(CH_HOVER, { jaw: { r: [20, 0, 0] } }), 9.6, 9.9, 0.3),
+		[10.0, DIVE(0)], [10.65, DIVE(1)],
+		[10.8, pose(CROUCH, { base: { p: [0, -6, 0] }, jaw: { r: [20, 0, 0] } }, sym('wing', { r: [5, -35, -60] })), 'l'],
+		[11.1, pose({ body: { r: [-18, 0, 0] } }, sym('thigh', { r: [18, 0, 0] }), sym('arm', { r: [-28, 0, 0] }), sym('forearm', { r: [24, 0, 0] }), ROAR_UP, WINGS_FLARE, { tail1: { r: [14, 0, 0] } }), 'l'],
+		[11.9, pose({ body: { r: [-14, 0, 0] } }, sym('thigh', { r: [14, 0, 0] }), ROAR_UP, { jaw: { r: [40, 0, 0] } }, WINGS_FLARE)],
+		[12.5, REST],
 	]);
 	return A;
 }

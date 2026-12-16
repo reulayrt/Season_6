@@ -47,6 +47,9 @@ import net.season6.dragons.net.MusicPayload;
  * lethal hit downs a player instead of killing them, a crouching teammate revives them; when everyone is down the
  * attempt fails and all are sent back in front of the gate, healed, nothing lost. VICTORY: every player inside gets the
  * dragon's egg and the "defeated" advancement; the mist is the way out, everyone is sent back after a minute.
+ * <p>
+ * A player who was there when the fog sealed and leaves (logs out, is sent out) may come back through the gate while
+ * the fight is still ACTIVE ({@link #rejoin}); only those inside when the dragon falls get the egg and the credit.
  */
 public class Fight {
 	public static final int GATHER_TICKS = 15 * 20, REVIVE_TICKS = 3 * 20, VICTORY_TICKS = 60 * 20, WIPE_TICKS = 4 * 20;
@@ -69,6 +72,12 @@ public class Fight {
 	private final float outsideYaw;
 	private final Set<UUID> players = new LinkedHashSet<>();
 	private final Set<UUID> downed = new LinkedHashSet<>();
+	/** Everyone inside when the fog sealed: they may come back through the gate while the fight lasts. */
+	private final Set<UUID> members = new LinkedHashSet<>();
+	/** Members who left while downed: they come back downed (leaving isn't a free revive). */
+	private final Set<UUID> leftDowned = new LinkedHashSet<>();
+	/** Player names, for messages about players who have logged out. */
+	private final Map<UUID, String> names = new HashMap<>();
 	private final Map<UUID, Integer> revive = new HashMap<>();
 	private State state = State.GATHERING;
 	private int timer = GATHER_TICKS;
@@ -162,6 +171,7 @@ public class Fight {
 
 	void join(ServerPlayer p) {
 		players.add(p.getUUID());
+		names.put(p.getUUID(), p.getScoreboardName());
 		if (p.getAttached(PlayerState.RETURN) == null)
 			p.setAttached(PlayerState.RETURN, new PlayerState.Return(gate.dimension(), outside, outsideYaw));
 		p.stopRiding();
@@ -181,15 +191,50 @@ public class Fight {
 		Fights.sendBack(p);
 	}
 
-	/** Gone (logged out or left the arena some other way). */
+	/** Gone (logged out or left the arena some other way). A member of a running fight may come back through the gate. */
 	void drop(UUID id) {
-		players.remove(id);
-		downed.remove(id);
+		if (!players.remove(id)) return;
+		boolean wasDown = downed.remove(id);
 		revive.remove(id);
+		if (state != State.ACTIVE || !members.contains(id)) return;
+		if (wasDown) leftDowned.add(id);
+		else leftDowned.remove(id);
+		String name = names.getOrDefault(id, "?");
+		Component msg = Component.translatable("dragons.left.other", name).withStyle(ChatFormatting.GRAY);
+		for (ServerPlayer o : online()) o.sendSystemMessage(msg);
+		Dragons.LOG.info("Dragons: {} left the {} fight in slot {} (may rejoin)", name, kind.id, slot);
+	}
+
+	/** May come back through the gate: was inside when the fog sealed, isn't inside now, and the dragon still fights. */
+	boolean canRejoin(ServerPlayer p) {
+		return state == State.ACTIVE && members.contains(p.getUUID()) && !players.contains(p.getUUID());
+	}
+
+	/** Back in through the gate during the fight: same entry, boss bar and music; downed again if they left downed. */
+	void rejoin(ServerPlayer p) {
+		players.add(p.getUUID());
+		if (p.getAttached(PlayerState.RETURN) == null)
+			p.setAttached(PlayerState.RETURN, new PlayerState.Return(gate.dimension(), outside, outsideYaw));
+		p.stopRiding();
+		Vec3 at = kind.layout().entry(origin);
+		p.teleport(new TeleportTransition(arena, at, Vec3.ZERO, kind.layout().entryYaw(), 0.0F, TeleportTransition.PLAY_PORTAL_SOUND));
+		if (bar != null) bar.addPlayer(p);
+		MusicPayload.start(p, kind, boss == null ? 1 : Math.max(1, boss.phase()));
+		p.sendSystemMessage(Component.translatable("dragons.gate.rejoined", kind.bossName()).withStyle(ChatFormatting.GOLD));
+		Component msg = Component.translatable("dragons.rejoined.other", p.getDisplayName()).withStyle(ChatFormatting.GOLD);
+		for (ServerPlayer o : online()) if (o != p) o.sendSystemMessage(msg);
+		if (leftDowned.remove(p.getUUID())) down(p);
+		Dragons.LOG.info("Dragons: {} rejoined the {} fight in slot {}", p.getScoreboardName(), kind.id, slot);
+	}
+
+	/** A member of this running fight, now outside: told the way back in. */
+	boolean awaits(UUID id) {
+		return state == State.ACTIVE && members.contains(id) && !players.contains(id);
 	}
 
 	void tick() {
 		// players who left the arena (teleported, logged out) are out of the fight
+		List<ServerPlayer> left = new ArrayList<>();
 		for (UUID id : new ArrayList<>(players)) {
 			ServerPlayer p = server.getPlayerList().getPlayer(id);
 			if (p == null || p.level() != arena) {
@@ -197,9 +242,10 @@ public class Fight {
 				Fights.BY_PLAYER.remove(id);
 				if (p != null) {
 					p.setAttached(PlayerState.RETURN, null);
-					p.setAttached(PlayerState.DOWNED, null);
+					Fights.clearDowned(p);
 					if (bar != null) bar.removePlayer(p);
 					MusicPayload.stop(p);
+					left.add(p);
 				}
 				continue;
 			}
@@ -209,6 +255,10 @@ public class Fight {
 				p.fallDistance = 0;
 			}
 		}
+		// the way back in, while someone is still fighting (the last one out ends the fight below)
+		if (!players.isEmpty())
+			for (ServerPlayer p : left)
+				if (awaits(p.getUUID())) p.sendSystemMessage(Component.translatable("dragons.left.self", kind.bossName()).withStyle(ChatFormatting.GOLD));
 
 		switch (state) {
 			case GATHERING -> {
@@ -270,6 +320,7 @@ public class Fight {
 	private void seal() {
 		state = State.ACTIVE;
 		scale = Math.max(1, Math.min(MAX_SCALE, players.size()));
+		members.addAll(players);
 		bar = new ServerBossEvent(UUID.randomUUID(), kind.fullName(), kind.barColor, BossEvent.BossBarOverlay.PROGRESS);
 		for (ServerPlayer p : online()) {
 			bar.addPlayer(p);

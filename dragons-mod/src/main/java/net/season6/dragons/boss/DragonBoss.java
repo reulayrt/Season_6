@@ -83,6 +83,8 @@ public abstract class DragonBoss extends Monster {
 	// client
 	public final AnimationState actionAnim = new AnimationState();
 	public int clientAction;
+	/** Client: the tick ({@code tickCount}) the current action's animation started at (its tick 0). */
+	public int actionStart;
 	/** Client: ticks the breath stream has been on (0 = off); the drawn jet grows out of the mouth over the first few. */
 	public int breathTicks;
 	/** Client: roll into turns while flying (degrees, smoothed), last tick's value. */
@@ -739,6 +741,11 @@ public abstract class DragonBoss extends Monster {
 		}
 	}
 
+	/** Client: ticks into the current action's animation. */
+	public int actionTicks() {
+		return tickCount - actionStart;
+	}
+
 	@Override
 	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
 		super.onSyncedDataUpdated(key);
@@ -746,7 +753,8 @@ public abstract class DragonBoss extends Monster {
 			int v = entityData.get(ACTION);
 			clientAction = v & 0xFF;
 			actionAnim.stop();
-			if (clientAction != ACTION_NONE) actionAnim.start(tickCount - (v >>> 16 & 0x7FFF));
+			actionStart = tickCount - (v >>> 16 & 0x7FFF);
+			if (clientAction != ACTION_NONE) actionAnim.start(actionStart);
 		}
 	}
 

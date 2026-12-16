@@ -14,4 +14,14 @@ public class DragonRenderState extends LivingEntityRenderState {
 	public float pitch, bank;
 	/** Breath jet (fire dragons): mouth relative to the dragon, unit direction, drawn length (0 = none). */
 	public float jetX, jetY, jetZ, jetDx, jetDy, jetDz, jetLen;
+	/** Orb of fire gathered at the chest (Vorgrath's phase change): position relative to the dragon, radius (0 = none), white heat 0 - 1. */
+	public float orbX, orbY, orbZ, orb, orbHot;
+	/** How far the phase-2 glow has come on while still in phase 1 (the phase change's build-up), 0 - 1. */
+	public float glowFade;
+	/** Phase-change tendrils: sources relative to the dragon (xyz each), how many, the action tick. */
+	public float[] streams = new float[0];
+	public int streamCount;
+	public float streamT;
+	/** The burst: progress 0 - 1 of the nova of fire at the orb (-1 = none), and where. */
+	public float nova = -1.0F, novaX, novaY, novaZ;
 }

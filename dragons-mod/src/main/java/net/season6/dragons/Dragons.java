@@ -55,6 +55,7 @@ import net.season6.dragons.boss.Glacius;
 import net.season6.dragons.boss.Vorgrath;
 import net.season6.dragons.item.DragonEggItem;
 import net.season6.dragons.net.FireRingPayload;
+import net.season6.dragons.net.ChannelPayload;
 import net.season6.dragons.net.ShotPayload;
 import net.season6.dragons.net.MusicPayload;
 import net.season6.dragons.world.LairRegistry;
@@ -75,8 +76,8 @@ public class Dragons implements ModInitializer {
 	public static EntityType<Vorgrath> VORGRATH;
 
 	/**
-	 * Vorgrath's fire. {@code dragon_fire} is in {@code #minecraft:is_fire}; a target with Fire Resistance takes half of
-	 * it as {@code dragon_fire_resisted} instead, which isn't (the effect would block it completely).
+	 * Vorgrath's fire. {@code dragon_fire} is in {@code #minecraft:is_fire}; Fire Resistance halves it ({@code arena.ArenaFire}).
+	 * {@code dragon_fire_resisted} (not fire) was the halved share up to 1.5.0; no longer dealt, kept registered.
 	 */
 	public static final ResourceKey<DamageType> DRAGON_FIRE = ResourceKey.create(Registries.DAMAGE_TYPE, id("dragon_fire")),
 			DRAGON_FIRE_RESISTED = ResourceKey.create(Registries.DAMAGE_TYPE, id("dragon_fire_resisted"));
@@ -186,6 +187,7 @@ public class Dragons implements ModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(MusicPayload.TYPE, MusicPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(FireRingPayload.TYPE, FireRingPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ShotPayload.TYPE, ShotPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(ChannelPayload.TYPE, ChannelPayload.CODEC);
 
 		ServerTickEvents.END_SERVER_TICK.register(Fights::tick);
 		ServerLivingEntityEvents.ALLOW_DEATH.register((entity, src, amount) -> !(entity instanceof ServerPlayer p) || Fights.allowDeath(p));
@@ -199,7 +201,6 @@ public class Dragons implements ModInitializer {
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> PlayerState.isDowned(player) ? InteractionResult.FAIL : InteractionResult.PASS);
 		UseEntityCallback.EVENT.register((player, level, hand, entity, hit) -> PlayerState.isDowned(player) ? InteractionResult.FAIL : InteractionResult.PASS);
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> Fights.onJoin(handler.player));
-		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> Fights.onDisconnect(handler.player));
 		ServerLifecycleEvents.SERVER_STARTED.register(Dragons::releaseArenaChunks);
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> Fights.shutdown());
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> DragonsCommand.register(dispatcher));
