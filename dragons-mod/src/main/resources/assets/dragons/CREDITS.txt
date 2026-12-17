@@ -1,0 +1,15 @@
+Dragon voices (sounds/entity/glacius and sounds/entity/vorgrath: roar*, roar_deep*, roar_ice*, growl*, hurt*, death)
+  Built by tools/make_roars.js from public-domain animal recordings: excerpts slowed and pitched down, layered,
+  with an octave-down copy, saturation (Vorgrath), generated room reverb and echoes. Sources:
+  - Grizzly bears roaring, grizzly bear vocalizations, bull bison bellowing, bull elk bugling:
+    Yellowstone National Park sound library (NPS & MSU Acoustic Atlas / Jennifer Jerrett, NPS / Dan Bergum,
+    NPS / Shan Burson, NPS / Neal Herbert), public domain,
+    https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm
+  - "Alligatorbellow1.ogg", U.S. Fish and Wildlife Service, public domain (PD-USGov-FWS),
+    https://commons.wikimedia.org/wiki/File:Alligatorbellow1.ogg
+  - "Lion raring-sound1TamilNadu178.ogg", Wikimedia Commons user த*உழவன், public domain (PD-self),
+    https://commons.wikimedia.org/wiki/File:Lion_raring-sound1TamilNadu178.ogg
+
+Glacius' frost-breath hiss (sounds/entity/glacius/breath_hiss.ogg): synthesized from noise by tools/make_hiss.sh.
+
+Every other dragon sound is a vanilla Minecraft sound event, re-pitched in sounds.json (no audio files).

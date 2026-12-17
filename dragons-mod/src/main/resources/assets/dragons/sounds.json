@@ -3,48 +3,20 @@
     "subtitle": "subtitles.dragons.glacius.roar",
     "sounds": [
       {
-        "name": "minecraft:mob/enderdragon/growl1",
-        "pitch": 0.72,
+        "name": "dragons:entity/glacius/roar1",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/enderdragon/growl2",
-        "pitch": 0.72,
+        "name": "dragons:entity/glacius/roar2",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/enderdragon/growl3",
-        "pitch": 0.72,
+        "name": "dragons:entity/glacius/roar3",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/enderdragon/growl4",
-        "pitch": 0.72,
+        "name": "dragons:entity/glacius/roar4",
         "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/roar_1",
-        "pitch": 0.85,
-        "attenuation_distance": 64,
-        "weight": 1
-      },
-      {
-        "name": "minecraft:mob/warden/roar_2",
-        "pitch": 0.85,
-        "attenuation_distance": 64,
-        "weight": 1
-      },
-      {
-        "name": "minecraft:mob/warden/roar_3",
-        "pitch": 0.85,
-        "attenuation_distance": 64,
-        "weight": 1
-      },
-      {
-        "name": "minecraft:mob/warden/roar_4",
-        "pitch": 0.85,
-        "attenuation_distance": 64,
-        "weight": 1
       }
     ]
   },
@@ -52,43 +24,11 @@
     "subtitle": "subtitles.dragons.glacius.roar_deep",
     "sounds": [
       {
-        "name": "minecraft:mob/warden/roar_1",
-        "pitch": 0.6,
+        "name": "dragons:entity/glacius/roar_deep1",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/warden/roar_2",
-        "pitch": 0.6,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/roar_3",
-        "pitch": 0.6,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/roar_4",
-        "pitch": 0.6,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/ravager/roar1",
-        "pitch": 0.5,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/ravager/roar2",
-        "pitch": 0.5,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/ravager/roar3",
-        "pitch": 0.5,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/ravager/roar4",
-        "pitch": 0.5,
+        "name": "dragons:entity/glacius/roar_deep2",
         "attenuation_distance": 64
       }
     ]
@@ -97,23 +37,11 @@
     "subtitle": "subtitles.dragons.glacius.roar_ice",
     "sounds": [
       {
-        "name": "minecraft:mob/enderdragon/growl1",
-        "pitch": 1,
+        "name": "dragons:entity/glacius/roar_ice1",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/enderdragon/growl2",
-        "pitch": 1,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/enderdragon/growl3",
-        "pitch": 1,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/enderdragon/growl4",
-        "pitch": 1,
+        "name": "dragons:entity/glacius/roar_ice2",
         "attenuation_distance": 64
       }
     ]
@@ -122,63 +50,19 @@
     "subtitle": "subtitles.dragons.glacius.growl",
     "sounds": [
       {
-        "name": "minecraft:mob/hoglin/angry1",
-        "pitch": 0.45,
+        "name": "dragons:entity/glacius/growl1",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/hoglin/angry2",
-        "pitch": 0.45,
+        "name": "dragons:entity/glacius/growl2",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/hoglin/angry3",
-        "pitch": 0.45,
+        "name": "dragons:entity/glacius/growl3",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/hoglin/angry4",
-        "pitch": 0.45,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/hoglin/angry5",
-        "pitch": 0.45,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/hoglin/angry6",
-        "pitch": 0.45,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/angry_1",
-        "pitch": 0.7,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/angry_2",
-        "pitch": 0.7,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/angry_3",
-        "pitch": 0.7,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/angry_4",
-        "pitch": 0.7,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/angry_5",
-        "pitch": 0.7,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/angry_6",
-        "pitch": 0.7,
+        "name": "dragons:entity/glacius/growl4",
         "attenuation_distance": 64
       }
     ]
@@ -187,23 +71,19 @@
     "subtitle": "subtitles.dragons.glacius.hurt",
     "sounds": [
       {
-        "name": "minecraft:mob/enderdragon/hit1",
-        "pitch": 0.7,
+        "name": "dragons:entity/glacius/hurt1",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/enderdragon/hit2",
-        "pitch": 0.7,
+        "name": "dragons:entity/glacius/hurt2",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/enderdragon/hit3",
-        "pitch": 0.7,
+        "name": "dragons:entity/glacius/hurt3",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/enderdragon/hit4",
-        "pitch": 0.7,
+        "name": "dragons:entity/glacius/hurt4",
         "attenuation_distance": 64
       }
     ]
@@ -212,8 +92,7 @@
     "subtitle": "subtitles.dragons.glacius.death",
     "sounds": [
       {
-        "name": "minecraft:mob/enderdragon/end",
-        "pitch": 0.85,
+        "name": "dragons:entity/glacius/death",
         "attenuation_distance": 128
       }
     ]
@@ -507,43 +386,19 @@
     "subtitle": "subtitles.dragons.vorgrath.roar",
     "sounds": [
       {
-        "name": "minecraft:mob/ravager/roar1",
-        "pitch": 0.5,
+        "name": "dragons:entity/vorgrath/roar1",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/ravager/roar2",
-        "pitch": 0.5,
+        "name": "dragons:entity/vorgrath/roar2",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/ravager/roar3",
-        "pitch": 0.5,
+        "name": "dragons:entity/vorgrath/roar3",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/ravager/roar4",
-        "pitch": 0.5,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/enderdragon/growl1",
-        "pitch": 0.62,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/enderdragon/growl2",
-        "pitch": 0.62,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/enderdragon/growl3",
-        "pitch": 0.62,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/enderdragon/growl4",
-        "pitch": 0.62,
+        "name": "dragons:entity/vorgrath/roar4",
         "attenuation_distance": 64
       }
     ]
@@ -552,28 +407,11 @@
     "subtitle": "subtitles.dragons.vorgrath.roar_deep",
     "sounds": [
       {
-        "name": "minecraft:mob/warden/roar_1",
-        "pitch": 0.5,
+        "name": "dragons:entity/vorgrath/roar_deep1",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/warden/roar_2",
-        "pitch": 0.5,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/roar_3",
-        "pitch": 0.5,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/roar_4",
-        "pitch": 0.5,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/warden/roar_5",
-        "pitch": 0.5,
+        "name": "dragons:entity/vorgrath/roar_deep2",
         "attenuation_distance": 64
       }
     ]
@@ -582,33 +420,19 @@
     "subtitle": "subtitles.dragons.vorgrath.growl",
     "sounds": [
       {
-        "name": "minecraft:mob/hoglin/angry1",
-        "pitch": 0.38,
+        "name": "dragons:entity/vorgrath/growl1",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/hoglin/angry2",
-        "pitch": 0.38,
+        "name": "dragons:entity/vorgrath/growl2",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/hoglin/angry3",
-        "pitch": 0.38,
+        "name": "dragons:entity/vorgrath/growl3",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/hoglin/angry4",
-        "pitch": 0.38,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/hoglin/angry5",
-        "pitch": 0.38,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/hoglin/angry6",
-        "pitch": 0.38,
+        "name": "dragons:entity/vorgrath/growl4",
         "attenuation_distance": 64
       }
     ]
@@ -617,43 +441,19 @@
     "subtitle": "subtitles.dragons.vorgrath.hurt",
     "sounds": [
       {
-        "name": "minecraft:mob/enderdragon/hit1",
-        "pitch": 0.6,
+        "name": "dragons:entity/vorgrath/hurt1",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/enderdragon/hit2",
-        "pitch": 0.6,
+        "name": "dragons:entity/vorgrath/hurt2",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/enderdragon/hit3",
-        "pitch": 0.6,
+        "name": "dragons:entity/vorgrath/hurt3",
         "attenuation_distance": 64
       },
       {
-        "name": "minecraft:mob/enderdragon/hit4",
-        "pitch": 0.6,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/ravager/hurt1",
-        "pitch": 0.5,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/ravager/hurt2",
-        "pitch": 0.5,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/ravager/hurt3",
-        "pitch": 0.5,
-        "attenuation_distance": 64
-      },
-      {
-        "name": "minecraft:mob/ravager/hurt4",
-        "pitch": 0.5,
+        "name": "dragons:entity/vorgrath/hurt4",
         "attenuation_distance": 64
       }
     ]
@@ -662,8 +462,7 @@
     "subtitle": "subtitles.dragons.vorgrath.death",
     "sounds": [
       {
-        "name": "minecraft:mob/enderdragon/end",
-        "pitch": 0.7,
+        "name": "dragons:entity/vorgrath/death",
         "attenuation_distance": 128
       }
     ]

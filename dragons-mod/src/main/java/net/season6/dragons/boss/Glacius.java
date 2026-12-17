@@ -25,6 +25,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -190,10 +191,10 @@ public class Glacius extends DragonBoss {
 
 	// --- sounds ------------------------------------------------------------------------------------------------
 
+	/** One roar (layered offline, tools/make_roars.js) with a deep chest rumble rolling under it. */
 	private void roar(ServerLevel level, float volume) {
 		sound(level, Dragons.GLACIUS_ROAR, volume, 1.0F);
-		sound(level, Dragons.GLACIUS_ROAR_DEEP, volume, 1.0F);
-		sound(level, Dragons.GLACIUS_ROAR_ICE, volume * 0.7F, 1.0F);
+		sound(level, Dragons.GLACIUS_ROAR_DEEP, volume * 0.8F, 1.0F);
 	}
 
 	@Override
@@ -221,11 +222,72 @@ public class Glacius extends DragonBoss {
 		return 160;
 	}
 
+	// --- phase 1 pillar perch: a hitbox that reaches over the rim ----------------------------------------------------
+
+	/**
+	 * Her neck and head in the perch animation (measured from the model): 1.8 to 7.3 blocks ahead of her feet, from
+	 * 0.7 below them (breathing down over the edge) to 4.4 above, within 0.9 to either side.
+	 */
+	static final double NECK_FROM = 1.8, HEAD_TO = 7.3, NECK_HALF_WIDTH = 1.0, NECK_BELOW = 1.0, NECK_ABOVE = 4.5;
+	private boolean perchBoxOn;
+
+	/**
+	 * Perched on an ice pillar in phase 1 (from the synced action, so server and clients build the same box). Phase 2's
+	 * spire perch keeps the plain box: the spire is narrow and lower, she stands in the open on it.
+	 */
+	public boolean pillarPerch() {
+		return (entityData.get(ACTION) & 0xFF) == PERCH && phase() < 2;
+	}
+
+	/**
+	 * On a pillar the standing box sits behind the rim and only her neck and head show from the floor, so the box
+	 * also covers them: out to her head and down past her feet over the pillar's edge.
+	 */
+	@Override
+	protected AABB makeBoundingBox(Vec3 pos) {
+		AABB box = super.makeBoundingBox(pos);
+		return pillarPerch() ? perchBox(box, pos, getYRot()) : box;
+	}
+
+	static AABB perchBox(AABB box, Vec3 pos, float yaw) {
+		double r = yaw * Mth.DEG_TO_RAD, fx = -Math.sin(r), fz = Math.cos(r);
+		double mid = (NECK_FROM + HEAD_TO) / 2, half = (HEAD_TO - NECK_FROM) / 2;
+		// the box round the neck-and-head strip, turned with her
+		double ex = Math.abs(fx) * half + Math.abs(fz) * NECK_HALF_WIDTH, ez = Math.abs(fz) * half + Math.abs(fx) * NECK_HALF_WIDTH;
+		double cx = pos.x + fx * mid, cz = pos.z + fz * mid;
+		return box.minmax(new AABB(cx - ex, pos.y - NECK_BELOW, cz - ez, cx + ex, pos.y + NECK_ABOVE, cz + ez));
+	}
+
+	/**
+	 * Where she lands on a pillar: on its highest column, nearest the middle on a tie (the domed tops have random
+	 * bumps, and landing on the middle column could sink her a block behind a higher one), or null if it's shattered.
+	 */
+	static Vec3 pillarPeak(ServerLevel level, BlockPos o, FrostArena.Pillar pl, double floorY) {
+		Vec3 best = null;
+		int bestD = 0, r = pl.radius();
+		for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) {
+			int d = dx * dx + dz * dz;
+			if (d > (r + 0.5) * (r + 0.5)) continue;
+			int x = o.getX() + pl.x() + dx, z = o.getZ() + pl.z() + dz;
+			int y = (int) floorY + pl.height() + 4;
+			while (y > floorY && level.getBlockState(new BlockPos(x, y, z)).isAir()) y--;
+			if (best == null || y + 1 > best.y || y + 1 == best.y && d < bestD) {
+				best = new Vec3(x + 0.5, y + 1, z + 0.5);
+				bestD = d;
+			}
+		}
+		return best == null || best.y < floorY + 6 ? null : best;
+	}
+
 	// --- client: breath stream and frost aura ----------------------------------------------------------------------
 
 	@Override
 	public void tick() {
 		super.tick();
+		// she turns on the spot while perched (and the box goes back once she leaves): rebuild it on both sides
+		boolean perch = pillarPerch();
+		if (perch || perchBoxOn) setBoundingBox(makeBoundingBox(position()));
+		perchBoxOn = perch;
 		if (level().isClientSide() && !isRemoved()) clientFrost();
 	}
 
@@ -1065,11 +1127,8 @@ public class Glacius extends DragonBoss {
 			Vec3 best = null;
 			double bestScore = Double.MAX_VALUE;
 			for (FrostArena.Pillar pl : arena.pillars()) {
-				int x = o.getX() + pl.x(), z = o.getZ() + pl.z();
-				int y = (int) floorY() + pl.height() + 4;
-				while (y > floorY() && level.getBlockState(new BlockPos(x, y, z)).isAir()) y--;
-				if (y < floorY() + 5) continue; // shattered
-				Vec3 top = new Vec3(x + 0.5, y + 1, z + 0.5);
+				Vec3 top = pillarPeak(level, o, pl, floorY());
+				if (top == null) continue; // shattered
 				double d = Math.hypot(top.x - from.x, top.z - from.z);
 				double score = d < 10 ? 100 + d : d > 30 ? 50 + d : d;
 				if (score < bestScore) {

@@ -342,9 +342,10 @@ public class Vorgrath extends DragonBoss {
 
 	// --- sounds ------------------------------------------------------------------------------------------------
 
+	/** One roar (layered offline, tools/make_roars.js) with a deep chest rumble rolling under it. */
 	private void roar(ServerLevel level, float volume) {
 		sound(level, Dragons.VORGRATH_ROAR, volume, 1.0F);
-		sound(level, Dragons.VORGRATH_ROAR_DEEP, volume, 1.0F);
+		sound(level, Dragons.VORGRATH_ROAR_DEEP, volume * 0.8F, 1.0F);
 	}
 
 	private void soundAt(ServerLevel level, Vec3 at, SoundEvent s, float volume, float pitch) {
