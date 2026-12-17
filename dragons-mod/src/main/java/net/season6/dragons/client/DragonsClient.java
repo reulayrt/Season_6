@@ -30,6 +30,7 @@ public final class DragonsClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(BossMusic::tick);
 		ClientPlayNetworking.registerGlobalReceiver(ChannelPayload.TYPE, (payload, context) -> PhaseFx.receive(payload));
 		Vorgrath.phaseFx = PhaseFx::tick;
+		Glacius.clientFx = WinterFx::tick;
 		ClientTickEvents.END_CLIENT_TICK.register(CameraShake::tick);
 		HudElementRegistry.addLast(Dragons.id("burst_flash"), CameraShake::renderFlash);
 	}

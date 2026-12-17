@@ -353,6 +353,86 @@ for (const dragon of [require('./glacius'), require('./vorgrath')]) {
 		image(path.join(ASSETS, 'textures/entity/vorgrath/fire_core.png'), img);
 	}
 	console.log('fire core');
+
+	// ---- Glacius 1.7.0: frost breath jet, the cocoon of the long winter, the aurora, the storm ----
+	const per = (x, y, px, seed) => { // value noise periodic in x with period px cells
+		const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+		const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+		const val = (a, b) => hash3(((a % px) + px) % px, b, seed, 41);
+		const top = val(xi, yi) + (val(xi + 1, yi) - val(xi, yi)) * sx, bot = val(xi, yi + 1) + (val(xi + 1, yi + 1) - val(xi, yi + 1)) * sx;
+		return top + (bot - top) * sy;
+	};
+	const pix = (img, x, y, c, a) => {
+		const o = (y * img.width + x) * 4;
+		img.data[o] = Math.round(c[0]); img.data[o + 1] = Math.round(c[1]); img.data[o + 2] = Math.round(c[2]);
+		img.data[o + 3] = Math.max(0, Math.min(255, Math.round(a * 255)));
+	};
+
+	// frost jet (Glacius' breath, a ribbon scrolling along the stream like Vorgrath's): u along (tiles every 64 px), v across;
+	// a dense white core of freezing breath, billowing frost at the edges, icy streaks and a few sparkles racing along
+	{
+		const W = 64, H = 32, img = png.create(W, H);
+		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+			const s = (y + 0.5) / H * 2 - 1, side = s < 0 ? 0 : 1, t = Math.abs(s), xs = x / W;
+			const edge = 0.62 + 0.22 * per(xs * 5, side * 7, 5, 260) + 0.12 * per(xs * 11, side * 7 + 3, 11, 261);
+			if (t > edge) { pix(img, x, y, [255, 255, 255], 0); continue; }
+			const streak = per(xs * 4, s * 6 + 20, 4, 262) * 0.55 + per(xs * 10, s * 10 + 40, 10, 263) * 0.45;
+			const k = t / edge;
+			const cold = Math.min(1, Math.max(0, k * 0.9 + (0.5 - streak) * 0.5));
+			const c = lerp3([250, 254, 255], [130, 200, 255], cold);
+			let a = (1 - k * k) * (0.62 + streak * 0.42);
+			if (hash3(x, y, 264, 7) > 0.985 && k < 0.8) { a = 1; c[0] = c[1] = c[2] = 255; } // sparkles of ice
+			pix(img, x, y, c, Math.min(1, a));
+		}
+		image(path.join(ASSETS, 'textures/entity/glacius/frost_jet.png'), img);
+	}
+	// frost core: the soft, cold glow at the heart of the cocoon
+	{
+		const S = 64, img = png.create(S, S);
+		for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+			const dx = (x + 0.5) / S * 2 - 1, dy = (y + 0.5) / S * 2 - 1, r = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+			const hex = Math.pow(Math.abs(Math.cos(a * 3)), 24) * Math.max(0, 1 - r) * 0.5; // a faint six-armed glint
+			const alpha = Math.max(0, 1 - sm(0.0, 1.0, r)) ** 1.6 + hex;
+			pix(img, x, y, lerp3([255, 255, 255], [150, 215, 255], Math.min(1, r * 1.3)), Math.min(1, alpha));
+		}
+		image(path.join(ASSETS, 'textures/entity/glacius/frost_core.png'), img);
+	}
+	// ice crystal: one long faceted prism (u along it from the base to the tip, v across): a bright ridge down the middle,
+	// two facets, a darker glacier-blue rim, glowing at the base
+	{
+		const W = 64, H = 16, img = png.create(W, H);
+		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+			const u = (x + 0.5) / W, s = (y + 0.5) / H * 2 - 1, t = Math.abs(s);
+			const rim = t > 0.82, ridge = Math.exp(-t * t * 60);
+			const facet = s < 0 ? 0.85 : 1.0;
+			const crack = per(u * 6, s * 3 + 9, 6, 270) > 0.78 ? 0.25 : 0;
+			let c = rim ? [96, 158, 220] : lerp3([175, 222, 255], [255, 255, 255], Math.min(1, ridge + (1 - u) * 0.35 + crack) * facet);
+			const a = rim ? 0.95 : 0.62 + ridge * 0.38 + (1 - u) * 0.2;
+			pix(img, x, y, c, Math.min(1, a));
+		}
+		image(path.join(ASSETS, 'textures/entity/glacius/ice_crystal.png'), img);
+	}
+	// aurora: a curtain (u across it, tiling; v from the top down): rays of light, green at the hem, teal and violet above,
+	// fading into the sky
+	{
+		const W = 64, H = 64, img = png.create(W, H);
+		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+			const u = x / W, v = (y + 0.5) / H; // v 0 = top, 1 = hem
+			const rays = 0.45 + 0.4 * per(u * 9, 1, 9, 280) + 0.25 * per(u * 23, 2, 23, 281);
+			const hem = sm(0.97, 0.86, v); // bright, slightly sharp lower edge
+			const body = Math.pow(v, 1.6) * hem;
+			const c = v > 0.7 ? lerp3([90, 255, 170], [120, 255, 200], (v - 0.7) / 0.3) : v > 0.35 ? lerp3([110, 150, 255], [90, 255, 170], (v - 0.35) / 0.35) : lerp3([170, 90, 255], [110, 150, 255], v / 0.35);
+			pix(img, x, y, c, Math.min(1, body * rays * 1.6));
+		}
+		image(path.join(ASSETS, 'textures/entity/glacius/aurora.png'), img);
+	}
+	// storm flake: the long winter's driven snow
+	particle('storm_flake', 2, 8, (u, v, k) => {
+		const r = Math.hypot(u, v);
+		const a = Math.exp(-r * r * (k ? 5 : 8));
+		return [[255, 255, 255], Math.min(1, a * 1.2)];
+	});
+	console.log('frost jet, cocoon, aurora, storm flake');
 }
 
 // ---- egg icons -----------------------------------------------------------------------------------------

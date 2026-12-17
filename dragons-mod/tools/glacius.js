@@ -431,20 +431,31 @@ function animations(m) {
 	a('roar', 2.0, false, [[0, REST], [0.45, pose(INHALE, { body: { p: [0, 0, 1] } })], [0.6, pose(ROAR_FWD, WINGS_FLARE, { body: { p: [0, 0, -1.5] } }), 'l'],
 		[1.3, pose(ROAR_FWD, { head: { r: [-10, 7, 0] }, jaw: { r: [44, 0, 0] } }, WINGS_FLARE)], [1.6, pose({ jaw: { r: [26, 0, 0] } }, WINGS_HALF)], [2.0, REST]]);
 
-	// phase change: rises (0 - 1.5 s), roars at the sky (1.5 s), hovers with wing beats, dives (5.5 s), crashes (6.1 s), roars (6.4 s)
+	// phase change, the long winter (1.7.0, 13.5 s; server timings in Glacius: RISE 30, SHRIEK 32, WRAP 46, SEALED 96,
+	// STILL 186, SHATTER 200, DIVE_AT 236, CRASH 246, ticks): rises (0 - 1.5 s), shrieks at the sky (1.6 s), folds
+	// herself into her wings (2.3 s) and hangs curled up in the growing cocoon, breathing slowly, perfectly still in the
+	// silence (9.3 s); bursts out wings flung wide (10.0 s), roars (10.4 s), dives (11.8 s), crashes (12.3 s), roars (12.8 s)
 	const HOVER = pose(LEGS_DANGLE, { body: { r: [-10, 0, 0] }, neck1: { r: [6, 0, 0] }, head: { r: [-6, 0, 0] }, tail1: { r: [-6, 0, 0] } });
 	const SKY = pose(HOVER, ROAR_UP, { head: { r: [-36, 0, 0] }, jaw: { r: [52, 0, 0] } });
-	a('phase', 7.5, false, [
+	const COCOON = pose(LEGS_TUCKED, { body: { r: [12, 0, 0] }, neck1: { r: [40, 0, 0] }, neck2: { r: [16, 0, 0] }, head: { r: [18, 0, 0] }, jaw: { r: [0, 0, 0] } },
+		WINGS_WRAP, tailCurl(18, -12), sym('arm', { r: [30, 0, 0] }), sym('forearm', { r: [-40, 0, 0] }));
+	const BURST = pose(LEGS_DANGLE, { body: { r: [-22, 0, 0] }, tail1: { r: [-10, 0, 0] } }, ROAR_UP, { head: { r: [-34, 0, 0] }, jaw: { r: [54, 0, 0] } },
+		sym('wing', { ra: [-14, -16, 40] }), sym('hand', { ra: [0, 10, -6] }), sym('arm', { r: [-40, 0, 0] }), sym('forearm', { r: [30, 0, 0] }));
+	a('phase', 13.5, false, [
 		[0, REST], [0.3, pose(CROUCH, WINGS_UP)],
 		...flaps(HOVER, 0.55, 1.15, 0.6),
-		[1.45, pose(SKY, WINGS_FLARE, { jaw: { r: [-30, 0, 0] } })], [1.6, pose(SKY, WINGS_FLARE), 'l'], [2.3, pose(SKY, WINGS_FLARE, { jaw: { r: [-6, 0, 0] } })],
-		...flaps(pose(HOVER, { jaw: { r: [16, 0, 0] } }), 2.6, 5.3, 0.6),
-		[5.5, pose(WINGS_BACK, sym('arm', { r: [-50, 0, 0] }), sym('thigh', { r: [-20, 0, 0] }), { body: { r: [26, 0, 0] }, neck1: { r: [18, 0, 0] }, head: { r: [-24, 0, 0] }, jaw: { r: [30, 0, 0] } }, TAIL_STREAM)],
-		[6.0, pose(WINGS_BACK, sym('arm', { r: [-55, 0, 0] }), sym('thigh', { r: [-25, 0, 0] }), { body: { r: [28, 0, 0] }, neck1: { r: [20, 0, 0] }, head: { r: [-24, 0, 0] }, jaw: { r: [36, 0, 0] } }, TAIL_STREAM)],
-		[6.1, pose(CROUCH, { base: { p: [0, -6, 0] }, jaw: { r: [20, 0, 0] } }, sym('wing', { r: [5, -35, -60] })), 'l'],
-		[6.4, pose({ body: { r: [-18, 0, 0] } }, sym('thigh', { r: [18, 0, 0] }), sym('arm', { r: [-28, 0, 0] }), sym('forearm', { r: [24, 0, 0] }), ROAR_UP, WINGS_FLARE, { tail1: { r: [14, 0, 0] } }), 'l'],
-		[7.1, pose({ body: { r: [-14, 0, 0] } }, sym('thigh', { r: [14, 0, 0] }), ROAR_UP, { jaw: { r: [40, 0, 0] } }, WINGS_FLARE)],
-		[7.5, REST],
+		[1.45, pose(SKY, WINGS_FLARE, { jaw: { r: [-30, 0, 0] } })], [1.6, pose(SKY, WINGS_FLARE), 'l'], [2.1, pose(SKY, WINGS_FLARE, { jaw: { r: [-6, 0, 0] } })],
+		[2.3, pose(HOVER, WINGS_UP, { neck1: { r: [20, 0, 0] } })], [2.9, COCOON],
+		[4.8, pose(COCOON, { chest: { s: [1.03, 1.04, 1.02] } })], [6.4, COCOON], [8.0, pose(COCOON, { chest: { s: [1.03, 1.04, 1.02] } })],
+		[9.3, pose(COCOON, sym('wing', { r: [-2, -4, 0] }))], [9.9, pose(COCOON, sym('wing', { r: [-4, -8, 0] }), { body: { r: [16, 0, 0] } })],
+		[10.05, BURST, 'l'], [10.4, pose(BURST, { jaw: { r: [50, 0, 0] } }), 'l'], [10.9, pose(SKY, WINGS_FLARE, { jaw: { r: [-10, 0, 0] } })],
+		...flaps(pose(HOVER, { jaw: { r: [16, 0, 0] } }), 11.1, 11.6, 0.5),
+		[11.8, pose(WINGS_BACK, sym('arm', { r: [-50, 0, 0] }), sym('thigh', { r: [-20, 0, 0] }), { body: { r: [26, 0, 0] }, neck1: { r: [18, 0, 0] }, head: { r: [-24, 0, 0] }, jaw: { r: [30, 0, 0] } }, TAIL_STREAM)],
+		[12.2, pose(WINGS_BACK, sym('arm', { r: [-55, 0, 0] }), sym('thigh', { r: [-25, 0, 0] }), { body: { r: [28, 0, 0] }, neck1: { r: [20, 0, 0] }, head: { r: [-24, 0, 0] }, jaw: { r: [36, 0, 0] } }, TAIL_STREAM)],
+		[12.3, pose(CROUCH, { base: { p: [0, -6, 0] }, jaw: { r: [20, 0, 0] } }, sym('wing', { r: [5, -35, -60] })), 'l'],
+		[12.8, pose({ body: { r: [-18, 0, 0] } }, sym('thigh', { r: [18, 0, 0] }), sym('arm', { r: [-28, 0, 0] }), sym('forearm', { r: [24, 0, 0] }), ROAR_UP, WINGS_FLARE, { tail1: { r: [14, 0, 0] } }), 'l'],
+		[13.2, pose({ body: { r: [-14, 0, 0] } }, sym('thigh', { r: [14, 0, 0] }), ROAR_UP, { jaw: { r: [40, 0, 0] } }, WINGS_FLARE)],
+		[13.5, REST],
 	]);
 
 	// gliding breath pass: takes off (0.3 - 1.0 s), glides breathing (1.3 - 3.0 s), lands at 4.0 s
@@ -521,6 +532,28 @@ function animations(m) {
 		...beat(1.3), ...beat(2.0), ...beat(2.7),
 		[3.1, pose(LEGS_DANGLE, WINGS_UP)], [3.4, pose(LEGS_DANGLE, WINGS_DOWN)], [3.6, pose(sym('arm', { r: [-25, 0, 0] }), sym('thigh', { r: [-10, 0, 0] }), WINGS_FLARE)],
 		[3.7, LAND, 'l'], [4.2, REST],
+	]);
+
+	// ---- the frost tempest (1.7.0) ----
+	// sweep: glides on spread wings breathing frost down ahead of her (the breath pose of the glide; mouth 6.5 / 1.8)
+	a('soar', 2.4, true, [[0, pose(GLIDE, { jaw: { r: [38, 0, 0] } })], [1.2, pose(GLIDE, { jaw: { r: [42, 0, 0] }, body: { r: [2, 0, 4] } }, sym('wing', { r: [0, 0, 6] }))],
+		[2.4, pose(GLIDE, { jaw: { r: [38, 0, 0] } })]]);
+	// perch on a pillar top (7.5 s; server: LAND 26, ROAR_AT 32, INHALE 44, breath 54 - 112, bolts 118 / 126 / 134, LEAVE 142):
+	// flies in, lands crouched with wings mantled (1.3 s), roars down (1.6 s), draws breath (2.2 s), breathes frost down
+	// over the floor (2.7 - 5.6 s), watches and spits (5.9 / 6.3 / 6.7 s), pushes off (7.1 s)
+	const PERCHED = pose(CROUCH, { neck1: { r: [26, 0, 0] }, neck2: { r: [10, 0, 0] }, head: { r: [-8, 0, 0] }, tail1: { r: [16, 0, 0] }, tail2: { r: [12, 0, 0] }, tail3: { r: [8, 0, 0] } },
+		sym('wing', { ra: [-6, -14, 24] }), sym('hand', { ra: [0, 4, -4] }));
+	const DOWN_BREATH = { neck1: { r: [0, 0, 0] }, neck2: { r: [0, 0, 0] }, head: { r: [-4, 0, 0] }, jaw: { r: [42, 0, 0] } };
+	const perchSpit = s => [[s - 0.15, pose(PERCHED, { neck1: { r: [-12, 0, 0] }, jaw: { r: [10, 0, 0] } })], [s, pose(PERCHED, { neck1: { r: [6, 0, 0] }, jaw: { r: [46, 0, 0] } }), 'l'],
+		[s + 0.18, pose(PERCHED, { jaw: { r: [16, 0, 0] } })]];
+	a('perch', 7.5, false, [
+		[0, pose(LEGS_DANGLE, WINGS_UP)], ...flaps(pose(LEGS_DANGLE, { body: { r: [-10, 0, 0] } }), 0.2, 1.0, 0.4),
+		[1.2, pose(sym('arm', { r: [-25, 0, 0] }), sym('thigh', { r: [-10, 0, 0] }), WINGS_FLARE)], [1.3, PERCHED, 'l'],
+		[1.6, pose(PERCHED, ROAR_FWD, { neck1: { r: [-22, 0, 0] }, head: { r: [-8, 0, 0] } }), 'l'], [2.0, pose(PERCHED, { jaw: { r: [20, 0, 0] } })],
+		[2.2, pose(PERCHED, INHALE)], [2.6, pose(PERCHED, INHALE, { neck1: { r: [-10, 0, 0] } })],
+		[2.75, pose(PERCHED, DOWN_BREATH), 'l'], [4.2, pose(PERCHED, DOWN_BREATH, { jaw: { r: [38, 0, 0] } })], [5.6, pose(PERCHED, DOWN_BREATH)],
+		[5.75, PERCHED], ...perchSpit(5.9), ...perchSpit(6.3), ...perchSpit(6.7),
+		[7.0, pose(CROUCH, WINGS_UP)], [7.1, LAUNCH, 'l'], [7.3, pose(CLIMB, WINGS_DOWN)], [7.5, pose(CLIMB, WINGS_UP)],
 	]);
 
 	// death: a last roar, staggers, rolls onto its side

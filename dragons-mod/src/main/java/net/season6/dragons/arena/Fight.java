@@ -53,7 +53,8 @@ import net.season6.dragons.net.MusicPayload;
  */
 public class Fight {
 	public static final int GATHER_TICKS = 15 * 20, REVIVE_TICKS = 3 * 20, VICTORY_TICKS = 60 * 20, WIPE_TICKS = 4 * 20;
-	public static final int MAX_SCALE = 12;
+	/** Players the dragon scales for (Logan, 1.7.0: up to 5; a bigger group, say 8-10, should have a real advantage). 12 up to 1.6.0. */
+	public static final int MAX_SCALE = 5;
 	public static final double REVIVE_RANGE = 2.2;
 
 	public enum State { GATHERING, ACTIVE, WIPED, VICTORY, ENDED }

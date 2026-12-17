@@ -508,8 +508,8 @@ public class Vorgrath extends DragonBoss {
 			Pillar pl = it.next();
 			long left = pl.eruptAt - now;
 			if (left > 0) {
-				if (left % 3 == 0) {
-					p(level, WARN, pl.at.add(0, 0.25, 0), 2, 0.3, 0.0);
+				if (left % 2 == 0) {
+					p(level, WARN, pl.at.add(0, 0.25, 0), 2, 0.35, 0.0);
 					if (random.nextInt(3) == 0) p(level, ParticleTypes.LAVA, pl.at.add(0, 0.2, 0), 1, 0.2, 0.0);
 				}
 				continue;
@@ -1301,6 +1301,13 @@ public class Vorgrath extends DragonBoss {
 		}
 	}
 
+	/**
+	 * The eruption slam's pillars: the first erupts {@link #ERUPT_FIRST} ticks after the slam, each next one 1.7 blocks
+	 * further out {@link #ERUPT_STEP} half-ticks later. 1.7.0 (Logan: with Speed I almost impossible to dodge): 14 and
+	 * 5 (~13.6 blocks a second, 1.05 s to step off the line 10 blocks out); up to 1.6.0 10 and 4 (17 blocks a second, 0.8 s).
+	 */
+	private static final int ERUPT_FIRST = 14, ERUPT_STEP = 5;
+
 	/** Slams the ground: lines of fire pillars race out in every direction (one at the target). */
 	private class Eruption extends Move {
 		Eruption() { super("eruption", ERUPTION, 52, 80); }
@@ -1325,7 +1332,7 @@ public class Vorgrath extends DragonBoss {
 						double dist = 4.5 + k * 1.7;
 						Vec3 at = new Vec3(getX() - Mth.sin(yaw) * dist, floorY(), getZ() + Mth.cos(yaw) * dist);
 						if (home().distanceTo(new Vec3(at.x, home().y, at.z)) > 40) break;
-						pillars.add(new Pillar(at, now + 10 + k * 2, dmg(8)));
+						pillars.add(new Pillar(at, now + ERUPT_FIRST + k * ERUPT_STEP / 2, dmg(8)));
 					}
 				}
 			}

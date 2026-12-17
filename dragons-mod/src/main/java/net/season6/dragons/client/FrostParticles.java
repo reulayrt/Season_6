@@ -20,6 +20,8 @@ import net.season6.dragons.Dragons;
  * <li>{@link Glint}: a twinkling sparkle.</li>
  * <li>{@link Mist}: a slow, low, cold fog that rolls out over the ground.</li>
  * <li>{@link Mark}: a glowing telegraph mark on the ground (where something is about to land).</li>
+ * <li>{@link StormFlake}: the long winter's driven snow, steered by {@link WinterFx}: whirled round her, hanging
+ * still in the silence, blown outward by the shattering.</li>
  * </ul>
  */
 public final class FrostParticles {
@@ -35,6 +37,7 @@ public final class FrostParticles {
 		reg.register(Dragons.FROST_MIST, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Mist(l, x, y, z, xd, yd, zd, sprites));
 		reg.register(Dragons.FROST_MARK, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Mark(l, x, y, z, sprites, false));
 		reg.register(Dragons.FROST_MARK_LOCKED, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new Mark(l, x, y, z, sprites, true));
+		reg.register(Dragons.STORM_FLAKE, sprites -> (t, l, x, y, z, xd, yd, zd, r) -> new StormFlake(l, x, y, z, xd, yd, zd, sprites));
 	}
 
 	/** 0 right at the camera, 1 from {@code range} blocks on: big puffs fade instead of filling the screen edge to edge. */
@@ -249,6 +252,78 @@ public final class FrostParticles {
 		@Override
 		public int getLightCoords(float partialTick) {
 			return FULL_BRIGHT;
+		}
+	}
+
+	/**
+	 * Driven snow. While the storm blows it whirls round the eye of the storm ({@link WinterFx#eyeX}, eyeZ) and falls;
+	 * in the stillness it hangs where it is and stops ageing; when the cocoon shatters a shock wave runs outward from it
+	 * at {@link WinterFx#WAVE_SPEED} blocks a tick and flings each flake away as it passes.
+	 */
+	public static class StormFlake extends Frost {
+		private final float size, speed, lift;
+		private boolean blown;
+
+		StormFlake(ClientLevel level, double x, double y, double z, double xd, double yd, double zd, SpriteSet sprites) {
+			super(level, x, y, z, xd, yd, zd, sprites);
+			this.hasPhysics = false;
+			this.friction = 1.0F;
+			this.gravity = 0.0F;
+			this.lifetime = 34 + random.nextInt(30);
+			this.size = 0.07F + random.nextFloat() * 0.12F;
+			this.speed = 0.55F + random.nextFloat() * 0.75F;
+			this.lift = (random.nextFloat() - 0.6F) * 0.12F;
+			this.spin = (random.nextFloat() - 0.5F) * 0.5F;
+			this.quadSize = size;
+			this.alpha = 0.0F;
+			float c = 0.92F + random.nextFloat() * 0.08F;
+			setColor(c, c, 1.0F);
+		}
+
+		@Override
+		public void tick() {
+			switch (WinterFx.mode) {
+				case WinterFx.STILL -> {
+					xd = yd = zd = 0.0;
+					age--; // hangs in the air, doesn't age
+				}
+				case WinterFx.BURST -> {
+					double dx = x - WinterFx.burstX, dy = y - WinterFx.burstY, dz = z - WinterFx.burstZ, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+					if (!blown && d <= WinterFx.burstRadius()) {
+						blown = true;
+						double v = (0.7 + 1.5 * Math.max(0.0, 1.0 - d / 45.0)) * (0.8 + random.nextDouble() * 0.4) / Math.max(0.5, d);
+						xd = dx * v;
+						yd = dy * v * 0.6 + 0.05;
+						zd = dz * v;
+						friction = 0.94F;
+						age = Math.max(age, lifetime - 24);
+					}
+				}
+				default -> {
+					if (!blown) {
+						// whirled round the eye of the storm, a little inward, gusting, falling
+						double dx = x - WinterFx.eyeX, dz = z - WinterFx.eyeZ, d = Math.max(1.0, Math.sqrt(dx * dx + dz * dz));
+						double gust = 1.0 + 0.35 * Mth.sin(age * 0.37F + (float) d);
+						double wx = -dz / d * speed * gust - dx / d * 0.12, wz = dx / d * speed * gust - dz / d * 0.12;
+						xd += (wx - xd) * 0.25;
+						zd += (wz - zd) * 0.25;
+						yd += (-0.14 + lift - yd) * 0.25;
+					}
+				}
+			}
+			float turn = spin;
+			if (WinterFx.mode == WinterFx.STILL) spin = 0.0F;
+			super.tick();
+			spin = turn;
+			if (removed) return;
+			alpha = 0.9F * Math.min(1.0F, age / 4.0F) * Math.min(1.0F, (lifetime - age) / 8.0F);
+			quadSize = size;
+		}
+
+		@Override
+		public int getLightCoords(float partialTick) {
+			int packed = super.getLightCoords(partialTick);
+			return (packed & 0xFFFF0000) | Math.max(packed & 0xFFFF, 12 << 4);
 		}
 	}
 }

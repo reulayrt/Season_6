@@ -24,4 +24,8 @@ public class DragonRenderState extends LivingEntityRenderState {
 	public float streamT;
 	/** The burst: progress 0 - 1 of the nova of fire at the orb (-1 = none), and where. */
 	public float nova = -1.0F, novaX, novaY, novaZ;
+	/** Glacius' long winter: how far the ice cocoon has grown (0 = none, 1 = sealed), its shards flying (-1 = whole, 0 - 1), the action tick. */
+	public float cocoon, shatter = -1.0F, winterT;
+	/** The aurora over her arena from phase 2 on: strength 0 - 1 (0 = none) and the arena floor centre relative to the dragon. */
+	public float aurora, skyX, skyY, skyZ;
 }

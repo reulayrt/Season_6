@@ -30,7 +30,7 @@ public final class SoftLayer {
 
 	private static final Method IRIS_SHADERS_IN_USE = findIris();
 	private static boolean irisActive;
-	private static long irisCheckedAt = Long.MIN_VALUE;
+	private static long irisCheckedAt; // not Long.MIN_VALUE: now - MIN_VALUE overflowed, so up to 1.6.0 shader packs never got vanilla's layer
 
 	private SoftLayer() {}
 

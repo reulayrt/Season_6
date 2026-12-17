@@ -46,7 +46,7 @@ import org.joml.Vector3fc;
 /**
  * Shared boss machinery: sleeps until its fight seals, then runs one {@link Move} at a time with a recovery gap
  * between them, turning and walking toward its target on its own (no vanilla goals or pathfinding: the arenas are open).
- * Damage taken is divided by the fight's scale (1 + {@link #SCALE_PER_PLAYER} per extra player), so health stays
+ * Damage taken is divided by the fight's scale (1 + {@link #SCALE_PER_PLAYER} per extra player, up to {@link Fight#MAX_SCALE} players), so health stays
  * under the attribute cap. Phase 1 can't take it below half health: at half it plays its phase change and goes on in
  * phase 2. Dies over {@link #DEATH_TICKS}.
  * <p>
@@ -225,7 +225,7 @@ public abstract class DragonBoss extends Monster {
 	public void wake(int players) {
 		home = position();
 		airReadyAt = tickCount + 200; // a little ground fight first
-		damageScale = 1.0F + SCALE_PER_PLAYER * (Math.max(1, players) - 1);
+		damageScale = 1.0F + SCALE_PER_PLAYER * (Mth.clamp(players, 1, Fight.MAX_SCALE) - 1);
 		entityData.set(PHASE, 1);
 		if (level() instanceof ServerLevel sl) play(sl, wakeMove(), null);
 	}

@@ -28,13 +28,16 @@ import net.minecraft.world.phys.Vec3;
 import net.season6.dragons.DragonKind;
 import net.season6.dragons.Dragons;
 import net.season6.dragons.boss.DragonBoss;
+import net.season6.dragons.boss.Glacius;
 import net.season6.dragons.boss.Vorgrath;
 
 /**
  * Draws a dragon boss: the generated box model at {@link #SCALE}, its glow texture full-bright on top (phase 2 has a
- * brighter one), and no vanilla death roll (the death animation does it). Fire dragons also get their breath drawn as
- * a solid jet of flame: a ribbon from the mouth along the synced breath direction (cut short where it hits
- * a block), widening like the damage cone, a flame texture scrolling outward along them.
+ * brighter one), and no vanilla death roll (the death animation does it). The breath is drawn as a jet: a ribbon from
+ * the mouth along the synced breath direction (cut short where it hits a block), widening like the damage cone, its
+ * texture scrolling outward (Vorgrath: solid flame; Glacius since 1.7.0: a white core of freezing breath inside a wider,
+ * softer billow of frost). Vorgrath's phase change adds the orb, tendrils and nova; Glacius' (the long winter) the ice
+ * cocoon and, from then on, the aurora over her arena.
  */
 public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, DragonModel> {
 	/** Model units are 1/16 block; the dragons are modelled at half size. */
@@ -47,8 +50,12 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 	private static final int STREAM_SEGMENTS = 24, STREAM_RETRACT = 8;
 	private static final double STREAM_SPEED = 0.55;
 	private static final float NOVA_TICKS = 16.0F;
+	/** Frost jet reach (the perch breath reaches 30). Cocoon: centre height and half-lengths (forward, up, side) round her curled-up body. */
+	private static final double FROST_JET_MAX = 30.0, COC_UP = 2.2, COC_F = 7.2, COC_U = 3.7, COC_S = 4.7;
+	private static final Crystal[] CRYSTALS = crystals(128);
 
-	private final Identifier texture, glow, glow2, jet, core;
+	private final Identifier texture, glow, glow2, jet, core, crystal, frostCore, auroraTex;
+	private final boolean frost;
 	private final IntFunction<String> actions;
 
 	public DragonRenderer(EntityRendererProvider.Context ctx, DragonKind kind, IntFunction<String> actions) {
@@ -59,8 +66,12 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		texture = Dragons.id(base + ".png");
 		glow = Dragons.id(base + "_glow.png");
 		glow2 = Dragons.id(base + "_glow2.png");
-		jet = kind == DragonKind.VORGRATH ? Dragons.id("textures/entity/vorgrath/flame_jet.png") : null;
+		frost = kind == DragonKind.GLACIUS;
+		jet = kind == DragonKind.VORGRATH ? Dragons.id("textures/entity/vorgrath/flame_jet.png") : frost ? Dragons.id("textures/entity/glacius/frost_jet.png") : null;
 		core = kind == DragonKind.VORGRATH ? Dragons.id("textures/entity/vorgrath/fire_core.png") : null;
+		crystal = Dragons.id("textures/entity/glacius/ice_crystal.png");
+		frostCore = Dragons.id("textures/entity/glacius/frost_core.png");
+		auroraTex = Dragons.id("textures/entity/glacius/aurora.png");
 		addLayer(new Glow(this));
 	}
 
@@ -86,6 +97,10 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		s.glowFade = 0.0F;
 		s.streamCount = 0;
 		s.nova = -1.0F;
+		s.cocoon = 0.0F;
+		s.shatter = -1.0F;
+		s.aurora = 0.0F;
+		if (frost) extractWinter(e, s);
 		if (core != null && "phase".equals(s.action) && s.actionMs >= 0 && !s.dying) {
 			// the phase change: an orb of fire swelling at her chest while she channels, her glow coming on
 			float t = s.actionMs / 50.0F;
@@ -129,8 +144,9 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 			Vec3 dir = new Vec3(-Mth.sin(yaw) * Mth.cos(pitch), -Mth.sin(pitch), Mth.cos(yaw) * Mth.cos(pitch));
 			Vec3 rel = new Vec3(-Mth.sin(yaw) * b.x(), b.y(), Mth.cos(yaw) * b.x());
 			Vec3 mouth = new Vec3(s.x, s.y, s.z).add(rel);
-			BlockHitResult hit = e.level().clip(new ClipContext(mouth, mouth.add(dir.scale(JET_MAX)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, e));
-			double len = hit.getType() == HitResult.Type.BLOCK ? hit.getLocation().distanceTo(mouth) + 0.6 : JET_MAX;
+			double max = frost ? FROST_JET_MAX : JET_MAX;
+			BlockHitResult hit = e.level().clip(new ClipContext(mouth, mouth.add(dir.scale(max)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, e));
+			double len = hit.getType() == HitResult.Type.BLOCK ? hit.getLocation().distanceTo(mouth) + 0.6 : max;
 			float grow = Math.min(1.0F, (e.breathTicks + partial) / 5.0F);
 			s.jetX = (float) rel.x;
 			s.jetY = (float) rel.y;
@@ -149,12 +165,36 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		if (core != null && s.orb > 0.0F) submitOrb(s, pose, collector, camera);
 		if (jet != null && s.streamCount > 0) submitStreams(s, pose, collector, camera);
 		if (core != null && s.nova >= 0.0F) submitNova(s, pose, collector, camera);
+		if (frost && (s.cocoon > 0.0F || s.shatter >= 0.0F && s.shatter < 1.0F)) submitCocoon(s, pose, collector, camera);
+		if (frost && s.aurora > 0.0F) submitAurora(s, pose, collector);
+	}
+
+	/** Glacius: the cocoon while her phase change runs, the aurora over her arena from the cocoon's shattering on. */
+	private static void extractWinter(DragonBoss e, DragonRenderState s) {
+		float t = "phase".equals(s.action) && s.actionMs >= 0 ? s.actionMs / 50.0F : -1.0F;
+		if (t >= 0.0F && !s.dying) {
+			s.winterT = t;
+			s.cocoon = Glacius.cocoon(t);
+			s.shatter = Glacius.shatter(t);
+			if (s.shatter >= 1.0F) s.cocoon = 0.0F;
+		}
+		boolean after = t >= Glacius.SHATTER || t < 0.0F && s.phase >= 2;
+		if (after && e.level().dimension().equals(DragonKind.GLACIUS.arena())) {
+			s.aurora = t >= 0.0F ? Mth.clamp((t - Glacius.SHATTER) / 60.0F, 0.0F, 1.0F) : 1.0F;
+			// arenas sit at (slot * 4096, 96, 0), the floor's middle
+			double cx = Math.round(e.getX() / 4096.0) * 4096.0 + 0.5;
+			s.skyX = (float) (cx - s.x);
+			s.skyY = (float) (96.0 - s.y);
+			s.skyZ = (float) (0.5 - s.z);
+		}
 	}
 
 	/** During the phase change the tendrils and the nova reach far past her hitbox: always drawn. */
 	@Override
 	public boolean shouldRender(DragonBoss e, Frustum frustum, double x, double y, double z) {
 		if (core != null && e.clientAction == Vorgrath.PHASE) return true;
+		// the cocoon's shards and the aurora reach far past her hitbox
+		if (frost && (e.clientAction == Glacius.PHASE || e.phase() >= 2 && e.level().dimension().equals(DragonKind.GLACIUS.arena()))) return true;
 		return super.shouldRender(e, frustum, x, y, z);
 	}
 
@@ -292,7 +332,10 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		Vec3 from = new Vec3(s.jetX, s.jetY, s.jetZ);
 		Vec3 cam = camera.pos.subtract(s.x, s.y, s.z); // camera relative to the dragon
 		float len = s.jetLen, t = s.ageInTicks;
-		collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(jet), (p, vc) -> ribbon(vc, p, from, dir, cam, len, t));
+		// one ribbon only: translucent quads are sorted one by one, so two overlapping layers drew in alternating order
+		// segment by segment and the stream showed light and dark bands from afar
+		if (frost) collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(jet), (p, vc) -> ribbon(vc, p, from, dir, cam, len, t, 0.36, 0.24, 0.95F, true));
+		else collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(jet), (p, vc) -> ribbon(vc, p, from, dir, cam, len, t, 0.32, 0.2, 1.0F, false));
 	}
 
 	/** Across the jet at a point, square to the line of sight, half the given width long. */
@@ -303,23 +346,26 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		return f.normalize().scale(width);
 	}
 
-	private static void ribbon(VertexConsumer vc, PoseStack.Pose p, Vec3 from, Vec3 dir, Vec3 cam, float len, float t) {
+	/** One jet ribbon: half width w0 + w1 per block out, overall alpha, frost or fire colours. */
+	private static void ribbon(VertexConsumer vc, PoseStack.Pose p, Vec3 from, Vec3 dir, Vec3 cam, float len, float t, double w0, double w1, float alpha,
+			boolean frost) {
 		for (int i = 0; i < JET_SEGMENTS; i++) {
 			double d0 = len * i / JET_SEGMENTS, d1 = len * (i + 1) / JET_SEGMENTS;
 			Vec3 a = from.add(dir.scale(d0)), b = from.add(dir.scale(d1));
-			Vec3 sa = side(a, dir, cam, halfWidth(d0)), sb = side(b, dir, cam, halfWidth(d1));
+			Vec3 sa = side(a, dir, cam, w0 + d0 * w1), sb = side(b, dir, cam, w0 + d1 * w1);
 			// the texture scrolls along the jet; UVs stay within 0..1 (a segment crossing a tile edge is split), so it
 			// doesn't depend on the texture wrapping
 			double u = d0 / JET_TILE - t * JET_SPEED, du = (d1 - d0) / JET_TILE;
 			double f0 = u - Math.floor(u);
+			int c0 = colour(d0, len, alpha, frost), c1 = colour(d1, len, alpha, frost);
 			if (f0 + du <= 1.0) {
-				quad(vc, p, a, b, sa, sb, colour(d0, len), colour(d1, len), (float) f0, (float) (f0 + du));
+				quad(vc, p, a, b, sa, sb, c0, c1, (float) f0, (float) (f0 + du));
 			} else {
 				double k = (1.0 - f0) / du, dm = d0 + (d1 - d0) * k;
-				Vec3 m = from.add(dir.scale(dm)), sm = side(m, dir, cam, halfWidth(dm));
-				int cm = colour(dm, len);
-				quad(vc, p, a, m, sa, sm, colour(d0, len), cm, (float) f0, 1.0F);
-				quad(vc, p, m, b, sm, sb, cm, colour(d1, len), 0.0F, (float) (f0 + du - 1.0));
+				Vec3 m = a.lerp(b, k), sm = side(m, dir, cam, w0 + dm * w1);
+				int cm = colour(dm, len, alpha, frost);
+				quad(vc, p, a, m, sa, sm, c0, cm, (float) f0, 1.0F);
+				quad(vc, p, m, b, sm, sb, cm, c1, 0.0F, (float) (f0 + du - 1.0));
 			}
 		}
 	}
@@ -336,18 +382,207 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		vertex(vc, p, a.subtract(sa), c0, u0, 0.0F);
 	}
 
-	/** Matches the damage cone (12 degrees): narrow at the mouth, ~4 blocks across at 18. */
-	private static double halfWidth(double d) {
-		return 0.32 + d * 0.2;
+	/**
+	 * Fades in at the mouth and out at the tip. Fire reddens a little toward the end; frost goes from white to glacier
+	 * blue and thins out over its last few blocks.
+	 */
+	private static int colour(double d, float len, float alpha, boolean frost) {
+		double k = d / Math.max(0.01, len);
+		double tail = frost ? 4.0 : 2.5;
+		double a = Math.min(1.0, d / 0.9) * (d > len - tail ? Math.max(0.0, (len - d) / tail) : 1.0) * alpha;
+		int al = (int) (Mth.clamp(a, 0.0, 1.0) * 255);
+		if (frost) {
+			// white at the mouth, then icy cyan (a paler tint read as grey against the blue arena from afar)
+			double w = Math.max(0.0, 1.0 - d / 2.5);
+			int r = (int) (255 * Mth.lerp(w, 0.62 - 0.26 * k, 0.97)), g = (int) (255 * Mth.lerp(w, 0.9 - 0.12 * k, 1.0));
+			return al << 24 | r << 16 | g << 8 | 255;
+		}
+		int g = (int) (255 * (1.0 - 0.22 * k)), bl = (int) (255 * (1.0 - 0.45 * k));
+		return al << 24 | 255 << 16 | g << 8 | bl;
 	}
 
-	/** Fades in at the mouth and out at the tip; reddens a little toward the end. */
-	private static int colour(double d, float len) {
-		double k = d / Math.max(0.01, len);
-		double a = Math.min(1.0, d / 0.9) * (d > len - 2.5 ? Math.max(0.0, (len - d) / 2.5) : 1.0);
-		int alpha = (int) (Mth.clamp(a, 0.0, 1.0) * 255);
-		int g = (int) (255 * (1.0 - 0.22 * k)), bl = (int) (255 * (1.0 - 0.45 * k));
-		return alpha << 24 | 255 << 16 | g << 8 | bl;
+	// ---- Glacius' long winter: the cocoon -------------------------------------------------------------------------
+
+	/** One crystal of the cocoon: where it sits on the shell (unit direction: forward, up, side), its tilt, size, when it grows, how its shard flies. */
+	private record Crystal(double df, double du, double ds, double tf, double tu, double ts, double len, double rad, double start, double fly,
+			double sx, double sy, double sz, double spin, float shade) {}
+
+	/** Spread evenly over the shell (a Fibonacci sphere); the ice creeps up from below, so the lower ones start first. */
+	private static Crystal[] crystals(int n) {
+		java.util.Random r = new java.util.Random(1709);
+		Crystal[] out = new Crystal[n];
+		double golden = Math.PI * (3.0 - Math.sqrt(5.0));
+		for (int i = 0; i < n; i++) {
+			double y = 1.0 - 2.0 * (i + 0.5) / n, rr = Math.sqrt(1.0 - y * y), a = i * golden;
+			double start = (y + 1.0) * 0.5 * 0.62 + r.nextDouble() * 0.14;
+			Vec3 spinAxis = new Vec3(r.nextGaussian(), r.nextGaussian(), r.nextGaussian()).normalize();
+			out[i] = new Crystal(rr * Math.sin(a), y, rr * Math.cos(a), r.nextGaussian() * 0.3, r.nextGaussian() * 0.3, r.nextGaussian() * 0.3,
+					1.6 + r.nextDouble() * 2.4, 0.45 + r.nextDouble() * 0.55, start, 9.0 + r.nextDouble() * 12.0,
+					spinAxis.x, spinAxis.y, spinAxis.z, 2.0 + r.nextDouble() * 6.0, 0.78F + r.nextFloat() * 0.22F);
+		}
+		return out;
+	}
+
+	/**
+	 * The cocoon: a faceted shell of ice closing round her from below, studded with crystals growing outward, a cold
+	 * glow at its heart beating slower and slower, blazing in the stillness; when it shatters, the crystals fly apart.
+	 */
+	private void submitCocoon(DragonRenderState s, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		float yaw = s.bodyRot * Mth.DEG_TO_RAD;
+		Vec3 f = new Vec3(-Mth.sin(yaw), 0.0, Mth.cos(yaw)), u = new Vec3(0.0, 1.0, 0.0), r = new Vec3(Mth.cos(yaw), 0.0, Mth.sin(yaw));
+		Vec3 c = new Vec3(0.0, COC_UP, 0.0);
+		float g = s.cocoon, sh = s.shatter, t = s.winterT;
+		float glow = heartGlow(t);
+		if (sh < 0.0F && g > 0.02F) {
+			collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(crystal), (p, vc) -> shell(vc, p, c, f, u, r, g, glow));
+			org.joml.Vector3f cr = camera.orientation.transform(new org.joml.Vector3f(1.0F, 0.0F, 0.0F));
+			org.joml.Vector3f cu = camera.orientation.transform(new org.joml.Vector3f(0.0F, 1.0F, 0.0F));
+			Vec3 right = new Vec3(cr.x(), cr.y(), cr.z()), up = new Vec3(cu.x(), cu.y(), cu.z());
+			float size = (1.5F + 3.0F * g) * (0.85F + 0.25F * glow);
+			int a = (int) (Mth.clamp(0.25F + 0.6F * glow * g, 0.0F, 1.0F) * 255);
+			float age = s.ageInTicks;
+			collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(frostCore), (p, vc) -> {
+				billboard(vc, p, c, right, up, size * 1.8F, age * 0.01F, (a / 2) << 24 | 0x9AD8FF);
+				billboard(vc, p, c, right, up, size, -age * 0.02F, a << 24 | 0xEAF8FF);
+			});
+		}
+		collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(crystal), (p, vc) -> {
+			for (Crystal k : CRYSTALS) crystal(vc, p, k, c, f, u, r, g, sh, glow);
+		});
+	}
+
+	/** The cold heart: beats slower and slower while she is sealed in, then blazes steady in the stillness. */
+	private static float heartGlow(float t) {
+		if (t < Glacius.WRAP) return 0.3F;
+		if (t >= Glacius.STILL) return Mth.clamp(0.6F + (t - Glacius.STILL) / (Glacius.SHATTER - Glacius.STILL) * 0.8F, 0.0F, 1.4F);
+		float k = (t - Glacius.WRAP) / (Glacius.STILL - Glacius.WRAP);
+		double beat = t / Mth.lerp(k, 14.0F, 26.0F);
+		double pulse = Math.pow(Math.max(0.0, Math.sin(beat * Math.PI * 2.0)), 8.0);
+		return (float) (0.35 + 0.65 * pulse);
+	}
+
+	/** A point on the cocoon for a unit direction (forward, up, side), scaled. */
+	private static Vec3 onShell(Vec3 c, Vec3 f, Vec3 u, Vec3 r, double df, double du, double ds, double scale) {
+		return c.add(f.scale(df * COC_F * scale)).add(u.scale(du * COC_U * scale)).add(r.scale(ds * COC_S * scale));
+	}
+
+	/** The cocoon's outward normal at a unit direction (forward, up, side). */
+	private static Vec3 shellNormal(Vec3 f, Vec3 u, Vec3 r, double df, double du, double ds) {
+		return f.scale(df / (COC_F * COC_F)).add(u.scale(du / (COC_U * COC_U))).add(r.scale(ds / (COC_S * COC_S))).normalize();
+	}
+
+	/** The ice shell: bands of faceted ice closing over her from the bottom up as the cocoon grows. */
+	private static void shell(VertexConsumer vc, PoseStack.Pose p, Vec3 c, Vec3 f, Vec3 u, Vec3 r, float g, float glow) {
+		int bands = 14, around = 22;
+		float reveal = Mth.clamp((g - 0.04F) / 0.8F, 0.0F, 1.0F) * bands;
+		int a = (int) ((0.34F + 0.12F * glow) * 255);
+		for (int j = 0; j < bands && j < reveal; j++) {
+			double t0 = Math.PI - Math.PI * j / bands, t1 = Math.PI - Math.PI * Math.min(reveal, j + 1) / bands;
+			int shade = j % 2 == 0 ? 0xA8DCFF : 0xC4E8FF;
+			for (int i = 0; i < around; i++) {
+				double a0 = Mth.TWO_PI * i / around, a1 = Mth.TWO_PI * (i + 1) / around;
+				Vec3 p00 = shellPoint(c, f, u, r, t0, a0), p01 = shellPoint(c, f, u, r, t0, a1), p11 = shellPoint(c, f, u, r, t1, a1), p10 = shellPoint(c, f, u, r, t1, a0);
+				int col = a << 24 | (i % 3 == 0 ? 0xD8F2FF : shade);
+				vertex(vc, p, p00, col, 0.0F, 0.0F);
+				vertex(vc, p, p01, col, 0.0F, 1.0F);
+				vertex(vc, p, p11, col, 1.0F, 1.0F);
+				vertex(vc, p, p10, col, 1.0F, 0.0F);
+				vertex(vc, p, p10, col, 1.0F, 0.0F);
+				vertex(vc, p, p11, col, 1.0F, 1.0F);
+				vertex(vc, p, p01, col, 0.0F, 1.0F);
+				vertex(vc, p, p00, col, 0.0F, 0.0F);
+			}
+		}
+	}
+
+	private static Vec3 shellPoint(Vec3 c, Vec3 f, Vec3 u, Vec3 r, double theta, double phi) {
+		double st = Math.sin(theta);
+		return onShell(c, f, u, r, st * Math.cos(phi), Math.cos(theta), st * Math.sin(phi), 1.0);
+	}
+
+	/** One crystal: a four-sided spike from the shell outward; once the cocoon shatters it flies off tumbling and fades. */
+	private static void crystal(VertexConsumer vc, PoseStack.Pose p, Crystal k, Vec3 c, Vec3 f, Vec3 u, Vec3 r, float g, float sh, float glow) {
+		double grow = sh >= 0.0F ? 1.0 : Mth.clamp((g - k.start) / 0.22, 0.0, 1.0);
+		if (grow <= 0.0) return;
+		Vec3 axis = shellNormal(f, u, r, k.df, k.du, k.ds).add(f.scale(k.tf)).add(u.scale(k.tu)).add(r.scale(k.ts)).normalize();
+		Vec3 base = onShell(c, f, u, r, k.df, k.du, k.ds, 0.94);
+		double len = k.len * Math.pow(grow, 0.7), rad = k.rad * (0.35 + 0.65 * grow);
+		float alpha = 0.9F;
+		if (sh >= 0.0F) {
+			// flung outward, falling, tumbling
+			base = base.add(axis.scale(sh * k.fly)).add(0.0, -sh * sh * 5.0, 0.0);
+			axis = rotate(axis, new Vec3(k.sx, k.sy, k.sz), sh * k.spin);
+			alpha = (1.0F - sh) * (1.0F - sh);
+		}
+		Vec3 b1 = axis.cross(new Vec3(0.0, 1.0, 0.0));
+		if (b1.lengthSqr() < 1.0E-4) b1 = new Vec3(1.0, 0.0, 0.0);
+		b1 = b1.normalize();
+		Vec3 b2 = axis.cross(b1).normalize();
+		Vec3 root = base.subtract(axis.scale(0.3)), tip = root.add(axis.scale(len));
+		Vec3[] ring = { root.add(b1.scale(rad)), root.add(b2.scale(rad)), root.subtract(b1.scale(rad)), root.subtract(b2.scale(rad)) };
+		float bright = Mth.clamp(k.shade * (0.85F + 0.2F * glow), 0.0F, 1.0F);
+		for (int i = 0; i < 4; i++) {
+			float facet = bright * (i % 2 == 0 ? 1.0F : 0.86F);
+			int rgb = (int) (210 * facet) << 16 | (int) (238 * facet) << 8 | (int) (255 * Math.min(1.0F, facet + 0.1F));
+			int col = (int) (alpha * 255) << 24 | rgb;
+			Vec3 a = ring[i], b = ring[(i + 1) % 4];
+			vertex(vc, p, a, col, 0.0F, 0.0F);
+			vertex(vc, p, b, col, 0.0F, 1.0F);
+			vertex(vc, p, tip, col, 1.0F, 0.5F);
+			vertex(vc, p, tip, col, 1.0F, 0.5F);
+			vertex(vc, p, tip, col, 1.0F, 0.5F);
+			vertex(vc, p, tip, col, 1.0F, 0.5F);
+			vertex(vc, p, b, col, 0.0F, 1.0F);
+			vertex(vc, p, a, col, 0.0F, 0.0F);
+		}
+	}
+
+	/** v turned by angle (radians) about a unit axis (Rodrigues). */
+	private static Vec3 rotate(Vec3 v, Vec3 axis, double angle) {
+		double cs = Math.cos(angle), sn = Math.sin(angle);
+		return v.scale(cs).add(axis.cross(v).scale(sn)).add(axis.scale(axis.dot(v) * (1.0 - cs)));
+	}
+
+	// ---- the aurora ----------------------------------------------------------------------------------------------
+
+	/** Curtains of light hung in the sky over her arena (round the floor's middle), rippling, shimmering. */
+	private void submitAurora(DragonRenderState s, PoseStack pose, SubmitNodeCollector collector) {
+		Vec3 c = new Vec3(s.skyX, s.skyY, s.skyZ);
+		float a = s.aurora, age = s.ageInTicks;
+		collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(auroraTex), (p, vc) -> {
+			for (int k = 0; k < 4; k++) curtain(vc, p, c, k, a, age);
+		});
+	}
+
+	private static void curtain(VertexConsumer vc, PoseStack.Pose p, Vec3 c, int k, float strength, float age) {
+		int n = 48;
+		double a0 = k * 1.62 + 0.4, span = 2.3 + 0.5 * (k % 2), baseR = 24.0 + k * 6.0, hem = 40.0 + k * 4.0, tall = 18.0 + 5.0 * (k % 3);
+		Vec3 prevHem = null, prevTop = null;
+		int prevCol = 0;
+		for (int j = 0; j <= n; j++) {
+			double t = j / (double) n, th = a0 + span * t + 0.05 * Math.sin(age * 0.004 + k);
+			double rad = baseR + 6.0 * Math.sin(3.0 * th + age * 0.011 + k) + 2.5 * Math.sin(7.0 * th - age * 0.019);
+			double y = hem + 3.0 * Math.sin(2.0 * th + age * 0.015 + k * 2.0);
+			Vec3 h = c.add(Math.cos(th) * rad, y, Math.sin(th) * rad);
+			Vec3 top = h.add(0.0, tall * (0.85 + 0.2 * Math.sin(5.0 * th + age * 0.02)), 0.0);
+			double shimmer = 0.6 + 0.4 * Math.sin(age * 0.06 + j * 0.45 + k * 1.3) * Math.sin(age * 0.023 + j * 0.13);
+			double ends = Math.sin(Math.PI * t);
+			int col = (int) (Mth.clamp(strength * 1.1 * shimmer * Math.min(1.0, ends * 1.6), 0.0, 1.0) * 255) << 24 | 0xFFFFFF;
+			if (prevHem != null) {
+				float u0 = ((j - 1) % 8) / 8.0F, u1 = u0 + 0.125F;
+				vertex(vc, p, prevHem, prevCol, u0, 1.0F);
+				vertex(vc, p, h, col, u1, 1.0F);
+				vertex(vc, p, top, col, u1, 0.0F);
+				vertex(vc, p, prevTop, prevCol, u0, 0.0F);
+				vertex(vc, p, prevTop, prevCol, u0, 0.0F);
+				vertex(vc, p, top, col, u1, 0.0F);
+				vertex(vc, p, h, col, u1, 1.0F);
+				vertex(vc, p, prevHem, prevCol, u0, 1.0F);
+			}
+			prevHem = h;
+			prevTop = top;
+			prevCol = col;
+		}
 	}
 
 	private static void vertex(VertexConsumer vc, PoseStack.Pose p, Vec3 v, int argb, float u, float w) {
@@ -380,7 +615,7 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 	@Override
 	protected AABB getBoundingBoxForCulling(DragonBoss e) {
 		// a breathing dragon's jet reaches far beyond its body
-		double r = e.breathState().x() > 0.0F ? 28.0 : 10.0;
+		double r = e.breathState().x() > 0.0F ? 32.0 : 10.0;
 		return e.getBoundingBox().inflate(r, e.getXRot() != 0.0F ? 12.0 : 6.0, r);
 	}
 

@@ -84,7 +84,7 @@ public class Dragons implements ModInitializer {
 
 	public static SoundEvent GLACIUS_ROAR, GLACIUS_ROAR_DEEP, GLACIUS_ROAR_ICE, GLACIUS_GROWL, GLACIUS_HURT, GLACIUS_DEATH,
 			GLACIUS_BREATH_CHARGE, GLACIUS_BREATH, GLACIUS_IMPACT, GLACIUS_WINGS, GLACIUS_SHATTER, GLACIUS_NOVA_CHARGE,
-			GLACIUS_NOVA, GLACIUS_STEP, GLACIUS_BITE;
+			GLACIUS_NOVA, GLACIUS_STEP, GLACIUS_BITE, GLACIUS_HISS, GLACIUS_BLIZZARD, GLACIUS_CRYSTAL;
 	public static SoundEvent VORGRATH_ROAR, VORGRATH_ROAR_DEEP, VORGRATH_GROWL, VORGRATH_HURT, VORGRATH_DEATH, VORGRATH_BREATH_CHARGE,
 			VORGRATH_BREATH, VORGRATH_IMPACT, VORGRATH_WINGS, VORGRATH_ERUPT, VORGRATH_BOMB, VORGRATH_STEP, VORGRATH_BITE, VORGRATH_IGNITE,
 			VORGRATH_LAVA;
@@ -95,7 +95,9 @@ public class Dragons implements ModInitializer {
 	 */
 	public static final SimpleParticleType FROST_BLAST = particle("frost_blast"), ICE_SHARD = particle("ice_shard"),
 			FROST_GLINT = particle("frost_glint"), FROST_MIST = particle("frost_mist"),
-			FROST_MARK = particle("frost_mark"), FROST_MARK_LOCKED = particle("frost_mark_locked");
+			FROST_MARK = particle("frost_mark"), FROST_MARK_LOCKED = particle("frost_mark_locked"),
+			/** 1.7.0: the long winter's driven snow (Glacius' phase change), steered by {@code client.WinterFx}. */
+			STORM_FLAKE = particle("storm_flake");
 
 	/**
 	 * Fire effects (client particles in {@code client.FireParticles}): flame tongues, low ground flames, sparks, dark
@@ -166,6 +168,9 @@ public class Dragons implements ModInitializer {
 		GLACIUS_NOVA = sound("entity.glacius.nova");
 		GLACIUS_STEP = sound("entity.glacius.step");
 		GLACIUS_BITE = sound("entity.glacius.bite");
+		GLACIUS_HISS = sound("entity.glacius.breath_hiss");
+		GLACIUS_BLIZZARD = sound("entity.glacius.blizzard");
+		GLACIUS_CRYSTAL = sound("entity.glacius.crystal");
 
 		VORGRATH_ROAR = sound("entity.vorgrath.roar");
 		VORGRATH_ROAR_DEEP = sound("entity.vorgrath.roar_deep");

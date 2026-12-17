@@ -952,5 +952,39 @@
         "attenuation_distance": 64
       }
     ]
+  },
+  "entity.glacius.breath_hiss": {
+    "subtitle": "subtitles.dragons.glacius.breath_hiss",
+    "sounds": [
+      {
+        "name": "dragons:entity/glacius/breath_hiss",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "entity.glacius.blizzard": {
+    "subtitle": "subtitles.dragons.glacius.blizzard",
+    "sounds": [
+      {
+        "name": "minecraft:item.elytra.flying",
+        "type": "event",
+        "pitch": 0.55
+      }
+    ]
+  },
+  "entity.glacius.crystal": {
+    "subtitle": "subtitles.dragons.glacius.crystal",
+    "sounds": [
+      {
+        "name": "minecraft:block.amethyst_block.resonate",
+        "type": "event",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:block.amethyst_block.chime",
+        "type": "event",
+        "attenuation_distance": 64
+      }
+    ]
   }
 }
