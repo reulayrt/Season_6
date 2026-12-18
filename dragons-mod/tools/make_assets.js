@@ -17,7 +17,7 @@ const json = (file, obj) => write(file, JSON.stringify(obj) + '\n');
 const image = (file, img) => { fs.mkdirSync(path.dirname(file), { recursive: true }); png.write(file, img); };
 
 const ONLY_DRAGON = (process.argv.find(a => a.startsWith('--dragon=')) || '').slice(9);
-for (const dragon of [require('./glacius'), require('./vorgrath')]) {
+for (const dragon of [require('./glacius'), require('./vorgrath'), require('./mythrax')]) {
 	if (ONLY_DRAGON && PREVIEW && dragon.name !== ONLY_DRAGON) continue;
 	const m = dragon.geometry();
 	const tex = m.pack();
@@ -433,6 +433,89 @@ for (const dragon of [require('./glacius'), require('./vorgrath')]) {
 		return [[255, 255, 255], Math.min(1, a * 1.2)];
 	});
 	console.log('frost jet, cocoon, aurora, storm flake');
+
+	// ---- Mythrax (1.10.0): yellow lightning. The bolts are drawn with white vertex colours, so the colour is in here ----
+
+	// bolt: a ribbon across (v), the same all along (u: the renderer doesn't tile it); a white-hot core, bright yellow
+	// round it, a golden glow fading out to the edges (the ribbon is ~2.6 times as wide as the bolt itself)
+	{
+		const W = 4, H = 32, img = png.create(W, H);
+		for (let y = 0; y < H; y++) {
+			const d = Math.abs((y + 0.5) / H - 0.5) * 2; // 0 middle, 1 edge
+			let c, a;
+			if (d < 0.12) { c = [255, 255, 240]; a = 1; }
+			else if (d < 0.36) { const k = (d - 0.12) / 0.24; c = lerp3([255, 252, 214], [255, 226, 84], k); a = 1 - 0.25 * k; }
+			else { const k = sm(0.36, 1.0, d); c = lerp3([255, 214, 70], [255, 170, 30], k); a = 0.6 * Math.pow(1 - k, 1.6); }
+			for (let x = 0; x < W; x++) pix(img, x, y, c, a);
+		}
+		image(path.join(ASSETS, 'textures/entity/mythrax/bolt.png'), img);
+	}
+	// orb: a ball of lightning: white-hot heart, yellow ball, golden halo, a few short arcs crackling inside it
+	{
+		const S = 64, img = png.create(S, S);
+		const arcs = [];
+		for (let i = 0; i < 6; i++) { // jagged arcs from near the heart outward
+			let a = hash3(i, 1, 400, 3) * Math.PI * 2, r = 0.12;
+			const pts = [[Math.cos(a) * r, Math.sin(a) * r]];
+			for (let j = 0; j < 6; j++) { r += 0.09; a += (hash3(i, j, 401, 5) - 0.5) * 0.9; pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
+			arcs.push(pts);
+		}
+		const segDist = (px, py, [ax, ay], [bx, by]) => {
+			const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+			const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l));
+			return Math.hypot(px - ax - dx * t, py - ay - dy * t);
+		};
+		for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+			const u = (x + 0.5) / S * 2 - 1, v = (y + 0.5) / S * 2 - 1, r = Math.hypot(u, v);
+			let arc = 0;
+			for (const pts of arcs) for (let j = 0; j + 1 < pts.length; j++) {
+				const d = segDist(u, v, pts[j], pts[j + 1]);
+				if (d < 0.035) arc = Math.max(arc, (1 - d / 0.035) * (1 - j / 7));
+			}
+			const heart = 1 - sm(0.0, 0.3, r), ball = 1 - sm(0.25, 0.55, r), halo = Math.pow(1 - sm(0.3, 1.0, r), 2);
+			const a = Math.min(1, Math.max(heart, ball * 0.85, halo * 0.5, arc));
+			const c = lerp3(lerp3([255, 186, 40], [255, 228, 92], ball), [255, 255, 236], Math.max(heart, arc));
+			pix(img, x, y, c, a);
+		}
+		image(path.join(ASSETS, 'textures/entity/mythrax/orb.png'), img);
+	}
+	// spark: a tiny hot point with a short cross of light (tinted yellow-white in game)
+	particle('spark', 2, 8, (u, v, k) => {
+		const r = Math.hypot(u, v);
+		const cross = k ? Math.max(Math.exp(-Math.abs(u) * 9) * (1 - Math.abs(v)), Math.exp(-Math.abs(v) * 9) * (1 - Math.abs(u))) : 0;
+		return [[255, 255, 255], Math.min(1, Math.max(Math.exp(-r * r * 7) * 1.3, cross * 0.9))];
+	});
+	// arc glow: a soft glow with jagged little arcs crackling out of it, a different shape in each frame
+	particle('arc_glow', 4, 32, (u, v, k) => {
+		const r = Math.hypot(u, v), ang = Math.atan2(v, u);
+		let arc = 0;
+		const n = 3 + (k % 2);
+		for (let i = 0; i < n; i++) {
+			const base = hash3(k, i, 410, 7) * Math.PI * 2;
+			// the arc wanders as it goes out: its angle at radius r
+			const wob = (vnoise(r * 6 + i * 3, k * 2 + i, 411) - 0.5) * 0.9;
+			let da = Math.abs(((ang - base - wob) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+			const reach = 0.55 + 0.35 * hash3(k, i, 412, 9);
+			if (r < reach) arc = Math.max(arc, (1 - sm(0.0, 0.07 / Math.max(0.15, r), da)) * (1 - r / reach * 0.5));
+		}
+		const glow = Math.pow(1 - sm(0.0, 0.6, r), 2);
+		return [lerp3([255, 255, 255], [255, 250, 220], r), Math.min(1, Math.max(glow * 0.9, arc)) * (1 - sm(0.85, 0.98, r))];
+	});
+	// storm mark: a small lightning glyph in a ring, for telegraphs on the ground
+	particle('storm_mark', 1, 16, (u, v) => {
+		const r = Math.hypot(u, v);
+		const pts = [[0.18, -0.7], [-0.22, 0.02], [0.12, 0.0], [-0.18, 0.72]];
+		let a = 0;
+		for (let j = 0; j + 1 < pts.length; j++) {
+			const [ax, ay] = pts[j], [bx, by] = pts[j + 1], dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+			const t = Math.max(0, Math.min(1, ((u - ax) * dx + (v - ay) * dy) / l));
+			a = Math.max(a, 1 - sm(0.07, 0.16, Math.hypot(u - ax - dx * t, v - ay - dy * t)));
+		}
+		a = Math.max(a, (1 - sm(0.04, 0.1, Math.abs(r - 0.84))) * 0.85);
+		return [[255, 255, 255], Math.min(1, a)];
+	});
+	json(path.join(ASSETS, 'particles/storm_mark_locked.json'), { textures: ['dragons:storm_mark_0'] });
+	console.log('lightning: bolt, orb, spark, arc glow, storm mark');
 }
 
 // ---- egg icons -----------------------------------------------------------------------------------------
@@ -485,6 +568,22 @@ eggIcon('vorgrath_spawn_egg.png', (x, y, edge, light) => {
 	if (edge) return [30, 18, 14];
 	let c = mx([58, 48, 46], [118, 106, 98], Math.max(0, Math.min(1, 0.45 + light)));
 	if (h3(x >> 1, y >> 1, 4, 9) < 0.3) c = mx([180, 60, 14], [255, 140, 40], Math.max(0, light + 0.5));
+	return clampC(c);
+});
+// Mythrax egg: storm-slate shell with a forked gold lightning crack
+eggIcon('mythrax_egg.png', (x, y, edge, light) => {
+	if (edge) return [18, 20, 32];
+	let c = mx([40, 46, 68], [104, 114, 148], Math.max(0, Math.min(1, 0.4 + light)));
+	if (h3(x, y, 6, 5) < 0.08) c = [150, 160, 196];
+	const bolt = [[8, 3], [8, 4], [7, 5], [7, 6], [8, 7], [9, 8], [8, 9], [7, 10], [7, 11], [6, 12], [10, 9], [11, 10]];
+	if (bolt.some(([bx, by]) => bx === x && by === y)) c = [255, 222, 80];
+	if ((x === 8 && y === 7) || (x === 8 && y === 9)) c = [255, 252, 210];
+	return clampC(c);
+});
+eggIcon('mythrax_spawn_egg.png', (x, y, edge, light) => {
+	if (edge) return [20, 22, 36];
+	let c = mx([46, 52, 76], [100, 110, 144], Math.max(0, Math.min(1, 0.45 + light)));
+	if (h3(x >> 1, y >> 1, 7, 9) < 0.28) c = mx([200, 160, 40], [255, 226, 90], Math.max(0, light + 0.5));
 	return clampC(c);
 });
 console.log('fog gate + egg textures');

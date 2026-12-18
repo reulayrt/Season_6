@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.Block;
 import net.season6.dragons.arena.ArenaLayout;
 import net.season6.dragons.arena.AshArena;
 import net.season6.dragons.arena.FrostArena;
+import net.season6.dragons.arena.StormArena;
 import net.season6.dragons.boss.DragonBoss;
 
 /**
@@ -24,7 +25,8 @@ import net.season6.dragons.boss.DragonBoss;
  */
 public enum DragonKind implements StringRepresentable {
 	GLACIUS("glacius", 0x9FD8FF, BossEvent.BossBarColor.BLUE, FrostArena::new),
-	VORGRATH("vorgrath", 0xFF7A2E, BossEvent.BossBarColor.RED, AshArena::new);
+	VORGRATH("vorgrath", 0xFF7A2E, BossEvent.BossBarColor.RED, AshArena::new),
+	MYTHRAX("mythrax", 0xFFE14A, BossEvent.BossBarColor.YELLOW, StormArena::new);
 
 	public final String id;
 	/** Title colour (boss name, egg name). */

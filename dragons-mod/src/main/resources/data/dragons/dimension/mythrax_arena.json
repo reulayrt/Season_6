@@ -1,0 +1,13 @@
+{
+  "type": "dragons:mythrax_arena",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "dragons:mythrax_arena",
+      "features": false,
+      "lakes": false,
+      "layers": [],
+      "structure_overrides": []
+    }
+  }
+}

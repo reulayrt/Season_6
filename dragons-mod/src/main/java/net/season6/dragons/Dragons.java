@@ -31,12 +31,14 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.item.trading.TradeSet;
@@ -52,12 +54,16 @@ import net.season6.dragons.block.DragonFireBlock;
 import net.season6.dragons.block.FogGateBlock;
 import net.season6.dragons.boss.DragonBoss;
 import net.season6.dragons.boss.Glacius;
+import net.season6.dragons.boss.Mythrax;
 import net.season6.dragons.boss.Vorgrath;
 import net.season6.dragons.item.DragonEggItem;
+import net.season6.dragons.net.BoltPayload;
 import net.season6.dragons.net.FireRingPayload;
+import net.season6.dragons.net.OrbPayload;
 import net.season6.dragons.net.ChannelPayload;
 import net.season6.dragons.net.ShotPayload;
 import net.season6.dragons.net.MusicPayload;
+import net.season6.dragons.world.LairMaps;
 import net.season6.dragons.world.LairRegistry;
 
 /**
@@ -74,6 +80,7 @@ public class Dragons implements ModInitializer {
 
 	public static EntityType<Glacius> GLACIUS;
 	public static EntityType<Vorgrath> VORGRATH;
+	public static EntityType<Mythrax> MYTHRAX;
 
 	/**
 	 * Vorgrath's fire. {@code dragon_fire} is in {@code #minecraft:is_fire}; Fire Resistance halves it ({@code arena.ArenaFire}).
@@ -81,6 +88,8 @@ public class Dragons implements ModInitializer {
 	 */
 	public static final ResourceKey<DamageType> DRAGON_FIRE = ResourceKey.create(Registries.DAMAGE_TYPE, id("dragon_fire")),
 			DRAGON_FIRE_RESISTED = ResourceKey.create(Registries.DAMAGE_TYPE, id("dragon_fire_resisted"));
+	/** Mythrax's lightning (breath, strikes, arcs, orbs): armor and Protection count, nothing else special. */
+	public static final ResourceKey<DamageType> DRAGON_LIGHTNING = ResourceKey.create(Registries.DAMAGE_TYPE, id("dragon_lightning"));
 
 	public static SoundEvent GLACIUS_ROAR, GLACIUS_ROAR_DEEP, GLACIUS_ROAR_ICE, GLACIUS_GROWL, GLACIUS_HURT, GLACIUS_DEATH,
 			GLACIUS_BREATH_CHARGE, GLACIUS_BREATH, GLACIUS_IMPACT, GLACIUS_WINGS, GLACIUS_SHATTER, GLACIUS_NOVA_CHARGE,
@@ -88,6 +97,9 @@ public class Dragons implements ModInitializer {
 	public static SoundEvent VORGRATH_ROAR, VORGRATH_ROAR_DEEP, VORGRATH_GROWL, VORGRATH_HURT, VORGRATH_DEATH, VORGRATH_BREATH_CHARGE,
 			VORGRATH_BREATH, VORGRATH_IMPACT, VORGRATH_WINGS, VORGRATH_ERUPT, VORGRATH_BOMB, VORGRATH_STEP, VORGRATH_BITE, VORGRATH_IGNITE,
 			VORGRATH_LAVA;
+	public static SoundEvent MYTHRAX_ROAR, MYTHRAX_ROAR_DEEP, MYTHRAX_GROWL, MYTHRAX_HURT, MYTHRAX_DEATH, MYTHRAX_CHARGE, MYTHRAX_CRACKLE,
+			MYTHRAX_ZAP, MYTHRAX_STRIKE, MYTHRAX_THUNDER, MYTHRAX_IMPACT, MYTHRAX_WINGS, MYTHRAX_STEP, MYTHRAX_BITE, MYTHRAX_DASH, MYTHRAX_BLINK,
+			MYTHRAX_HUM, MYTHRAX_ORB, MYTHRAX_MELT;
 
 	/**
 	 * Frost effects (client particles in {@code client.FrostParticles}): breath / burst puffs, ice splinters, sparkles,
@@ -113,6 +125,13 @@ public class Dragons implements ModInitializer {
 	 */
 	public static final SimpleParticleType FLAME = particle("flame"), BIG_FLAME = particle("big_flame"), FIREBALL = particle("fireball"),
 			FIRE_COLUMN = particle("fire_column");
+
+	/**
+	 * Lightning effects (client particles in {@code client.StormParticles}): sparks that jump and die in a flash, a
+	 * soft yellow glow (bursts, charged players), telegraph marks on the ground (yellow; locked = white).
+	 */
+	public static final SimpleParticleType SPARK = particle("spark"), ARC_GLOW = particle("arc_glow"),
+			STORM_MARK = particle("storm_mark"), STORM_MARK_LOCKED = particle("storm_mark_locked");
 
 	/** Dragon fire on the ground (see {@link DragonFireBlock}). */
 	public static Block FIRE_BLOCK;
@@ -153,6 +172,14 @@ public class Dragons implements ModInitializer {
 		DragonKind.VORGRATH.egg = registerEgg(DragonKind.VORGRATH);
 		registerSpawnEgg(DragonKind.VORGRATH, VORGRATH);
 
+		ResourceKey<EntityType<?>> mythraxKey = ResourceKey.create(Registries.ENTITY_TYPE, id("mythrax"));
+		MYTHRAX = Registry.register(BuiltInRegistries.ENTITY_TYPE, mythraxKey,
+				FabricEntityType.Builder.createMob(Mythrax::new, MobCategory.MONSTER, mob -> mob.defaultAttributes(Mythrax::attributes))
+						.sized(3.8F, 4.2F).eyeHeight(3.8F).clientTrackingRange(16).updateInterval(1).build(mythraxKey));
+		DragonKind.MYTHRAX.type = MYTHRAX;
+		DragonKind.MYTHRAX.egg = registerEgg(DragonKind.MYTHRAX);
+		registerSpawnEgg(DragonKind.MYTHRAX, MYTHRAX);
+
 		GLACIUS_ROAR = sound("entity.glacius.roar");
 		GLACIUS_ROAR_DEEP = sound("entity.glacius.roar_deep");
 		GLACIUS_ROAR_ICE = sound("entity.glacius.roar_ice");
@@ -188,11 +215,33 @@ public class Dragons implements ModInitializer {
 		VORGRATH_IGNITE = sound("entity.vorgrath.ignite");
 		VORGRATH_LAVA = sound("entity.vorgrath.lava");
 
+		MYTHRAX_ROAR = sound("entity.mythrax.roar");
+		MYTHRAX_ROAR_DEEP = sound("entity.mythrax.roar_deep");
+		MYTHRAX_GROWL = sound("entity.mythrax.growl");
+		MYTHRAX_HURT = sound("entity.mythrax.hurt");
+		MYTHRAX_DEATH = sound("entity.mythrax.death");
+		MYTHRAX_CHARGE = sound("entity.mythrax.charge");
+		MYTHRAX_CRACKLE = sound("entity.mythrax.crackle");
+		MYTHRAX_ZAP = sound("entity.mythrax.zap");
+		MYTHRAX_STRIKE = sound("entity.mythrax.strike");
+		MYTHRAX_THUNDER = sound("entity.mythrax.thunder");
+		MYTHRAX_IMPACT = sound("entity.mythrax.impact");
+		MYTHRAX_WINGS = sound("entity.mythrax.wings");
+		MYTHRAX_STEP = sound("entity.mythrax.step");
+		MYTHRAX_BITE = sound("entity.mythrax.bite");
+		MYTHRAX_DASH = sound("entity.mythrax.dash");
+		MYTHRAX_BLINK = sound("entity.mythrax.blink");
+		MYTHRAX_HUM = sound("entity.mythrax.hum");
+		MYTHRAX_ORB = sound("entity.mythrax.orb");
+		MYTHRAX_MELT = sound("entity.mythrax.melt");
+
 		LairRegistry.init();
 		PayloadTypeRegistry.clientboundPlay().register(MusicPayload.TYPE, MusicPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(FireRingPayload.TYPE, FireRingPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ShotPayload.TYPE, ShotPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(ChannelPayload.TYPE, ChannelPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(BoltPayload.TYPE, BoltPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(OrbPayload.TYPE, OrbPayload.CODEC);
 
 		ServerTickEvents.END_SERVER_TICK.register(Fights::tick);
 		ServerLivingEntityEvents.ALLOW_DEATH.register((entity, src, amount) -> !(entity instanceof ServerPlayer p) || Fights.allowDeath(p));
@@ -205,6 +254,15 @@ public class Dragons implements ModInitializer {
 				&& player.getItemInHand(hand).getItem() instanceof BucketItem ? InteractionResult.FAIL : InteractionResult.PASS);
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> PlayerState.isDowned(player) ? InteractionResult.FAIL : InteractionResult.PASS);
 		UseEntityCallback.EVENT.register((player, level, hand, entity, hit) -> PlayerState.isDowned(player) ? InteractionResult.FAIL : InteractionResult.PASS);
+		// an elder guardian killed by a player drops a map to the nearest Storm Isle (Mythrax)
+		ServerLivingEntityEvents.AFTER_DEATH.register((entity, src) -> {
+			if (entity.getType() != EntityTypes.ELDER_GUARDIAN || !(entity.level() instanceof ServerLevel level)) return;
+			if (!(src.getEntity() instanceof Player) && entity.getLastHurtByPlayer() == null) return;
+			ItemStack map = LairMaps.create(level, DragonKind.MYTHRAX, entity.blockPosition());
+			if (map.isEmpty()) return;
+			entity.spawnAtLocation(level, map);
+			LOG.info("Dragons: an elder guardian at {} dropped a Mythrax lair map", entity.blockPosition().toShortString());
+		});
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> Fights.onJoin(handler.player));
 		ServerLifecycleEvents.SERVER_STARTED.register(Dragons::releaseArenaChunks);
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> Fights.shutdown());

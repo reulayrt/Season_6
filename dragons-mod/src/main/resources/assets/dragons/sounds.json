@@ -785,5 +785,356 @@
         "attenuation_distance": 64
       }
     ]
+  },
+  "entity.mythrax.roar": {
+    "subtitle": "subtitles.dragons.mythrax.roar",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/roar1",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/roar2",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/roar3",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/roar4",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.roar_deep": {
+    "subtitle": "subtitles.dragons.mythrax.roar_deep",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/roar_deep1",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/roar_deep2",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.growl": {
+    "subtitle": "subtitles.dragons.mythrax.growl",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/growl1",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/growl2",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/growl3",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/growl4",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.hurt": {
+    "subtitle": "subtitles.dragons.mythrax.hurt",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/hurt1",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/hurt2",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/hurt3",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/hurt4",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.death": {
+    "subtitle": "subtitles.dragons.mythrax.death",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/death",
+        "attenuation_distance": 128
+      }
+    ]
+  },
+  "entity.mythrax.charge": {
+    "subtitle": "subtitles.dragons.mythrax.charge",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/charge",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "entity.mythrax.crackle": {
+    "subtitle": "subtitles.dragons.mythrax.crackle",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/crackle",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "entity.mythrax.zap": {
+    "subtitle": "subtitles.dragons.mythrax.zap",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/zap1",
+        "attenuation_distance": 48
+      },
+      {
+        "name": "dragons:entity/mythrax/zap2",
+        "attenuation_distance": 48
+      },
+      {
+        "name": "dragons:entity/mythrax/zap3",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "entity.mythrax.strike": {
+    "subtitle": "subtitles.dragons.mythrax.strike",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/strike1",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/strike2",
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/strike3",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.thunder": {
+    "subtitle": "subtitles.dragons.mythrax.thunder",
+    "sounds": [
+      {
+        "name": "minecraft:ambient/weather/thunder1",
+        "pitch": 0.9,
+        "attenuation_distance": 96
+      },
+      {
+        "name": "minecraft:ambient/weather/thunder2",
+        "pitch": 0.9,
+        "attenuation_distance": 96
+      },
+      {
+        "name": "minecraft:ambient/weather/thunder3",
+        "pitch": 0.9,
+        "attenuation_distance": 96
+      },
+      {
+        "name": "minecraft:ambient/weather/thunder1",
+        "pitch": 0.75,
+        "attenuation_distance": 96
+      },
+      {
+        "name": "minecraft:ambient/weather/thunder2",
+        "pitch": 0.75,
+        "attenuation_distance": 96
+      },
+      {
+        "name": "minecraft:ambient/weather/thunder3",
+        "pitch": 0.75,
+        "attenuation_distance": 96
+      }
+    ]
+  },
+  "entity.mythrax.impact": {
+    "subtitle": "subtitles.dragons.mythrax.impact",
+    "sounds": [
+      {
+        "name": "minecraft:random/explode1",
+        "pitch": 0.7,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:random/explode2",
+        "pitch": 0.7,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:random/explode3",
+        "pitch": 0.7,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:random/explode4",
+        "pitch": 0.7,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/strike1",
+        "pitch": 0.7,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/strike2",
+        "pitch": 0.7,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "dragons:entity/mythrax/strike3",
+        "pitch": 0.7,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.wings": {
+    "subtitle": "subtitles.dragons.mythrax.wings",
+    "sounds": [
+      {
+        "name": "minecraft:mob/enderdragon/wings1",
+        "pitch": 0.85,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/wings2",
+        "pitch": 0.85,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/wings3",
+        "pitch": 0.85,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/wings4",
+        "pitch": 0.85,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/wings5",
+        "pitch": 0.85,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/enderdragon/wings6",
+        "pitch": 0.85,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.step": {
+    "subtitle": "subtitles.dragons.mythrax.step",
+    "sounds": [
+      {
+        "name": "minecraft:mob/ravager/step1",
+        "pitch": 0.65,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/step2",
+        "pitch": 0.65,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/step3",
+        "pitch": 0.65,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/step4",
+        "pitch": 0.65,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/step5",
+        "pitch": 0.65,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.bite": {
+    "subtitle": "subtitles.dragons.mythrax.bite",
+    "sounds": [
+      {
+        "name": "minecraft:mob/ravager/bite1",
+        "pitch": 0.7,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/bite2",
+        "pitch": 0.7,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/ravager/bite3",
+        "pitch": 0.7,
+        "attenuation_distance": 64
+      },
+      {
+        "name": "minecraft:mob/evocation_illager/fangs",
+        "pitch": 0.9,
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.dash": {
+    "subtitle": "subtitles.dragons.mythrax.dash",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/dash",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.blink": {
+    "subtitle": "subtitles.dragons.mythrax.blink",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/blink",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.hum": {
+    "subtitle": "subtitles.dragons.mythrax.hum",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/hum",
+        "attenuation_distance": 64
+      }
+    ]
+  },
+  "entity.mythrax.orb": {
+    "subtitle": "subtitles.dragons.mythrax.orb",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/orb1",
+        "attenuation_distance": 48
+      },
+      {
+        "name": "dragons:entity/mythrax/orb2",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "entity.mythrax.melt": {
+    "subtitle": "subtitles.dragons.mythrax.melt",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/melt",
+        "attenuation_distance": 48
+      }
+    ]
   }
 }

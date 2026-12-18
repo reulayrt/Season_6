@@ -8,10 +8,13 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.season6.dragons.DragonKind;
 import net.season6.dragons.Dragons;
 import net.season6.dragons.boss.Glacius;
+import net.season6.dragons.boss.Mythrax;
 import net.season6.dragons.boss.Vorgrath;
+import net.season6.dragons.net.BoltPayload;
 import net.season6.dragons.net.ChannelPayload;
 import net.season6.dragons.net.FireRingPayload;
 import net.season6.dragons.net.MusicPayload;
+import net.season6.dragons.net.OrbPayload;
 import net.season6.dragons.net.ShotPayload;
 
 public final class DragonsClient implements ClientModInitializer {
@@ -19,7 +22,9 @@ public final class DragonsClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		EntityRendererRegistry.register(Dragons.GLACIUS, ctx -> new DragonRenderer(ctx, DragonKind.GLACIUS, Glacius::animation));
 		EntityRendererRegistry.register(Dragons.VORGRATH, ctx -> new DragonRenderer(ctx, DragonKind.VORGRATH, Vorgrath::animation));
+		EntityRendererRegistry.register(Dragons.MYTHRAX, ctx -> new DragonRenderer(ctx, DragonKind.MYTHRAX, Mythrax::animation));
 		FrostParticles.register();
+		StormParticles.register();
 		FireParticles.register();
 		SoftLayer.init();
 		ClientPlayNetworking.registerGlobalReceiver(FireRingPayload.TYPE, (payload, context) -> FireRings.add(payload));
@@ -31,6 +36,12 @@ public final class DragonsClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ChannelPayload.TYPE, (payload, context) -> PhaseFx.receive(payload));
 		Vorgrath.phaseFx = PhaseFx::tick;
 		Glacius.clientFx = WinterFx::tick;
+		ClientPlayNetworking.registerGlobalReceiver(BoltPayload.TYPE, (payload, context) -> Bolts.add(payload));
+		ClientPlayNetworking.registerGlobalReceiver(OrbPayload.TYPE, (payload, context) -> Orbs.add(payload));
+		ClientTickEvents.END_CLIENT_TICK.register(Bolts::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(Orbs::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(StormFx::tick);
+		Mythrax.clientFx = StormFx::boss;
 		ClientTickEvents.END_CLIENT_TICK.register(CameraShake::tick);
 		HudElementRegistry.addLast(Dragons.id("burst_flash"), CameraShake::renderFlash);
 	}

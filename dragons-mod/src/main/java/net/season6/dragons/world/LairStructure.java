@@ -17,7 +17,7 @@ import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureType;
 import net.season6.dragons.DragonKind;
 
-/** A dragon's lair entrance: one procedural piece per dragon, on the surface (Glacius) or a Nether cave floor (Vorgrath). */
+/** A dragon's lair entrance: one procedural piece per dragon, on the surface (Glacius), a Nether cave floor (Vorgrath) or the open sea (Mythrax). */
 public class LairStructure extends Structure {
 	public static final MapCodec<LairStructure> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
 			settingsCodec(i),
@@ -44,6 +44,10 @@ public class LairStructure extends Structure {
 				long seed = ctx.random().nextLong();
 				return new GenerationStub(new BlockPos(cx, y, cz), b -> b.addPiece(new AshLairPiece(cx, y, cz, seed)));
 			});
+			case MYTHRAX -> ocean(ctx, cx, cz).map(y -> {
+				long seed = ctx.random().nextLong();
+				return new GenerationStub(new BlockPos(cx, y, cz), b -> b.addPiece(new StormLairPiece(cx, y, cz, seed)));
+			});
 		};
 	}
 
@@ -59,6 +63,22 @@ public class LairStructure extends Structure {
 		int baseY = h[3];
 		if (baseY <= gen.getSeaLevel() + 1 || h[8] - h[0] > 28) return Optional.empty();
 		return Optional.of(baseY);
+	}
+
+	/**
+	 * Open sea (Mythrax): water at least 3 deep all round under the island, so it stands alone. The landing sits
+	 * {@code -StormLairPiece.WATER} blocks over the water's top block.
+	 */
+	private static Optional<Integer> ocean(GenerationContext ctx, int cx, int cz) {
+		ChunkGenerator gen = ctx.chunkGenerator();
+		int sea = gen.getSeaLevel();
+		for (int dx = -24; dx <= 24; dx += 12)
+			for (int dz = -24; dz <= 24; dz += 12) {
+				if (Math.abs(dx) + Math.abs(dz) > 36) continue;
+				int floor = gen.getBaseHeight(cx + dx, cz + dz, Heightmap.Types.OCEAN_FLOOR_WG, ctx.heightAccessor(), ctx.randomState());
+				if (floor > sea - 4) return Optional.empty();
+			}
+		return Optional.of(sea - 1 - StormLairPiece.WATER);
 	}
 
 	/**

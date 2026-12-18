@@ -13,7 +13,7 @@ import net.season6.dragons.Dragons;
  */
 public final class LairRegistry {
 	public static StructureType<LairStructure> LAIR;
-	public static StructurePieceType FROST_LAIR, ASH_LAIR;
+	public static StructurePieceType FROST_LAIR, ASH_LAIR, STORM_LAIR;
 
 	public static void init() {
 		LAIR = Registry.register(BuiltInRegistries.STRUCTURE_TYPE, Dragons.id("lair"), () -> LairStructure.CODEC);
@@ -21,6 +21,8 @@ public final class LairRegistry {
 				(StructurePieceType.ContextlessType) FrostLairPiece::new);
 		ASH_LAIR = Registry.register(BuiltInRegistries.STRUCTURE_PIECE, Dragons.id("ash_lair"),
 				(StructurePieceType.ContextlessType) AshLairPiece::new);
+		STORM_LAIR = Registry.register(BuiltInRegistries.STRUCTURE_PIECE, Dragons.id("storm_lair"),
+				(StructurePieceType.ContextlessType) StormLairPiece::new);
 	}
 
 	private LairRegistry() {}

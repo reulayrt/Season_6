@@ -1,4 +1,4 @@
-// Builds the dragons' voices (dragons 1.8.0, howling chamber version 1.9.0): roars, deep rumbles, Glacius' frost shriek, growls, hurt and death sounds,
+// Builds the dragons' voices (dragons 1.8.0, howling chamber version 1.9.0, Mythrax 1.10.0): roars, deep rumbles, Glacius' frost shriek, growls, hurt and death sounds,
 // from public-domain animal recordings (credits in assets/dragons/CREDITS.txt). Nothing here is a Minecraft sound.
 //
 //   node dragons-mod/tools/make_roars.js [--preview <dir>] [--only <name>]      (run from the repo root)
@@ -85,6 +85,11 @@ const ice = (o) => ({ ...ICE, ...o });
 // moaning bands, echoes off the rock -----------------------------------------------------------------------------
 const FIRE = { room: 'crater', wet: 0.8, grit: 2.2, echo: [[330, 0.4, 3200], [690, 0.27, 2400], [1040, 0.18, 1800], [1420, 0.11, 1400]] };
 const fire = (o) => ({ ...FIRE, ...o });
+// --- Mythrax (1.10.0): sharper and faster than either: a grizzly / lion snarl barely slowed, an electric buzz on it
+// (`zap`), a deep rumble rolling under it like thunder; open storm sky: a shorter tail, rolling echoes ------------
+const STORM = { room: 'storm', wet: 0.6, grit: 1.4, echo: [[380, 0.36, 2600], [820, 0.26, 1700], [1350, 0.18, 1200], [2000, 0.12, 900], [2700, 0.07, 700]] };
+const storm = (o) => ({ ...STORM, ...o });
+const ROLL = { lp: 320, fadeIn: 0.4, fadeOut: 0.8, tempo: 1.5 }; // a bellow slowed into a roll of thunder
 // growls and hurt sounds come often: the same chamber, less of it, fewer echoes
 const short = (preset, o) => ({ ...preset, echo: preset.echo.slice(0, 2), ...o });
 
@@ -131,6 +136,25 @@ const SOUNDS = {
 	'vorgrath/hurt2': short(FIRE, { wet: 0.4, tail: 1.5, fadeLast: 1.2, layers: [L('grunt2', { rate: 0.68, sub: 0.3 })] }),
 	'vorgrath/hurt3': short(FIRE, { wet: 0.4, tail: 1.5, fadeLast: 1.2, layers: [L('snarlC', { rate: 0.66, sub: 0.35 })] }),
 	'vorgrath/hurt4': short(FIRE, { wet: 0.4, tail: 1.5, fadeLast: 1.2, layers: [L('lionBark2', { rate: 0.6, sub: 0.35 })] }),
+	'mythrax/roar1': storm({ tail: 3.0, layers: [L('roarA', { rate: 0.84, tempo: 1.15, sub: 0.3, zap: 0.4 }), L('lion1', { rate: 0.8, gain: 0.5, at: 0.15, lp: 8000 }), L('gator1', { ...ROLL, rate: 0.45, gain: 0.45, at: 0.5 })] }),
+	'mythrax/roar2': storm({ tail: 3.0, layers: [L('roarB1', { rate: 0.85, sub: 0.3, zap: 0.4 }), L('lion2', { rate: 0.82, gain: 0.45, at: 0.2, lp: 8000 }), L('gator2', { ...ROLL, rate: 0.42, gain: 0.45, at: 0.6 })] }),
+	'mythrax/roar3': storm({ tail: 3.0, layers: [L('lion1', { rate: 0.74, sub: 0.3, zap: 0.45 }), L('roarA2', { rate: 0.86, gain: 0.5, at: 0.3 }), L('bellow1', { ...ROLL, rate: 0.42, gain: 0.5, at: 0.5 })] }),
+	'mythrax/roar4': storm({ tail: 3.0, layers: [L('roarC', { rate: 0.82, sub: 0.3, zap: 0.4 }), L('lionBark', { rate: 0.78, gain: 0.5, at: 0.05 }), L('gator3', { ...ROLL, rate: 0.44, gain: 0.45, at: 0.45 })] }),
+	// roar(): the sky answering: thunder rolling round the island
+	'mythrax/roar_deep1': storm({ wet: 0.85, tail: 3.0, layers: [L('gator2', { ...ROLL, rate: 0.36, tempo: 1.7, sub: 0.3, fadeIn: 0.2 }), L('bellow3', { ...ROLL, rate: 0.4, gain: 0.6, at: 0.5 })] }),
+	'mythrax/roar_deep2': storm({ wet: 0.85, tail: 3.0, layers: [L('gator3', { ...ROLL, rate: 0.36, tempo: 1.7, sub: 0.3, fadeIn: 0.2 }), L('bellow2', { ...ROLL, rate: 0.4, gain: 0.6, at: 0.4 })] }),
+	'mythrax/growl1': short(STORM, { wet: 0.45, tail: 2.0, layers: [L('growl1', { rate: 0.88, sub: 0.2, zap: 0.35 })] }),
+	'mythrax/growl2': short(STORM, { wet: 0.45, tail: 2.0, layers: [L('growl2', { rate: 0.88, sub: 0.2, zap: 0.35 })] }),
+	'mythrax/growl3': short(STORM, { wet: 0.45, tail: 2.0, layers: [L('growl3', { rate: 0.86, sub: 0.2, zap: 0.35 })] }),
+	'mythrax/growl4': short(STORM, { wet: 0.45, tail: 2.0, layers: [L('growl4', { rate: 0.86, sub: 0.2, zap: 0.35 })] }),
+	'mythrax/hurt1': short(STORM, { wet: 0.35, tail: 1.3, fadeLast: 1.0, layers: [L('snarlA', { rate: 0.9, zap: 0.45 })] }),
+	'mythrax/hurt2': short(STORM, { wet: 0.35, tail: 1.3, fadeLast: 1.0, layers: [L('snarlB', { rate: 0.9, zap: 0.45 })] }),
+	'mythrax/hurt3': short(STORM, { wet: 0.35, tail: 1.3, fadeLast: 1.0, layers: [L('snarlC', { rate: 0.92, zap: 0.45 })] }),
+	'mythrax/hurt4': short(STORM, { wet: 0.35, tail: 1.3, fadeLast: 1.0, layers: [L('lionBark2', { rate: 0.85, zap: 0.45 })] }),
+	// death: a last roar, crackling out, thunder rolling away
+	'mythrax/death': storm({ wet: 0.8, tail: 4.5, fadeLast: 3.5, layers: [
+		L('roarB', { rate: 0.8, tempo: 1.3, sub: 0.35, zap: 0.45 }), L('lion2', { rate: 0.7, gain: 0.5, at: 2.6 }),
+		L('gator3', { ...ROLL, rate: 0.36, gain: 0.55, at: 3.0 })] }),
 	'vorgrath/death': fire({ wet: 0.95, tail: 5.5, fadeLast: 4.0, grit: 1.8, layers: [
 		L('roarB', { rate: 0.64, tempo: 1.45, sub: 0.5 }), L('gator3', { rate: 0.5, tempo: 1.3, lp: 380, gain: 0.55, at: 2.2 }),
 		L('chorus5', { fadeOut: 0.8, rate: 0.45, tempo: 1.4, hp: 80, lp: 1600, gain: 0.45, at: 0.8, fadeIn: 0.8 })] }),
@@ -188,12 +212,14 @@ function build(name, s) {
 		const parts = [`m${i}`];
 		if (l.sub) parts.push(`s${i}`);
 		if (l.sheen) parts.push(`h${i}`);
+		if (l.zap) parts.push(`z${i}`);
 		if (parts.length > 1) {
 			c += `,asplit=${parts.length}${parts.map((p) => `[${p}]`).join('')}`;
 			chains.push(c);
 			if (l.sub) chains.push(`[s${i}]rubberband=pitch=0.5,asetpts=N/SR/TB,lowpass=f=260,volume=${l.sub}[sub${i}]`);
+			if (l.zap) chains.push(`[z${i}]highpass=f=900,acrusher=bits=5:mode=log:aa=0.6:samples=2,tremolo=f=46:d=0.85,afreqshift=shift=60,volume=${l.zap * 1.6}[zz${i}]`);
 			if (l.sheen) chains.push(`[h${i}]highpass=f=2200,chorus=0.6:0.9:50|61|73:0.4|0.32|0.28:0.25|0.4|0.3:2|1.3|0.7,volume=${l.sheen * 2.2}[sh${i}]`);
-			const outs = [`[m${i}]`, l.sub ? `[sub${i}]` : '', l.sheen ? `[sh${i}]` : ''].join('');
+			const outs = [`[m${i}]`, l.sub ? `[sub${i}]` : '', l.sheen ? `[sh${i}]` : '', l.zap ? `[zz${i}]` : ''].join('');
 			chains.push(`${outs}amix=inputs=${parts.length}:normalize=0:duration=longest,adelay=${Math.round(l.at * 1000)}[L${i}]`);
 		} else {
 			chains.push(`${c},adelay=${Math.round(l.at * 1000)}[L${i}]`);

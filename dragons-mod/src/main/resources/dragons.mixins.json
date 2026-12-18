@@ -16,6 +16,7 @@
 	"client": [
 		"client.CameraMixin",
 		"client.MusicManagerMixin",
+		"client.LevelRainMixin",
 		"client.ParticleEngineMixin"
 	],
 	"injectors": {

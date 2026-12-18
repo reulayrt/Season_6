@@ -28,4 +28,10 @@ public class DragonRenderState extends LivingEntityRenderState {
 	public float cocoon, shatter = -1.0F, winterT;
 	/** The aurora over her arena from phase 2 on: strength 0 - 1 (0 = none) and the arena floor centre relative to the dragon. */
 	public float aurora, skyX, skyY, skyZ;
+	/** Mythrax's spokes: the first spoke's angle (radians) and the action tick (-1 = none). */
+	public float spokeA0, spokeT = -1.0F;
+	/** Bolts to draw (only on the Mythrax that draws them all), and the balls of lightning (x, y, z each). */
+	public java.util.List<Bolts.Line> bolts;
+	public float[][] orbs = { new float[0] };
+	public int orbCount;
 }

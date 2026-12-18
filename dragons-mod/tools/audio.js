@@ -46,6 +46,11 @@ const ROOMS = {
 	crater: { seconds: 6.5, rt60: 5.0, bright: 0.45, darken: 1.0, floor: 0.06, gain: 0.34,
 		early: [[23, 0.55], [47, -0.48], [79, 0.42], [113, -0.38], [157, 0.33], [211, -0.28], [277, 0.24], [353, -0.2], [439, 0.16]],
 		ring: [[110, 18, 6.0, 0.05], [165, 24, 5.5, 0.04], [247, 32, 5.0, 0.03]] },
+	// storm: open sky over the sea (Mythrax, 1.10.0): few, far reflections, a shorter tail, and very low bands that
+	// rumble on under it like thunder rolling away
+	storm: { seconds: 6.0, rt60: 3.6, bright: 0.55, darken: 0.7, floor: 0.08, gain: 0.3,
+		early: [[61, 0.3], [133, -0.26], [227, 0.2], [349, -0.15]],
+		ring: [[62, 16, 5.0, 0.06], [93, 20, 4.5, 0.04]] },
 };
 
 /** 32-bit float WAV (the impulse responses: their late tails are far below 16-bit steps). */

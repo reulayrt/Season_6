@@ -29,6 +29,7 @@ import net.season6.dragons.DragonKind;
 import net.season6.dragons.Dragons;
 import net.season6.dragons.boss.DragonBoss;
 import net.season6.dragons.boss.Glacius;
+import net.season6.dragons.boss.Mythrax;
 import net.season6.dragons.boss.Vorgrath;
 
 /**
@@ -54,8 +55,8 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 	private static final double FROST_JET_MAX = 30.0, COC_UP = 2.2, COC_F = 7.2, COC_U = 3.7, COC_S = 4.7;
 	private static final Crystal[] CRYSTALS = crystals(128);
 
-	private final Identifier texture, glow, glow2, jet, core, crystal, frostCore, auroraTex;
-	private final boolean frost;
+	private final Identifier texture, glow, glow2, jet, core, crystal, frostCore, auroraTex, boltTex, orbTex;
+	private final boolean frost, storm;
 	private final IntFunction<String> actions;
 
 	public DragonRenderer(EntityRendererProvider.Context ctx, DragonKind kind, IntFunction<String> actions) {
@@ -72,6 +73,9 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		crystal = Dragons.id("textures/entity/glacius/ice_crystal.png");
 		frostCore = Dragons.id("textures/entity/glacius/frost_core.png");
 		auroraTex = Dragons.id("textures/entity/glacius/aurora.png");
+		storm = kind == DragonKind.MYTHRAX;
+		boltTex = Dragons.id("textures/entity/mythrax/bolt.png");
+		orbTex = Dragons.id("textures/entity/mythrax/orb.png");
 		addLayer(new Glow(this));
 	}
 
@@ -100,7 +104,11 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		s.cocoon = 0.0F;
 		s.shatter = -1.0F;
 		s.aurora = 0.0F;
+		s.spokeT = -1.0F;
+		s.bolts = null;
+		s.orbCount = 0;
 		if (frost) extractWinter(e, s);
+		if (storm) extractStorm(e, s, partial);
 		if (core != null && "phase".equals(s.action) && s.actionMs >= 0 && !s.dying) {
 			// the phase change: an orb of fire swelling at her chest while she channels, her glow coming on
 			float t = s.actionMs / 50.0F;
@@ -139,12 +147,12 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 			if (s.phase < 2) s.glowFade = Vorgrath.glowFade(t) * (0.8F + 0.2F * Mth.sin(s.ageInTicks * (0.3F + Vorgrath.glowFade(t) * 0.9F)));
 		}
 		Vector3fc b = e.breathState();
-		if (jet != null && b.x() > 0.0F && !s.dying) {
+		if ((jet != null || storm) && b.x() > 0.0F && !s.dying) {
 			float yaw = s.bodyRot * Mth.DEG_TO_RAD, pitch = b.z() * Mth.DEG_TO_RAD;
 			Vec3 dir = new Vec3(-Mth.sin(yaw) * Mth.cos(pitch), -Mth.sin(pitch), Mth.cos(yaw) * Mth.cos(pitch));
 			Vec3 rel = new Vec3(-Mth.sin(yaw) * b.x(), b.y(), Mth.cos(yaw) * b.x());
 			Vec3 mouth = new Vec3(s.x, s.y, s.z).add(rel);
-			double max = frost ? FROST_JET_MAX : JET_MAX;
+			double max = frost ? FROST_JET_MAX : storm ? Mythrax.BEAM_MAX : JET_MAX;
 			BlockHitResult hit = e.level().clip(new ClipContext(mouth, mouth.add(dir.scale(max)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, e));
 			double len = hit.getType() == HitResult.Type.BLOCK ? hit.getLocation().distanceTo(mouth) + 0.6 : max;
 			float grow = Math.min(1.0F, (e.breathTicks + partial) / 5.0F);
@@ -167,6 +175,172 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		if (core != null && s.nova >= 0.0F) submitNova(s, pose, collector, camera);
 		if (frost && (s.cocoon > 0.0F || s.shatter >= 0.0F && s.shatter < 1.0F)) submitCocoon(s, pose, collector, camera);
 		if (frost && s.aurora > 0.0F) submitAurora(s, pose, collector);
+		if (storm && s.jetLen > 0.3F) submitBeam(s, pose, collector, camera);
+		if (storm && s.spokeT >= 0.0F) submitSpokes(s, pose, collector, camera);
+		if (s.bolts != null && !s.bolts.isEmpty()) submitBolts(s, pose, collector, camera);
+		if (s.orbCount > 0) submitOrbs(s, pose, collector, camera);
+	}
+
+	// ---- Mythrax: lightning ------------------------------------------------------------------------------------
+
+	/** Mythrax: hidden while blinked away; his spokes; the bolts and orbs (drawn by one Mythrax, {@link StormFx#owner}). */
+	private static void extractStorm(DragonBoss e, DragonRenderState s, float partial) {
+		int action = e.clientAction;
+		float t = e.actionTicks() + partial;
+		if (!s.dying && Mythrax.hidden(action, e.actionTicks())) {
+			s.isInvisible = true;
+			s.isInvisibleToPlayer = true;
+			s.shadowRadius = 0.0F;
+		}
+		if ((action == Mythrax.SPOKES || action == Mythrax.SPOKES_CCW) && t >= Mythrax.SPOKES_SHOW && t < Mythrax.SPOKES_OFF && !s.dying) {
+			s.spokeT = t;
+			s.spokeA0 = (float) Mythrax.spokeAngle(e.getYRot(), action == Mythrax.SPOKES_CCW, t);
+		}
+		if (e instanceof Mythrax m && StormFx.owner(m)) {
+			s.bolts = Bolts.lines();
+			s.orbCount = Orbs.positions(partial, s.orbs);
+		}
+	}
+
+	/** The lightning breath: a jagged white-gold bolt from the mouth, a new shape every tick, two thin arcs twisting round it. */
+	private void submitBeam(DragonRenderState s, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		Vec3 from = new Vec3(s.jetX, s.jetY, s.jetZ), dir = new Vec3(s.jetDx, s.jetDy, s.jetDz);
+		Vec3 to = from.add(dir.scale(s.jetLen));
+		Vec3 cam = camera.pos.subtract(s.x, s.y, s.z);
+		java.util.Random r = new java.util.Random((long) (int) s.ageInTicks * 7349L + 17);
+		Vec3[] main = Bolts.jag(from, to, 0.06, r);
+		Vec3[] arc1 = Bolts.jag(from, to, 0.16, r), arc2 = Bolts.jag(from, to, 0.2, r);
+		boolean shaders = SoftLayer.shaderPack();
+		collector.submitCustomGeometry(pose, boltType(shaders), (p, vc) -> {
+			bolt(vc, p, main, widths(main, 0.85, 0.5), fades(main, 1.0F), cam, shaders);
+			bolt(vc, p, arc1, widths(arc1, 0.26, 0.4), fades(arc1, 0.9F), cam, shaders);
+			bolt(vc, p, arc2, widths(arc2, 0.2, 0.4), fades(arc2, 0.8F), cam, shaders);
+		});
+	}
+
+	/**
+	 * Mythrax's lightning goes on vanilla's additive lightning layer (light adds up, so it glows against the night: a
+	 * translucent ribbon read as a dull khaki tube). Photon draws that layer plain white, so with a shader pack it falls
+	 * back to the textured emissive ribbon (the colour in bolt.png).
+	 */
+	private net.minecraft.client.renderer.rendertype.RenderType boltType(boolean shaders) {
+		return shaders ? RenderTypes.entityTranslucentEmissive(boltTex) : RenderTypes.lightning();
+	}
+
+	/**
+	 * One bolt along pts: hw is the whole glow's half-width, col its white-with-alpha fade. On the lightning layer: a
+	 * golden glow, a yellow body and a white-hot core as plain colour strips, each lifted a hair toward the camera so the
+	 * layers never fight over depth. Within {@link #BOLT_NEAR} blocks of the camera it fades out, so a bolt passing right
+	 * by doesn't fill the screen with flat glow.
+	 */
+	private static void bolt(VertexConsumer vc, PoseStack.Pose p, Vec3[] pts, double[] hw, int[] colIn, Vec3 cam, boolean shaders) {
+		int[] col = new int[pts.length];
+		for (int j = 0; j < pts.length; j++) {
+			double k = Mth.clamp((pts[j].distanceTo(cam) - 1.0) / (BOLT_NEAR - 1.0), 0.0, 1.0);
+			col[j] = (int) ((colIn[j] >>> 24) * k * k) << 24 | (colIn[j] & 0xFFFFFF);
+		}
+		if (shaders) {
+			// a shader pack (Photon) tone-maps the bright texture toward white: tint it so the core stays yellow
+			for (int j = 0; j < col.length; j++) col[j] = col[j] & 0xFF000000 | SHADER_TINT;
+			strip(vc, p, pts, hw, col, cam, 1000.0, 0.0);
+			return;
+		}
+		layer(vc, p, pts, hw, col, cam, 1.0, 0xFFA81E, 0.32, 0.0);
+		layer(vc, p, pts, hw, col, cam, 0.4, 0xFFDC3C, 0.8, 0.03);
+		layer(vc, p, pts, hw, col, cam, 0.12, 0xFFFFF2, 1.0, 0.06);
+	}
+
+	private static final double BOLT_NEAR = 6.0;
+	private static final int SHADER_TINT = 0xFFE680;
+
+	private static void layer(VertexConsumer vc, PoseStack.Pose p, Vec3[] pts, double[] hw, int[] col, Vec3 cam, double wk, int rgb, double ak, double lift) {
+		int m = pts.length;
+		Vec3[] q = new Vec3[m];
+		double[] w = new double[m];
+		int[] c = new int[m];
+		for (int j = 0; j < m; j++) {
+			Vec3 to = cam.subtract(pts[j]);
+			double len = to.length();
+			q[j] = lift > 0.0 && len > 1.0E-4 ? pts[j].add(to.scale(lift / len)) : pts[j];
+			w[j] = hw[j] * wk;
+			c[j] = (int) ((col[j] >>> 24) * ak) << 24 | rgb;
+		}
+		strip(vc, p, q, w, c, cam, 1000.0, 0.0);
+	}
+
+	/** Half-width along a line: {@code w}, swelling from {@code start} of it at the first point. */
+	private static double[] widths(Vec3[] pts, double w, double start) {
+		double[] hw = new double[pts.length];
+		for (int i = 0; i < pts.length; i++) hw[i] = w * Mth.lerp(Math.min(1.0, i / (pts.length * 0.15)), start, 1.0);
+		return hw;
+	}
+
+	/** White, fading in over the first points and out over the last few. */
+	private static int[] fades(Vec3[] pts, float alpha) {
+		int[] col = new int[pts.length];
+		int n = pts.length;
+		for (int i = 0; i < n; i++) {
+			double a = Math.min(1.0, (i + 1) / 3.0) * Math.min(1.0, (n - i) / 4.0) * alpha;
+			col[i] = (int) (a * 255) << 24 | 0xFFFFFF;
+		}
+		return col;
+	}
+
+	/** Phase 2's spokes: a faint flickering line on the floor while they're coming, then four bolts turning round him. */
+	private void submitSpokes(DragonRenderState s, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		Vec3 cam = camera.pos.subtract(s.x, s.y, s.z);
+		float t = s.spokeT;
+		boolean live = t >= Mythrax.SPOKES_ON;
+		float out = Mth.clamp((Mythrax.SPOKES_OFF - t) / 6.0F, 0.0F, 1.0F);
+		boolean shaders = SoftLayer.shaderPack();
+		collector.submitCustomGeometry(pose, boltType(shaders), (p, vc) -> {
+			for (int i = 0; i < 4; i++) {
+				double a = s.spokeA0 + i * Math.PI / 2;
+				Vec3 d = new Vec3(Math.cos(a), 0.0, Math.sin(a));
+				if (!live) {
+					Vec3[] pts = new Vec3[9];
+					for (int j = 0; j < pts.length; j++) pts[j] = d.scale(2.0 + (Mythrax.SPOKE_R - 2.0) * j / 8.0).add(0, 0.15, 0);
+					float a0 = 0.3F + 0.2F * Mth.sin(t * 1.7F + i);
+					bolt(vc, p, pts, widths(pts, 0.14, 1.0), fades(pts, a0), cam, shaders);
+				} else {
+					java.util.Random r = new java.util.Random((long) ((int) t / 2) * 977L + i * 31L);
+					Vec3[] pts = Bolts.jag(d.scale(1.8).add(0, 0.7, 0), d.scale(Mythrax.SPOKE_R).add(0, 0.5, 0), 0.1, r);
+					bolt(vc, p, pts, widths(pts, 0.55, 0.6), fades(pts, 0.95F * out), cam, shaders);
+				}
+			}
+		});
+	}
+
+	/** Every bolt in the air (world positions, drawn relative to this dragon). */
+	private void submitBolts(DragonRenderState s, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		Vec3 base = new Vec3(s.x, s.y, s.z), cam = camera.pos.subtract(base);
+		java.util.List<Bolts.Line> lines = s.bolts;
+		boolean shaders = SoftLayer.shaderPack();
+		collector.submitCustomGeometry(pose, boltType(shaders), (p, vc) -> {
+			for (Bolts.Line l : lines) {
+				Vec3[] rel = new Vec3[l.pts().length];
+				for (int i = 0; i < rel.length; i++) rel[i] = l.pts()[i].subtract(base);
+				bolt(vc, p, rel, l.hw(), l.col(), cam, shaders);
+			}
+		});
+	}
+
+	/** Balls of lightning: a soft golden halo and a white-hot crackling heart, flickering, turning. */
+	private void submitOrbs(DragonRenderState s, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		org.joml.Vector3f r = camera.orientation.transform(new org.joml.Vector3f(1.0F, 0.0F, 0.0F));
+		org.joml.Vector3f u = camera.orientation.transform(new org.joml.Vector3f(0.0F, 1.0F, 0.0F));
+		Vec3 right = new Vec3(r.x(), r.y(), r.z()), up = new Vec3(u.x(), u.y(), u.z());
+		float[] o = s.orbs[0];
+		int n = s.orbCount;
+		float t = s.ageInTicks;
+		collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(orbTex), (p, vc) -> {
+			for (int i = 0; i < n; i++) {
+				Vec3 c = new Vec3(o[i * 3] - s.x, o[i * 3 + 1] - s.y, o[i * 3 + 2] - s.z);
+				float flicker = 1.0F + 0.12F * Mth.sin(t * 2.3F + i) + 0.08F * Mth.sin(t * 3.7F + i * 2);
+				billboard(vc, p, c, right, up, 1.25F * flicker, t * 0.07F + i, 0x99FFFFFF);
+				billboard(vc, p, c, right, up, 0.55F * flicker, -t * 0.19F + i, 0xFFFFFFFF);
+			}
+		});
 	}
 
 	/** Glacius: the cocoon while her phase change runs, the aurora over her arena from the cocoon's shattering on. */
@@ -193,6 +367,11 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 	@Override
 	public boolean shouldRender(DragonBoss e, Frustum frustum, double x, double y, double z) {
 		if (core != null && e.clientAction == Vorgrath.PHASE) return true;
+		// his storm: the bolts and orbs he draws reach anywhere in the arena
+		if (storm && e instanceof Mythrax m && (StormFx.inArena((net.minecraft.client.multiplayer.ClientLevel) e.level())
+				|| StormFx.owner(m) && (Bolts.active() || Orbs.active() || e.breathState().x() > 0.0F || e.clientAction == Mythrax.SPOKES
+						|| e.clientAction == Mythrax.SPOKES_CCW)))
+			return true;
 		// the cocoon's shards and the aurora reach far past her hitbox
 		if (frost && (e.clientAction == Glacius.PHASE || e.phase() >= 2 && e.level().dimension().equals(DragonKind.GLACIUS.arena()))) return true;
 		return super.shouldRender(e, frustum, x, y, z);

@@ -41,7 +41,7 @@ public final class SoftLayer {
 		return shaderPack() ? SingleQuadParticle.Layer.TRANSLUCENT : LAYER;
 	}
 
-	private static boolean shaderPack() {
+	static boolean shaderPack() {
 		if (IRIS_SHADERS_IN_USE == null) return false;
 		long now = System.currentTimeMillis();
 		if (now - irisCheckedAt > 1000) {

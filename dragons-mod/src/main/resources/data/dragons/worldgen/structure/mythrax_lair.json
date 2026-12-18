@@ -1,0 +1,8 @@
+{
+  "type": "dragons:lair",
+  "dragon": "mythrax",
+  "biomes": "#dragons:has_structure/mythrax_lair",
+  "spawn_overrides": {},
+  "step": "surface_structures",
+  "terrain_adaptation": "none"
+}
