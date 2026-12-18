@@ -1,5 +1,5 @@
 // Small audio helpers for make_roars.js (reads 16-bit or 32-bit float WAV, writes 16-bit; no dependencies). Grown from hellhound-mod/tools/audio.js.
-//   node audio.js ir <out.wav> <kind>              impulse response for ffmpeg afir: ice | crater | close
+//   node audio.js ir <out.wav> <kind>              impulse response for ffmpeg afir: ice | crater
 //   node audio.js norm <in.wav> <out.wav> [peak]    peak-normalise, trim trailing silence, print stats
 const fs = require('fs');
 
@@ -33,18 +33,19 @@ function write(file, rate, s) {
 }
 
 /**
- * Rooms: direct sound, a few early reflections, then a dense noise tail that darkens as it decays.
- *   ice:    a vast glacier hall: wide, late reflections and a long, bright tail (Glacius)
- *   crater: a volcanic throat: close, hard rock walls and a dark, rumbling tail (Vorgrath)
- *   close:  a short, tight room for hurt sounds
+ * Rooms: a few early reflections off the walls, then a dense noise tail that darkens as it decays, plus `ring`:
+ * narrow bands that keep ringing after the rest has died (the chamber "singing" or moaning back at the roar).
+ *   ice:    a vast ice chamber: wide, late reflections, a long bright tail and high whistling bands (Glacius)
+ *   crater: a volcanic throat: hard rock walls, a long dark tail and low moaning bands (Vorgrath)
+ * ring: [centre Hz, bandwidth Hz, its own rt60 s, share of the tail's energy]
  */
 const ROOMS = {
-	ice: { seconds: 4.2, rt60: 3.6, bright: 0.85, darken: 0.45, floor: 0.2, gain: 0.3,
-		early: [[31, 0.5], [53, -0.42], [79, 0.38], [113, -0.33], [149, 0.3], [197, -0.26], [263, 0.22], [331, -0.18], [419, 0.14]] },
-	crater: { seconds: 3.8, rt60: 3.1, bright: 0.45, darken: 1.3, floor: 0.05, gain: 0.34,
-		early: [[19, 0.6], [37, -0.5], [61, 0.42], [89, -0.36], [127, 0.3], [181, -0.24], [241, 0.2], [307, -0.15]] },
-	close: { seconds: 1.6, rt60: 1.0, bright: 0.6, darken: 1.0, floor: 0.1, gain: 0.3,
-		early: [[13, 0.5], [29, -0.4], [47, 0.3], [71, -0.22]] },
+	ice: { seconds: 7.0, rt60: 5.6, bright: 0.9, darken: 0.28, floor: 0.25, gain: 0.3,
+		early: [[37, 0.45], [71, -0.42], [109, 0.4], [151, -0.36], [199, 0.34], [257, -0.3], [331, 0.27], [409, -0.24], [497, 0.2], [601, -0.16]],
+		ring: [[880, 40, 6.5, 0.05], [1320, 55, 6.0, 0.04], [1980, 75, 5.0, 0.03]] },
+	crater: { seconds: 6.5, rt60: 5.0, bright: 0.45, darken: 1.0, floor: 0.06, gain: 0.34,
+		early: [[23, 0.55], [47, -0.48], [79, 0.42], [113, -0.38], [157, 0.33], [211, -0.28], [277, 0.24], [353, -0.2], [439, 0.16]],
+		ring: [[110, 18, 6.0, 0.05], [165, 24, 5.5, 0.04], [247, 32, 5.0, 0.03]] },
 };
 
 /** 32-bit float WAV (the impulse responses: their late tails are far below 16-bit steps). */
@@ -77,6 +78,22 @@ function ir(out, kind) {
 		lp += (r.bright * Math.exp(-t * r.darken) + r.floor) * (rnd() - lp);
 		s[i] += lp * a * 2.2;
 	}
+	let tail = 0;
+	for (const v of s) tail += v * v;
+	for (const [f, bw, rt, share] of r.ring || []) {
+		// 2-pole resonator on white noise: a whistling (or moaning) band, slowly swelling in, decaying over rt
+		const R = Math.exp(-Math.PI * bw / rate), c = 2 * R * Math.cos(2 * Math.PI * f / rate), band = new Float32Array(n);
+		let y1 = 0, y2 = 0, e = 0;
+		const kb = Math.log(1000) / rt;
+		for (let i = Math.floor(start * rate); i < n; i++) {
+			const t = i / rate, y = rnd() + c * y1 - R * R * y2;
+			y2 = y1; y1 = y;
+			band[i] = y * Math.min(1, (t - start) / 0.25) * Math.exp(-kb * t);
+			e += band[i] * band[i];
+		}
+		const g = Math.sqrt(share * tail / e);
+		for (let i = 0; i < n; i++) s[i] += band[i] * g;
+	}
 	let e = 0;
 	for (const v of s) e += v * v;
 	for (let i = 0; i < n; i++) s[i] /= Math.sqrt(e);
@@ -95,7 +112,24 @@ function norm(inp, out, target = 0.89) {
 	return `${(end / rate).toFixed(2)} s, gain ${g.toFixed(2)}, rms ${(20 * Math.log10(Math.sqrt(sum / s.length) * g)).toFixed(1)} dB`;
 }
 
-module.exports = { read, write, ir, norm };
+/** Active level (dB) of from..to seconds: mean power of the loudest half of its 50 ms frames, above `hp` Hz. */
+function level(file, from, to, hp = 45) {
+	const { rate, s } = read(file);
+	const a = Math.floor(from * rate), b = Math.min(s.length, Math.floor(to * rate)), hop = Math.floor(rate * 0.05);
+	const k = Math.exp(-2 * Math.PI * hp / rate), p = [];
+	let lp = 0, acc = 0, m = 0;
+	for (let i = a; i < b; i++) {
+		lp = k * lp + (1 - k) * s[i];
+		const v = s[i] - lp;
+		acc += v * v;
+		if (++m === hop) { p.push(acc / hop); acc = 0; m = 0; }
+	}
+	p.sort((x, y) => y - x);
+	const top = p.slice(0, Math.max(1, p.length >> 1));
+	return 10 * Math.log10(top.reduce((x, y) => x + y, 0) / top.length + 1e-12);
+}
+
+module.exports = { read, write, ir, norm, level };
 
 if (require.main === module) {
 	const [cmd, ...a] = process.argv.slice(2);

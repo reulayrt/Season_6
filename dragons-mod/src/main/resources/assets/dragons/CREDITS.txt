@@ -1,7 +1,8 @@
 Dragon voices (sounds/entity/glacius and sounds/entity/vorgrath: roar*, roar_deep*, roar_ice*, growl*, hurt*, death)
   Built by tools/make_roars.js from public-domain animal recordings: excerpts slowed and pitched down, layered,
-  with an octave-down copy, saturation (Vorgrath), generated room reverb and echoes. Sources:
-  - Grizzly bears roaring, grizzly bear vocalizations, bull bison bellowing, bull elk bugling:
+  with an octave-down copy, saturation (Vorgrath), a generated chamber reverb and wall echoes. Sources:
+  - Grizzly bears roaring, grizzly bear vocalizations, bull bison bellowing, bull elk bugling (also on the shore
+    of Yellowstone Lake in the rut), a wolf pack howling, a single wolf howling:
     Yellowstone National Park sound library (NPS & MSU Acoustic Atlas / Jennifer Jerrett, NPS / Dan Bergum,
     NPS / Shan Burson, NPS / Neal Herbert), public domain,
     https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm
