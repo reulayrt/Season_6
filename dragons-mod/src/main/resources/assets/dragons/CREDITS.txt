@@ -1,20 +1,27 @@
 Dragon voices (sounds/entity/glacius, sounds/entity/vorgrath and sounds/entity/mythrax: roar*, roar_deep*, roar_ice*, growl*, hurt*, death)
-  Built by tools/make_roars.js from public-domain animal recordings: excerpts slowed and pitched down, layered,
-  with an octave-down copy, saturation (Vorgrath, Mythrax), an electric crackle (Mythrax: bit-crushed, chopped and
-  frequency-shifted copies), a generated chamber reverb and wall echoes. Sources:
+  Built by tools/make_roars.js from public-domain animal and thunder recordings: excerpts slowed and pitched down,
+  layered, with an octave-down copy, saturation (Vorgrath, Mythrax), a generated chamber reverb and wall echoes;
+  Mythrax's roars also carry a slowed eagle scream and thunder under them. Sources:
   - Grizzly bears roaring, grizzly bear vocalizations, bull bison bellowing, bull elk bugling (also on the shore
-    of Yellowstone Lake in the rut), a wolf pack howling, a single wolf howling:
-    Yellowstone National Park sound library (NPS & MSU Acoustic Atlas / Jennifer Jerrett, NPS / Dan Bergum,
-    NPS / Shan Burson, NPS / Neal Herbert), public domain,
+    of Yellowstone Lake in the rut), a wolf pack howling, a single wolf howling, a bald eagle calling on a rainy
+    day (Peale Island), a summer thunderstorm, the Maple Fire burning lodgepole pines:
+    Yellowstone National Park sound library (NPS & MSU Acoustic Atlas / Jennifer Jerrett, NPS / Jennifer Jerrett,
+    NPS / Dan Bergum, NPS / Shan Burson, NPS / Neal Herbert), public domain,
     https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm
   - "Alligatorbellow1.ogg", U.S. Fish and Wildlife Service, public domain (PD-USGov-FWS),
     https://commons.wikimedia.org/wiki/File:Alligatorbellow1.ogg
   - "Lion raring-sound1TamilNadu178.ogg", Wikimedia Commons user த*உழவன், public domain (PD-self),
     https://commons.wikimedia.org/wiki/File:Lion_raring-sound1TamilNadu178.ogg
+  - "Rain and thunder.ogg", Wikimedia Commons user Caesar, public domain,
+    https://commons.wikimedia.org/wiki/File:Rain_and_thunder.ogg
+  - "Thunder and rain on a v.ogg", Wikimedia Commons user ezwa, public domain,
+    https://commons.wikimedia.org/wiki/File:Thunder_and_rain_on_a_v.ogg
 
 Glacius' frost-breath hiss (sounds/entity/glacius/breath_hiss.ogg): synthesized from noise by tools/make_hiss.sh.
 
-Mythrax's electric sounds (sounds/entity/mythrax: charge, crackle, zap*, strike*, dash, blink, hum, orb*, melt):
-synthesized by tools/make_zaps.js (tones, noise and filtered sparks; no recordings).
+Mythrax's lightning sounds (sounds/entity/mythrax: blast, charge, crackle, zap*, strike*, dash, blink, hum, orb*, melt):
+built by tools/make_zaps.js from the Maple Fire recording (crackling, sped up; torching, slowed down), the thunder
+recordings (below ~420 Hz), a grizzly's snarl and a lion's bark (the blast; the snarl reversed for the in-breath), and
+synthesized noise and shock waves (the crack of a bolt); the recordings are all listed above.
 
 Every other dragon sound is a vanilla Minecraft sound event, re-pitched in sounds.json (no audio files).

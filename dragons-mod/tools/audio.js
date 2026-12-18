@@ -3,6 +3,21 @@
 //   node audio.js norm <in.wav> <out.wav> [peak]    peak-normalise, trim trailing silence, print stats
 const fs = require('fs');
 
+/**
+ * A seeded random generator (mulberry32), values in [0, 1). 1.9.0-1.10.0 used an LCG whose multiply overflowed doubles
+ * (seed * 1103515245 is past 2^53), which fell into short cycles: its noise was a comb of tones (the impulse responses
+ * carried peaks ~9 dB over the noise, and the 1.10.0 zaps buzzed with them).
+ */
+function rng(seed) {
+	let s = seed >>> 0;
+	return () => {
+		let t = (s = (s + 0x6D2B79F5) >>> 0);
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
 function read(file) {
 	const b = fs.readFileSync(file);
 	let o = 12, fmt, data;
@@ -73,8 +88,7 @@ function ir(out, kind) {
 	const r = ROOMS[kind];
 	if (!r) throw new Error('unknown room ' + kind);
 	const rate = 48000, n = Math.floor(rate * r.seconds), s = new Float32Array(n);
-	let seed = 12345;
-	const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296) * 2 - 1;
+	const r01 = rng(12345), rnd = () => r01() * 2 - 1;
 	for (const [ms, g] of r.early) s[Math.floor(ms * rate / 1000)] += g;
 	const k = Math.log(1000) / r.rt60, start = r.early[0][0] / 1000;
 	let lp = 0;
@@ -134,7 +148,7 @@ function level(file, from, to, hp = 45) {
 	return 10 * Math.log10(top.reduce((x, y) => x + y, 0) / top.length + 1e-12);
 }
 
-module.exports = { read, write, ir, norm, level };
+module.exports = { rng, read, write, ir, norm, level };
 
 if (require.main === module) {
 	const [cmd, ...a] = process.argv.slice(2);

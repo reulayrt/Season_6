@@ -889,6 +889,15 @@
       }
     ]
   },
+  "entity.mythrax.blast": {
+    "subtitle": "subtitles.dragons.mythrax.blast",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/blast",
+        "attenuation_distance": 64
+      }
+    ]
+  },
   "entity.mythrax.zap": {
     "subtitle": "subtitles.dragons.mythrax.zap",
     "sounds": [

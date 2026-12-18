@@ -98,8 +98,8 @@ public class Dragons implements ModInitializer {
 			VORGRATH_BREATH, VORGRATH_IMPACT, VORGRATH_WINGS, VORGRATH_ERUPT, VORGRATH_BOMB, VORGRATH_STEP, VORGRATH_BITE, VORGRATH_IGNITE,
 			VORGRATH_LAVA;
 	public static SoundEvent MYTHRAX_ROAR, MYTHRAX_ROAR_DEEP, MYTHRAX_GROWL, MYTHRAX_HURT, MYTHRAX_DEATH, MYTHRAX_CHARGE, MYTHRAX_CRACKLE,
-			MYTHRAX_ZAP, MYTHRAX_STRIKE, MYTHRAX_THUNDER, MYTHRAX_IMPACT, MYTHRAX_WINGS, MYTHRAX_STEP, MYTHRAX_BITE, MYTHRAX_DASH, MYTHRAX_BLINK,
-			MYTHRAX_HUM, MYTHRAX_ORB, MYTHRAX_MELT;
+			MYTHRAX_BLAST, MYTHRAX_ZAP, MYTHRAX_STRIKE, MYTHRAX_THUNDER, MYTHRAX_IMPACT, MYTHRAX_WINGS, MYTHRAX_STEP, MYTHRAX_BITE, MYTHRAX_DASH,
+			MYTHRAX_BLINK, MYTHRAX_HUM, MYTHRAX_ORB, MYTHRAX_MELT;
 
 	/**
 	 * Frost effects (client particles in {@code client.FrostParticles}): breath / burst puffs, ice splinters, sparkles,
@@ -222,6 +222,7 @@ public class Dragons implements ModInitializer {
 		MYTHRAX_DEATH = sound("entity.mythrax.death");
 		MYTHRAX_CHARGE = sound("entity.mythrax.charge");
 		MYTHRAX_CRACKLE = sound("entity.mythrax.crackle");
+		MYTHRAX_BLAST = sound("entity.mythrax.blast");
 		MYTHRAX_ZAP = sound("entity.mythrax.zap");
 		MYTHRAX_STRIKE = sound("entity.mythrax.strike");
 		MYTHRAX_THUNDER = sound("entity.mythrax.thunder");

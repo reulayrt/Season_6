@@ -796,7 +796,7 @@ public class Mythrax extends DragonBoss {
 				Vec3 dir = new Vec3(-Mth.sin(r) * Mth.cos(pr), -Mth.sin(pr), Mth.cos(r) * Mth.cos(pr));
 				Vec3 mouth = at(MOUTH_FWD, MOUTH_UP, 0);
 				Vec3 end = beamEnd(level, mouth, dir, BEAM_MAX);
-				if (t == 12) sound(level, Dragons.MYTHRAX_ZAP, 4.0F, 0.6F);
+				if (t == 12) sound(level, Dragons.MYTHRAX_BLAST, 4.0F, 1.0F);
 				if (t % 2 == 0) for (LivingEntity e : alongBeam(level, mouth, end, 1.5)) zap(level, e, dmg(4));
 			}
 			if (t == 44) stopBreath();

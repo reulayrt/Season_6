@@ -1,28 +1,32 @@
-// Mythrax's electric sounds (dragons 1.10.0), synthesized: no recordings. Run from the repo root:
-//   node dragons-mod/tools/make_zaps.js
-// Writes mono 48 kHz Vorbis files into assets/dragons/sounds/entity/mythrax/ through Phonon's ffmpeg
-// (phonon/tools/ffmpeg.exe, or FFMPEG=...). Every sound is built from the same few parts:
-//   buzz:    a square-ish tone (tanh of a sine) chopped by a fast tremolo: the hum of an arc
-//   crackle: sparse random spikes rung through resonant band-passes: sparks snapping
-//   crack:   a burst of white noise a few milliseconds long: the snap of a strike
-//   rumble:  low-passed brown noise: the thunder under a strike
-// Seeded, so every run gives the same files. crackle.ogg loops (its tones repeat a whole number of times in 2 s, and the
-// end is crossfaded into the start). --preview <dir> also keeps the WAVs there.
+// Mythrax's lightning sounds (dragons 1.11.0; 1.10.0 synthesized them from buzzing tones, which sounded like a robotic laser).
+// Run from the repo root:
+//   node dragons-mod/tools/make_zaps.js [--preview <dir>]
+// Writes mono 48 kHz Vorbis files into assets/dragons/sounds/entity/mythrax/ through Phonon's ffmpeg (phonon/tools/ffmpeg.exe,
+// or FFMPEG=...). No tones anywhere: every sound is built from a few natural parts:
+//   crack:   a close lightning crack as it physically is, a burst of shock waves (N-waves: a jump up, a ramp down, a jump back)
+//            arriving thick and fast, then thinning out, with the tearing noise of their arrivals: the rip of a bolt
+//   sizzle:  a forest fire crackling, sped up and with its lows cut: sparks snapping and fizzing (NPS recording)
+//   blaze:   the same fire torching, slowed down: a roaring, crackling rush
+//   boom:    real thunder, used below ~420 Hz only (it was recorded in the rain): the body under a strike
+//   jet:     low-passed noise with a slowly wandering loudness: the roar of air torn open by the beam
+//   voice:   for the blast, a grizzly's snarl slowed down like Mythrax's voice (make_roars.js), and reversed for the in-breath
+// Recordings come from sources.js (downloaded into the temp folder, never into git; credits in assets/dragons/CREDITS.txt).
+// Seeded, so every run gives the same sound. crackle.ogg loops (its end is crossfaded into what came just before its start).
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
 const audio = require('./audio');
+const { FF, ff, fetchSources, wav } = require('./sources');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const FF = process.env.FFMPEG || path.join(ROOT, 'phonon', 'tools', 'ffmpeg.exe');
 const OUT = path.join(ROOT, 'dragons-mod', 'src', 'main', 'resources', 'assets', 'dragons', 'sounds', 'entity', 'mythrax');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'dragons_zaps_'));
 const SR = 48000, TAU = Math.PI * 2;
 const pi = process.argv.indexOf('--preview'), PREVIEW = pi > 0 ? process.argv[pi + 1] : null; // also keep the WAVs there
 if (PREVIEW) fs.mkdirSync(PREVIEW, { recursive: true });
 
-let seed = 1;
-const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+let rnd = audio.rng(1);
+const reseed = (s) => { rnd = audio.rng(s); };
 const noise = () => rnd() * 2 - 1;
 
 /** RBJ biquad: 'lp', 'hp', 'bp' (constant peak gain). */
@@ -41,39 +45,150 @@ function biquad(type, f, q) {
 	};
 }
 
-/** Sparks: spikes with probability p(t) per sample, rung through two band-passes. */
-function crackler(p, f1 = 3600, f2 = 1100) {
-	const a = biquad('bp', f1, 2.2), b = biquad('bp', f2, 1.4), h = biquad('hp', 300, 0.7);
-	return t => {
-		const x = rnd() < p(t) ? noise() * (0.4 + 0.6 * rnd()) * 6 : 0;
-		return h(a(x) * 0.8 + b(x) * 0.5);
-	};
+/** Loudness over its louder half (50 ms windows), so a clip with a quiet tail isn't boosted for it. */
+function activeRms(s) {
+	const W = 2400, r = [];
+	for (let i = 0; i + W <= s.length; i += W) { let e = 0; for (let j = i; j < i + W; j++) e += s[j] * s[j]; r.push(e / W); }
+	if (!r.length) return 1e-9;
+	r.sort((a, b) => b - a);
+	const k = Math.max(1, Math.ceil(r.length / 2));
+	return Math.sqrt(r.slice(0, k).reduce((a, b) => a + b, 0) / k) || 1e-9;
 }
 
-/** A buzzing tone at frequency f(t) (phase accumulated), square-ish, chopped at am(t) Hz. */
-function buzzer(drive = 3) {
-	let ph = 0, aph = 0;
-	return (f, am, depth = 0.8) => {
-		ph += TAU * f / SR;
-		aph += TAU * am / SR;
-		const chop = 1 - depth * (0.5 + 0.5 * Math.sin(aph));
-		return Math.tanh(drive * Math.sin(ph)) / Math.tanh(drive) * chop;
-	};
+let clips = 0;
+/** A cut of a recording [from, to] s, filtered, resampled by rate (pitch and length together), maybe reversed; at -20 dB. */
+function clip(src, from, to, { hp = 20, lp = 20000, steep = false, rate = 1, reverse = false } = {}) {
+	const out = path.join(TMP, `clip${clips++}.wav`);
+	const lps = steep ? `lowpass=f=${lp},lowpass=f=${lp}` : `lowpass=f=${lp}`;
+	let af = `atrim=${from}:${to},asetpts=PTS-STARTPTS,highpass=f=${hp},${lps}`;
+	if (rate !== 1) af += `,asetrate=${Math.round(48000 * rate)},aresample=48000`;
+	if (reverse) af += ',areverse';
+	ff(['-i', wav(src), '-af', af, '-ac', '1', '-c:a', 'pcm_f32le', out]);
+	const { s } = audio.read(out);
+	const g = 0.1 / activeRms(s);
+	for (let i = 0; i < s.length; i++) s[i] *= g;
+	return s;
 }
 
-/** Renders fn's samples, peak-normalises them in place (they may go past 1 before that) and encodes the .ogg.
- *  loop: the body is crossfaded into what came just before it, so the last sample runs on into the first. */
-// drive: soft-clips the sound (tanh) after normalising, so a short crack doesn't leave the body of the sound quiet
-function render(name, seconds, fn, seedValue, loop = false, drive = 0) {
-	seed = seedValue;
-	const n = Math.round(seconds * SR), fade = Math.round(0.15 * SR), warm = loop ? Math.round(0.05 * SR) : 0;
-	const total = loop ? n + fade + warm : n, x = new Float32Array(total);
-	const step = fn();
-	for (let i = 0; i < total; i++) x[i] = step(i / SR, i);
+/** Adds src into out from `at` seconds, times gain and env(t in out, t in src). */
+function put(out, src, at, gain, env) {
+	const i0 = Math.round(at * SR);
+	for (let i = 0; i < src.length; i++) {
+		const k = i0 + i;
+		if (k < 0) continue;
+		if (k >= out.length) break;
+		out[k] += src[i] * gain * (env ? env(k / SR, i / SR) : 1);
+	}
+}
+
+/**
+ * A lightning crack: a big first shock wave, then a hail of smaller ones (each 0.2-1.6 ms: the longer the lower) arriving
+ * rate0 a second and thinning out over tau, a trickle after that, all fading by `decay`; plus the tearing noise of their
+ * arrivals. Peak 1.
+ */
+function crack(seconds, { first = 1, firstW = 0.0025, rate0 = 2500, tau = 0.08, trickle = 20, decay = 8, w = [0.0002, 0.0016],
+	tear = 0.6, bright = 9000, low = 70, start = 0 } = {}) {
+	const n = Math.round(seconds * SR), x = new Float32Array(n);
+	const nwave = (at, a, d) => {
+		const i0 = Math.round(at * SR), len = Math.max(2, Math.round(d * SR));
+		for (let j = 0; j < len && i0 + j < n; j++) x[i0 + j] += a * (1 - 2 * j / len);
+	};
+	if (first > 0) nwave(start, first, firstW);
+	for (let t = start; ;) {
+		const k = t - start, lam = rate0 * Math.exp(-k / tau) + trickle * Math.exp(-k * 3) + 1e-3;
+		t += -Math.log(1 - rnd()) / lam;
+		if (t >= seconds) break;
+		const u = rnd();
+		nwave(t, (0.15 + 0.85 * u * u) * Math.exp(-(t - start) * decay) * 0.6, w[0] * Math.pow(w[1] / w[0], rnd()));
+	}
+	const lpN = biquad('lp', 5000, 0.7), hpN = biquad('hp', 400, 0.7), ae = 1 - Math.exp(-1 / (0.005 * SR));
+	const hp = biquad('hp', low, 0.7), lp = biquad('lp', bright, 0.7);
+	let e = 0, peak = 0;
+	for (let i = 0; i < n; i++) {
+		e += ae * (Math.abs(x[i]) - e);
+		x[i] = lp(hp(x[i] + hpN(lpN(noise())) * e * tear * 3));
+		peak = Math.max(peak, Math.abs(x[i]));
+	}
+	for (let i = 0; i < n; i++) x[i] /= peak || 1;
+	return x;
+}
+
+/** Noise low-passed at f with its loudness wandering (smoothed noise, `speed` Hz), `depth` 0..1: a roaring rush. */
+function jet(seconds, f, depth = 0.5, speed = 6) {
+	const n = Math.round(seconds * SR), x = new Float32Array(n), lp = biquad('lp', f, 0.7), lp2 = biquad('lp', f, 0.7), hp = biquad('hp', 60, 0.7);
+	const a = 1 - Math.exp(-TAU * speed / SR);
+	let m = 0, m2 = 0;
+	for (let i = 0; i < n; i++) {
+		m += a * (noise() - m); m2 += a * (m - m2);
+		x[i] = hp(lp2(lp(noise()))) * (1 - depth + depth * Math.min(2, Math.abs(m2) * 18));
+	}
+	const g = 0.1 / activeRms(x);
+	for (let i = 0; i < n; i++) x[i] *= g;
+	return x;
+}
+
+/** Smoothed noise (twice, at `speed` Hz), scaled to 0..1: an uneven flutter. */
+function wander(seconds, speed) {
+	const n = Math.round(seconds * SR), x = new Float32Array(n), a = 1 - Math.exp(-TAU * speed / SR);
+	let m = 0, m2 = 0, lo = Infinity, hi = -Infinity;
+	for (let i = 0; i < n; i++) { m += a * (noise() - m); m2 += a * (m - m2); x[i] = m2; lo = Math.min(lo, m2); hi = Math.max(hi, m2); }
+	for (let i = 0; i < n; i++) x[i] = (x[i] - lo) / (hi - lo || 1);
+	return x;
+}
+
+/**
+ * Noise through a band-pass whose centre glides along f(t): a whoosh. A state-variable filter, retuned every sample with its
+ * state kept (1.10.0 rebuilt a biquad every 64 samples, and the resets clicked 750 times a second: a buzz).
+ */
+function sweep(seconds, f, q = 1.2) {
+	const n = Math.round(seconds * SR), x = new Float32Array(n);
+	let low = 0, band = 0;
+	for (let i = 0; i < n; i++) {
+		const k = 2 * Math.sin(Math.PI * Math.min(f(i / SR), 7000) / SR);
+		low += k * band;
+		band += k * (noise() - low - band / q);
+		x[i] = band;
+	}
+	const g = 0.1 / activeRms(x);
+	for (let i = 0; i < n; i++) x[i] *= g;
+	return x;
+}
+
+/** Sparse small cracks at `rate(t)` a second over the whole buffer (the arcs snapping through a beam or a build-up). */
+function snaps(seconds, rate, gain = 1) {
+	const n = Math.round(seconds * SR), x = new Float32Array(n);
+	for (let t = 0; ;) {
+		t += -Math.log(1 - rnd()) / Math.max(1e-3, rate(t));
+		if (t >= seconds - 0.1) break;
+		const c = crack(0.12, { first: 0.6 + 0.4 * rnd(), firstW: 0.0006 + 0.0012 * rnd(), rate0: 900, tau: 0.02, trickle: 0, decay: 30, tear: 0.4 });
+		put(x, c, t, gain * (0.3 + 0.7 * rnd()));
+	}
+	return x;
+}
+
+/** Peak limiter: 2 ms look-ahead (the gain is down before a crack arrives), 0.3 ms attack, 60 ms release. */
+function limit(s, ceiling) {
+	const n = s.length, la = Math.round(0.002 * SR), need = new Float32Array(n);
+	for (let i = 0; i < n; i++) need[i] = Math.min(1, ceiling / (Math.abs(s[i]) || 1e-12));
+	const att = 1 - Math.exp(-1 / (0.0003 * SR)), rel = 1 - Math.exp(-1 / (0.06 * SR));
+	let g = 1;
+	for (let i = 0; i < n; i++) {
+		let m = 1;
+		for (let j = i; j < Math.min(n, i + la); j++) if (need[j] < m) m = need[j];
+		g += (m < g ? att : rel) * (m - g);
+		s[i] *= Math.min(g, need[i]);
+	}
+}
+
+/**
+ * Soft-clips the buffer (drive: tanh, so a short crack doesn't leave the body of the sound quiet), brings it to `rms` dB
+ * (limiting its peaks to 0.89, a few rounds; without rms: peak-normalises it) and encodes it.
+ * loop: x holds n + fade + warm samples; the body is x[warm+fade ..), its last `fade` samples blend into x[warm .. warm+fade),
+ * the samples right before its start, so the end runs on into the start.
+ */
+function finish(name, x, { loop = false, n = x.length, fade = 0, warm = 0, drive = 0, rms: target = null } = {}) {
 	let s;
 	if (loop) {
-		// body = x[warm+fade .. +n); its last `fade` samples blend into x[warm .. warm+fade), the samples right before its start,
-		// which lie a whole number of every tone's periods earlier
 		s = new Float32Array(n);
 		for (let i = 0; i < n; i++) {
 			const v = x[warm + fade + i];
@@ -84,12 +199,24 @@ function render(name, seconds, fn, seedValue, loop = false, drive = 0) {
 	} else {
 		s = x;
 		const f = Math.round(0.004 * SR);
-		for (let i = 0; i < f; i++) s[n - 1 - i] *= i / f;
+		for (let i = 0; i < f; i++) s[s.length - 1 - i] *= i / f;
 	}
 	if (drive > 0) {
 		let p0 = 0;
 		for (const v of s) p0 = Math.max(p0, Math.abs(v));
 		for (let i = 0; i < s.length; i++) s[i] = Math.tanh(drive * s[i] / p0) / Math.tanh(drive);
+	}
+	if (target !== null) for (let round = 0; round < 4; round++) {
+		let e = 0;
+		for (const v of s) e += v * v;
+		const k = Math.pow(10, target / 20) / Math.sqrt(e / s.length);
+		for (let i = 0; i < s.length; i++) s[i] *= k;
+		if (!loop) { limit(s, 0.89); continue; }
+		// a loop is limited as two copies back to back, keeping the second, so its start carries on from its end
+		const two = new Float32Array(2 * s.length);
+		two.set(s); two.set(s, s.length);
+		limit(two, 0.89);
+		s = two.slice(s.length);
 	}
 	let peak = 0, sum = 0;
 	for (const v of s) { peak = Math.max(peak, Math.abs(v)); sum += v * v; }
@@ -97,131 +224,151 @@ function render(name, seconds, fn, seedValue, loop = false, drive = 0) {
 	let end = s.length;
 	for (let i = 0; i < s.length; i++) s[i] *= g;
 	if (!loop) while (end > 0 && Math.abs(s[end - 1]) < 0.002) end--;
-	const wav = path.join(TMP, name + '.wav');
-	audio.write(wav, SR, s.subarray(0, end));
+	const w = path.join(TMP, name + '.wav');
+	audio.write(w, SR, s.subarray(0, end));
 	const ogg = path.join(OUT, name + '.ogg');
 	fs.mkdirSync(OUT, { recursive: true });
-	execFileSync(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-i', wav, '-ac', '1', '-c:a', 'libvorbis', '-q:a', '5', ogg]);
-	if (PREVIEW) fs.copyFileSync(wav, path.join(PREVIEW, name + '.wav'));
+	execFileSync(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-i', w, '-ac', '1', '-c:a', 'libvorbis', '-q:a', '5', ogg]);
+	if (PREVIEW) fs.copyFileSync(w, path.join(PREVIEW, name + '.wav'));
 	const rms = 20 * Math.log10(Math.sqrt(sum / s.length) * g);
 	console.log(`${name.padEnd(10)} ${(end / SR).toFixed(2)} s, rms ${rms.toFixed(1)} dB, ${(fs.statSync(ogg).size / 1024).toFixed(0)} KB`);
 }
 
-const env = (t, attack, decay) => Math.min(1, t / attack) * Math.exp(-t * decay);
+const buf = (seconds) => new Float32Array(Math.round(seconds * SR));
+const decayEnv = (rate, attack = 0.003) => (t, l) => Math.min(1, l / attack) * Math.exp(-l * rate);
 
-// crackle: the beam's loop (2 s): an arc's buzz at 100 Hz, pulsing 5 times a second, with sparks snapping through it
-render('crackle', 2.0, () => {
-	const bz = buzzer(2.5), lp = biquad('lp', 2600, 0.7);
-	const sp = crackler(t => 0.0016 + 0.0024 * Math.pow(0.5 + 0.5 * Math.sin(TAU * 3 * t + 1), 3));
-	const hiss = biquad('hp', 5000, 0.7);
-	return t => {
-		const pulse = 0.6 + 0.4 * Math.abs(Math.sin(TAU * 2.5 * t));
-		return lp(bz(100, 50, 0.5)) * 0.32 * pulse + sp(t) + hiss(noise()) * 0.05 * pulse;
-	};
-}, 11, true);
+// the parts, cut from the recordings
+const SIZZLE = (from, to, rate = 1.5, hp = 1300) => clip('fire', from, to, { hp, lp: 14000, rate }); // sparks fizzing
+const BLAZE = (from, to, rate = 0.55, lp = 3000) => clip('fire', from, to, { hp: 150, lp, rate }); // the fire torching, slowed: a roaring rush
+const BOOM = (src, from, to, rate = 0.9, lp = 420) => clip(src, from, to, { hp: 28, lp, steep: true, rate }); // thunder, no rain
+const BOOMS = [['thunder', 2.70, 6.20], ['thunder2', 6.50, 9.00], ['thunder2', 10.30, 12.00]];
+const ROLLS = [['thunder3', 11.30, 16.00], ['thunder3', 24.00, 27.00], ['thunder3', 18.00, 22.00]];
 
-// zaps: a hit landing: a snap, a buzzing tone falling fast, sparks dying away
-for (const [k, f0, f1, decay, sd] of [[1, 2600, 260, 8, 21], [2, 3200, 340, 9.5, 22], [3, 2200, 200, 7, 23]]) {
-	render('zap' + k, 0.5, () => {
-		const bz = buzzer(4), sp = crackler(t => 0.02 * Math.exp(-t * 9)), hp = biquad('hp', 700, 0.7);
-		return t => {
-			const f = f1 + (f0 - f1) * Math.exp(-t * 11);
-			const crack = t < 0.02 ? hp(noise()) * Math.exp(-t * 220) * 1.6 : hp(0);
-			return bz(f, 55 + 30 * t, 0.7) * env(t, 0.003, decay) * 0.55 + sp(t) * 0.7 + crack;
-		};
-	}, sd, false, 3);
-}
+(async () => {
+	await fetchSources();
 
-// charge: the breath drawing in: a whine rising to a scream, chopped faster and faster, sparks thickening; cut off sharp
-render('charge', 1.15, () => {
-	const bz = buzzer(3), sp = crackler(t => 0.0008 + 0.012 * Math.pow(t / 1.15, 2)), lp = biquad('lp', 6000, 0.7);
-	return t => {
-		const k = t / 1.15;
-		const f = 120 + 1600 * k * k;
-		const a = Math.min(1, k * 1.4) * (k > 0.96 ? Math.max(0, (1 - k) / 0.04) : 1);
-		return lp(bz(f, 20 + 60 * k, 0.6)) * a * 0.5 + sp(t) * (0.3 + 0.7 * k);
-	};
-}, 31);
+	// crackle: the beam's loop (2 s), heard at his mouth while it lasts: a sustained bolt pouring out of him. Sparks fizzing,
+	// the blaze roaring, the air torn open, arcs snapping through it, thunder grumbling under it
+	{
+		reseed(11);
+		const n = 2.0 * SR, fade = Math.round(0.15 * SR), warm = Math.round(0.05 * SR), total = n + fade + warm, T = total / SR;
+		const x = new Float32Array(total);
+		put(x, SIZZLE(2.0, 8.5), 0, 0.55);
+		put(x, BLAZE(14.0, 19.0), 0, 0.7);
+		put(x, jet(T, 900, 0.6, 5), 0, 0.6);
+		put(x, BOOM(...ROLLS[0], 0.9, 300), 0, 0.6);
+		put(x, snaps(T, () => 7, 1), 0, 0.12);
+		finish('crackle', x, { loop: true, n, fade, warm, rms: -15 });
+	}
 
-// hum: power gathering (discharge, spokes, the hush before he comes down): a deep throbbing transformer hum swelling up
-render('hum', 3.2, () => {
-	const lp = biquad('lp', 1600, 0.7), sp = crackler(t => 0.0004 + 0.002 * t / 3.2, 2400, 700);
-	return t => {
-		let x = 0;
-		for (const [h, g] of [[1, 1], [2, 0.7], [3, 0.45], [4, 0.3], [6, 0.18]]) x += g * Math.sin(TAU * 50 * h * t) + g * 0.6 * Math.sin(TAU * 50.8 * h * t);
-		const swell = Math.min(1, t / 2.4) * (t > 2.9 ? Math.max(0, (3.2 - t) / 0.3) : 1);
-		return lp(Math.tanh(x * 0.9)) * 0.55 * swell + sp(t) * 0.5 * swell;
-	};
-}, 41);
+	// blast: the beam bursting out of his jaws (the breath's first tick): a snarl, the rip of the bolt leaving him, a thunderclap
+	// right on it, and the blaze roaring out, sparks fizzing as it settles into the crackle
+	{
+		reseed(13);
+		const x = buf(2.3);
+		put(x, clip('grizzly', 25.70, 26.55, { hp: 70, lp: 7000, rate: 0.78 }), 0, 0.55, (t, l) => Math.min(1, l / 0.02));
+		put(x, clip('lion', 4.88, 5.62, { hp: 90, lp: 7000, rate: 0.8 }), 0.02, 0.3);
+		put(x, crack(1.3, { rate0: 3500, tau: 0.14, decay: 3.5, trickle: 40, tear: 0.8 }), 0.03, 0.75);
+		put(x, BOOM(...BOOMS[1], 0.9), 0.04, 1.0, (t, l) => Math.min(1, l / 0.01) * Math.exp(-l * 1.4));
+		put(x, BLAZE(14.5, 18.5, 0.5), 0.03, 0.6, decayEnv(1.2, 0.04));
+		put(x, jet(2.2, 1200, 0.5, 7), 0.03, 0.4, decayEnv(1.6, 0.02));
+		put(x, SIZZLE(4.0, 9.0), 0.05, 0.55, decayEnv(1.0, 0.05));
+		finish('blast', x, { drive: 1.5, rms: -14 });
+	}
 
-// dash: the thunder step: a crack, the rush of air as he streaks past, a falling buzz
-render('dash', 0.85, () => {
-	const hp = biquad('hp', 600, 0.7), bz = buzzer(4), sp = crackler(t => 0.012 * Math.exp(-t * 5));
-	const sweep = [biquad('bp', 3000, 1.2)];
-	let bp = sweep[0], lastF = 3000;
-	return (t, i) => {
-		const f = 450 + 2600 * Math.exp(-t * 4);
-		if (i % 64 === 0 && Math.abs(f - lastF) > 1) { bp = biquad('bp', f, 1.2); lastF = f; }
-		const whoosh = bp(noise()) * Math.sin(Math.PI * Math.min(1, t / 0.6)) * 0.9;
-		const crack = t < 0.03 ? hp(noise()) * Math.exp(-t * 150) * 1.8 : hp(0);
-		return crack + whoosh + bz(1800 * Math.exp(-t * 6) + 160, 60, 0.7) * env(t, 0.01, 6) * 0.4 + sp(t) * 0.6;
-	};
-}, 51, false, 3);
+	// charge: drawing breath for the beam (0.6 s to the blast) and winding up other attacks: a monstrous in-breath (a snarl
+	// reversed), the air rushing in, sparks gathering thicker and thicker, thunder rising under it; cut off sharp
+	{
+		reseed(31);
+		const L = 0.68, peak = 0.6, x = buf(L);
+		const rise = (p) => (t) => Math.pow(Math.min(1, t / peak), p) * (t > peak ? Math.max(0, (L - t) / (L - peak)) : 1);
+		const inhale = clip('grizzly', 10.48, 11.20, { hp: 150, lp: 6000, rate: 0.85, reverse: true });
+		put(x, inhale, peak - inhale.length / SR, 0.6, (t) => (t > peak ? Math.max(0, (L - t) / (L - peak)) : 1));
+		put(x, sweep(L, (t) => 350 + 2600 * Math.pow(Math.min(1, t / peak), 2), 1.4), 0, 0.35, rise(2));
+		put(x, SIZZLE(2.0, 4.0, 1.5, 1500), 0, 0.7, rise(2));
+		put(x, BOOM(...ROLLS[1], 0.9, 280), 0, 0.6, rise(1.5));
+		put(x, snaps(L, (t) => 4 + 40 * Math.pow(t / L, 2), 1), 0, 0.15, rise(1));
+		finish('charge', x, { drive: 1.5, rms: -14 });
+	}
 
-// blink: gone in a flash: a chirp shooting up, a hard crack, a low thump, sparks fizzling out
-render('blink', 0.95, () => {
-	const bz = buzzer(3), hp = biquad('hp', 500, 0.7), sp = crackler(t => t > 0.18 ? 0.015 * Math.exp(-(t - 0.18) * 5) : 0);
-	let ph = 0;
-	return t => {
-		let x = 0;
-		if (t < 0.18) { const k = t / 0.18; x += bz(250 + 4800 * k * k, 40, 0.5) * k * 0.5; }
-		const c = t - 0.18;
-		if (c >= 0 && c < 0.03) x += hp(noise()) * Math.exp(-c * 170) * 1.8; else hp(0);
-		if (c >= 0) { ph += TAU * (70 - 30 * Math.min(1, c * 3)) / SR; x += Math.sin(ph) * Math.exp(-c * 9) * 0.7; }
-		return x + sp(t) * 0.7;
-	};
-}, 61, false, 3);
+	// zaps: lightning landing on someone (hits, arcs, the strafe beam's sparks): a crack, sparks fizzing away, a thump
+	for (const [k, sd, sz, bm, rate0, decay] of [[1, 21, 3.0, 2, 1600, 14], [2, 22, 5.5, 1, 2000, 16], [3, 23, 8.0, 2, 1300, 12]]) {
+		reseed(sd);
+		const x = buf(0.6);
+		put(x, crack(0.4, { rate0, tau: 0.035, decay, trickle: 15, tear: 0.7 }), 0, 1.0);
+		put(x, SIZZLE(sz, sz + 1.5, 1.6, 1500), 0.01, 0.55, decayEnv(6, 0.005));
+		put(x, BOOM(...BOOMS[bm], 1.0, 300), 0, 0.5, decayEnv(8, 0.004));
+		finish('zap' + k, x, { drive: 3, rms: -15 });
+	}
 
-// orbs: a ball of lightning spat out: a warbling buzz, crackling (two)
-for (const [k, base, sd] of [[1, 180, 71], [2, 230, 72]]) {
-	render('orb' + k, 1.2, () => {
-		const bz = buzzer(3), sp = crackler(t => 0.006), lp = biquad('lp', 3200, 0.7);
-		return t => {
-			const f = base + 35 * Math.sin(TAU * 7 * t) + 60 * Math.exp(-t * 4);
-			const a = Math.min(1, t / 0.06) * (t > 0.8 ? Math.max(0, (1.2 - t) / 0.4) : 1);
-			return (lp(bz(f, 33, 0.75)) * 0.5 + sp(t) * 0.6) * a;
-		};
-	}, sd);
-}
+	// strikes: a bolt hitting the ground close by: the splitting crack (and a second branch a moment later), a real thunderclap
+	// on top of you, sparks sizzling where it hit (three)
+	for (const [k, sd, second, bm, sz] of [[1, 91, 0.045, 0, 2.5], [2, 92, 0.07, 1, 6.0], [3, 93, 0.03, 2, 9.0]]) {
+		reseed(sd);
+		const x = buf(2.6);
+		put(x, crack(1.4, { rate0: 4000, tau: 0.15, decay: 3, trickle: 50, tear: 0.9, bright: 10000 }), 0, 0.9);
+		put(x, crack(0.6, { first: 0.8, firstW: 0.0018, rate0: 2500, tau: 0.06, decay: 7, tear: 0.7 }), second, 0.6);
+		put(x, BOOM(...BOOMS[bm], 0.85), 0.02, 1.1, (t, l) => Math.min(1, l / 0.008) * (l > 1.8 ? Math.max(0, (2.5 - l) / 0.7) : 1));
+		put(x, SIZZLE(sz, sz + 2.5, 1.5, 1200), 0.04, 0.45, decayEnv(2.5, 0.01));
+		finish('strike' + k, x, { drive: 2, rms: -13 });
+	}
 
-// melt: a lightning rod giving way: a fierce sizzle fading, a tone sagging, last sparks
-render('melt', 1.4, () => {
-	const hp = biquad('hp', 3000, 0.7), sp = crackler(t => 0.01 * Math.exp(-t * 2.5)), lp = biquad('lp', 1200, 0.7);
-	let ph = 0, flutter = 0.5;
-	return (t, i) => {
-		if (i % 480 === 0) flutter = 0.4 + 0.6 * rnd();
-		ph += TAU * (900 * Math.exp(-t * 1.6) + 140) / SR;
-		return hp(noise()) * flutter * Math.exp(-t * 2.2) * 0.8 + lp(Math.tanh(2 * Math.sin(ph))) * env(t, 0.02, 2.5) * 0.3 + sp(t) * 0.6;
-	};
-}, 81);
+	// dash: the thunder step: a crack as he goes, the air rushing past, sparks trailing, a thump
+	{
+		reseed(51);
+		const x = buf(0.9);
+		put(x, crack(0.45, { rate0: 2200, tau: 0.06, decay: 9, tear: 0.8 }), 0, 0.9);
+		put(x, sweep(0.9, (t) => 450 + 2600 * Math.exp(-t * 4), 1.0), 0, 0.8, (t) => Math.sin(Math.PI * Math.min(1, t / 0.65)));
+		put(x, SIZZLE(6.5, 8.0, 1.6, 1400), 0.02, 0.5, decayEnv(4, 0.01));
+		put(x, BOOM(...BOOMS[2], 1.0, 260), 0, 0.45, decayEnv(6, 0.004));
+		finish('dash', x, { drive: 2, rms: -15 });
+	}
 
-// strikes: a bolt hitting the ground close by: one or two splitting cracks, sizzling sparks, a short rumble (three)
-for (const [k, second, rumbleF, sd] of [[1, 0.045, 160, 91], [2, 0.07, 200, 92], [3, 0.03, 130, 93]]) {
-	render('strike' + k, 2.2, () => {
-		const hp = biquad('hp', 900, 0.7), hp2 = biquad('hp', 400, 0.7), lp = biquad('lp', rumbleF, 0.7), lp2 = biquad('lp', rumbleF * 0.6, 0.7);
-		const sp = crackler(t => 0.02 * Math.exp(-t * 7));
-		let brown = 0;
-		return t => {
-			let x = 0;
-			x += t < 0.04 ? hp(noise()) * Math.exp(-t * 120) * 2.2 : hp(0);
-			const c = t - second;
-			x += c >= 0 && c < 0.05 ? hp2(noise()) * Math.exp(-c * 90) * 1.5 : hp2(0);
-			brown = brown * 0.995 + noise() * 0.05;
-			const roll = 1 + 0.4 * Math.sin(TAU * 3.3 * t) * Math.exp(-t);
-			x += lp2(lp(brown)) * 4.5 * env(t, 0.03, 1.8) * roll;
-			return x + sp(t) * 0.8;
-		};
-	}, sd, false, 2.5);
-}
+	// blink: gone in a flash: sparks rushing in (reversed), a hard crack, a low thump, sparks fizzling out
+	{
+		reseed(61);
+		const at = 0.18, x = buf(1.0);
+		put(x, SIZZLE(3.5, 4.4, 1.6, 1500).reverse(), 0, 0.6, (t) => (t < at ? Math.pow(t / at, 2) : 0));
+		put(x, crack(0.5, { rate0: 2600, tau: 0.04, decay: 10, tear: 0.8 }), at, 1.0);
+		put(x, BOOM(...BOOMS[0], 0.8, 220), at, 0.6, decayEnv(5, 0.004));
+		put(x, SIZZLE(7.0, 8.5, 1.6, 1500), at + 0.02, 0.45, decayEnv(5, 0.01));
+		finish('blink', x, { drive: 3, rms: -15 });
+	}
 
-fs.rmSync(TMP, { recursive: true, force: true });
+	// hum: power gathering (the discharge, the spokes, the hush before he comes down): thunder grumbling up, the air starting
+	// to roar, sparks crawling and snapping thicker as it builds
+	{
+		reseed(41);
+		const L = 3.2, x = buf(L);
+		const swell = (p) => (t) => Math.pow(Math.min(1, t / 2.6), p) * (t > 2.9 ? Math.max(0, (L - t) / 0.3) : 1);
+		put(x, BOOM(...ROLLS[2], 0.8, 300), 0, 1.0, swell(1));
+		put(x, jet(L, 700, 0.6, 4), 0, 0.35, swell(1.5));
+		put(x, SIZZLE(2.0, 7.0, 1.3, 1200), 0, 0.6, swell(2));
+		put(x, snaps(L, (t) => 1 + 9 * Math.pow(t / L, 2), 1), 0, 0.18, swell(0.7));
+		finish('hum', x, { drive: 1.5, rms: -14 });
+	}
+
+	// orbs: a ball of lightning spat out: a spit crack, then a fizzing, roaring, fluttering ball (two)
+	for (const [k, sd, from] of [[1, 71, 14.0], [2, 72, 19.0]]) {
+		reseed(sd);
+		const L = 1.25, x = buf(L), fl = wander(L, 9); // an uneven flutter for the ball's loudness
+		const shape = (t) => Math.min(1, t / 0.05) * (t > 0.8 ? Math.max(0, (L - t) / 0.45) : 1);
+		const flutter = (t) => 0.45 + 0.55 * fl[Math.min(fl.length - 1, Math.round(t * SR))];
+		put(x, crack(0.25, { first: 0.8, rate0: 900, tau: 0.03, decay: 14, tear: 0.6 }), 0, 0.5);
+		put(x, clip('fire', from, from + 2, { hp: 900, lp: 14000, rate: 1.4 }), 0, 0.7, (t) => shape(t) * flutter(t));
+		put(x, BLAZE(from + 1, from + 3, 0.5, 2000), 0, 0.5, (t) => shape(t) * flutter(t));
+		finish('orb' + k, x, { rms: -14 });
+	}
+
+	// melt: a lightning rod giving way: a crack, a fierce sizzle fading, the metal sagging with a dull thump
+	{
+		reseed(81);
+		const x = buf(1.5);
+		put(x, crack(0.3, { first: 0.7, rate0: 1200, tau: 0.04, decay: 12, tear: 0.6 }), 0, 0.5);
+		put(x, clip('fire', 14.0, 16.5, { hp: 2500, lp: 14000, rate: 1.2 }), 0, 0.9, decayEnv(2.2, 0.01));
+		put(x, BOOM(...BOOMS[2], 0.7, 200), 0.05, 0.4, decayEnv(3, 0.02));
+		finish('melt', x, { drive: 2, rms: -17 });
+	}
+
+	fs.rmSync(TMP, { recursive: true, force: true });
+})().catch((e) => { console.error(e); process.exit(1); });

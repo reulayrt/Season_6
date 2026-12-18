@@ -298,6 +298,21 @@ public abstract class DragonBoss extends Monster {
 		recover = (int) (recoverTicks() / slow());
 	}
 
+	/** The hurt cry: at most one every {@link #HURT_CRY_GAP} + 0-{@link #HURT_CRY_JITTER} ticks, however fast the hits come. */
+	public static final int HURT_CRY_GAP = 80, HURT_CRY_JITTER = 40;
+	private int nextHurtCry;
+
+	/**
+	 * Vanilla cries out on every hit that gets past the half-second hurt cooldown, so a group (or one fast sword) kept a dragon
+	 * crying out twice a second; the hits still sound (the players' own attack sounds), the dragon only now and then.
+	 */
+	@Override
+	protected void playHurtSound(DamageSource src) {
+		if (tickCount < nextHurtCry) return;
+		nextHurtCry = tickCount + HURT_CRY_GAP + random.nextInt(HURT_CRY_JITTER);
+		super.playHurtSound(src);
+	}
+
 	@Override
 	protected void customServerAiStep(ServerLevel level) {
 		if (fight == null && !standalone) {
