@@ -1,0 +1,9 @@
+{
+  "values": [
+    "#minecraft:fire",
+    "#minecraft:campfires",
+    "minecraft:lava",
+    "minecraft:magma_block",
+    "dragons:dragon_fire"
+  ]
+}

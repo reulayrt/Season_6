@@ -1145,5 +1145,305 @@
         "attenuation_distance": 48
       }
     ]
+  },
+  "entity.fire_drake.ambient": {
+    "subtitle": "subtitles.dragons.fire_drake.ambient",
+    "sounds": [
+      {
+        "name": "dragons:entity/fire_drake/ambient1",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/fire_drake/ambient2",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/fire_drake/ambient3",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "entity.fire_drake.hurt": {
+    "subtitle": "subtitles.dragons.fire_drake.hurt",
+    "sounds": [
+      {
+        "name": "dragons:entity/fire_drake/hurt1",
+        "volume": 0.9,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/fire_drake/hurt2",
+        "volume": 0.9,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "entity.fire_drake.death": {
+    "subtitle": "subtitles.dragons.fire_drake.death",
+    "sounds": [
+      {
+        "name": "dragons:entity/fire_drake/death",
+        "volume": 1,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "entity.fire_drake.roar": {
+    "subtitle": "subtitles.dragons.fire_drake.roar",
+    "sounds": [
+      {
+        "name": "dragons:entity/fire_drake/roar1",
+        "volume": 1,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "dragons:entity/fire_drake/roar2",
+        "volume": 1,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "entity.fire_drake.bite": {
+    "subtitle": "subtitles.dragons.fire_drake.bite",
+    "sounds": [
+      {
+        "name": "dragons:entity/fire_drake/bite1",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/fire_drake/bite2",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "entity.young_vorgrath.ambient": {
+    "subtitle": "subtitles.dragons.young_vorgrath.ambient",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_vorgrath/ambient1",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_vorgrath/ambient2",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_vorgrath/ambient3",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "entity.young_vorgrath.hurt": {
+    "subtitle": "subtitles.dragons.young_vorgrath.hurt",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_vorgrath/hurt1",
+        "volume": 0.9,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_vorgrath/hurt2",
+        "volume": 0.9,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "entity.young_vorgrath.death": {
+    "subtitle": "subtitles.dragons.young_vorgrath.death",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_vorgrath/death",
+        "volume": 1,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "entity.young_vorgrath.roar": {
+    "subtitle": "subtitles.dragons.young_vorgrath.roar",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_vorgrath/roar1",
+        "volume": 1,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "dragons:entity/young_vorgrath/roar2",
+        "volume": 1,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "entity.young_vorgrath.bite": {
+    "subtitle": "subtitles.dragons.young_vorgrath.bite",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_vorgrath/bite1",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_vorgrath/bite2",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "entity.young_glacius.ambient": {
+    "subtitle": "subtitles.dragons.young_glacius.ambient",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_glacius/ambient1",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_glacius/ambient2",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_glacius/ambient3",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "entity.young_glacius.hurt": {
+    "subtitle": "subtitles.dragons.young_glacius.hurt",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_glacius/hurt1",
+        "volume": 0.9,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_glacius/hurt2",
+        "volume": 0.9,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "entity.young_glacius.death": {
+    "subtitle": "subtitles.dragons.young_glacius.death",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_glacius/death",
+        "volume": 1,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "entity.young_glacius.roar": {
+    "subtitle": "subtitles.dragons.young_glacius.roar",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_glacius/roar1",
+        "volume": 1,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "dragons:entity/young_glacius/roar2",
+        "volume": 1,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "entity.young_glacius.bite": {
+    "subtitle": "subtitles.dragons.young_glacius.bite",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_glacius/bite1",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_glacius/bite2",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "entity.young_mythrax.ambient": {
+    "subtitle": "subtitles.dragons.young_mythrax.ambient",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_mythrax/ambient1",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_mythrax/ambient2",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_mythrax/ambient3",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "entity.young_mythrax.hurt": {
+    "subtitle": "subtitles.dragons.young_mythrax.hurt",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_mythrax/hurt1",
+        "volume": 0.9,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_mythrax/hurt2",
+        "volume": 0.9,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "entity.young_mythrax.death": {
+    "subtitle": "subtitles.dragons.young_mythrax.death",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_mythrax/death",
+        "volume": 1,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "entity.young_mythrax.roar": {
+    "subtitle": "subtitles.dragons.young_mythrax.roar",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_mythrax/roar1",
+        "volume": 1,
+        "attenuation_distance": 32
+      },
+      {
+        "name": "dragons:entity/young_mythrax/roar2",
+        "volume": 1,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "entity.young_mythrax.bite": {
+    "subtitle": "subtitles.dragons.young_mythrax.bite",
+    "sounds": [
+      {
+        "name": "dragons:entity/young_mythrax/bite1",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      },
+      {
+        "name": "dragons:entity/young_mythrax/bite2",
+        "volume": 0.8,
+        "attenuation_distance": 20
+      }
+    ]
   }
 }

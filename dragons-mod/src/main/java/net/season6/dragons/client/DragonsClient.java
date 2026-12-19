@@ -15,7 +15,11 @@ import net.season6.dragons.net.ChannelPayload;
 import net.season6.dragons.net.FireRingPayload;
 import net.season6.dragons.net.MusicPayload;
 import net.season6.dragons.net.OrbPayload;
+import net.season6.dragons.net.PetScreenPayload;
 import net.season6.dragons.net.ShotPayload;
+import net.season6.dragons.pet.PetKind;
+import net.season6.dragons.pet.Pets;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
 
 public final class DragonsClient implements ClientModInitializer {
 	@Override
@@ -23,6 +27,9 @@ public final class DragonsClient implements ClientModInitializer {
 		EntityRendererRegistry.register(Dragons.GLACIUS, ctx -> new DragonRenderer(ctx, DragonKind.GLACIUS, Glacius::animation));
 		EntityRendererRegistry.register(Dragons.VORGRATH, ctx -> new DragonRenderer(ctx, DragonKind.VORGRATH, Vorgrath::animation));
 		EntityRendererRegistry.register(Dragons.MYTHRAX, ctx -> new DragonRenderer(ctx, DragonKind.MYTHRAX, Mythrax::animation));
+		for (PetKind k : PetKind.values()) EntityRendererRegistry.register(k.type(), ctx -> new PetRenderer(ctx, k));
+		BlockEntityRenderers.register(Pets.EGG_BE, PetEggRenderer::new);
+		ClientPlayNetworking.registerGlobalReceiver(PetScreenPayload.TYPE, (payload, context) -> PetScreen.receive(payload));
 		FrostParticles.register();
 		StormParticles.register();
 		FireParticles.register();

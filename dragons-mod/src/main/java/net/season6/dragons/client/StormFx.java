@@ -20,6 +20,8 @@ import net.season6.dragons.Dragons;
 import net.season6.dragons.arena.StormArena;
 import net.season6.dragons.boss.Mythrax;
 import net.season6.dragons.net.BoltPayload;
+import net.season6.dragons.pet.DragonPet;
+import net.season6.dragons.pet.PetKind;
 
 /**
  * The storm round Mythrax, on each client. In his arena it rains hard ({@code mixin.client.LevelRainMixin} reports
@@ -33,6 +35,7 @@ public final class StormFx {
 	/** Blocks of distance thunder travels a tick (about the speed of sound). */
 	private static final double SOUND_SPEED = 17.0;
 	private static float rain, rainPrev;
+	private static int petOwner = -1;
 	private static int owner = -1, nextAmbient = 40, lastFlash = -100, lastPhaseT = -1;
 	private static final Map<Integer, LoopSound> CRACKLE = new HashMap<>();
 
@@ -53,6 +56,14 @@ public final class StormFx {
 		return m.getId() == owner;
 	}
 
+	/**
+	 * With no Mythrax boss near, the young Mythrax nearest the player draws the bolts instead (its lightning bites,
+	 * breath and strikes).
+	 */
+	public static boolean petOwner(DragonPet p) {
+		return p.getId() == petOwner;
+	}
+
 	public static boolean inArena(ClientLevel level) {
 		return level != null && level.dimension().equals(DragonKind.MYTHRAX.arena());
 	}
@@ -63,6 +74,7 @@ public final class StormFx {
 		if (level == null || mc.player == null) {
 			rain = rainPrev = 0.0F;
 			owner = -1;
+			petOwner = -1;
 			THUNDER.clear();
 			return;
 		}
@@ -78,6 +90,17 @@ public final class StormFx {
 			}
 		}
 		owner = m == null ? -1 : m.getId();
+		petOwner = -1;
+		if (m == null && Bolts.active()) {
+			double near = Double.MAX_VALUE;
+			for (DragonPet p : level.getEntitiesOfClass(DragonPet.class, mc.player.getBoundingBox().inflate(160.0), p -> p.kind == PetKind.MYTHRAX)) {
+				double d = p.distanceToSqr(mc.player);
+				if (d < near) {
+					near = d;
+					petOwner = p.getId();
+				}
+			}
+		}
 		boolean arena = inArena(level);
 		float target;
 		if (!arena) target = 0.0F;
@@ -150,7 +173,7 @@ public final class StormFx {
 			flash(mc.level, 3);
 			if (!mc.options.hideLightningFlash().get()) CameraShake.flash(0.55F * fade(dist, 140), 0xFFF4B8);
 			if (dist < 120) CameraShake.shake(0.9F * fade(dist, 120));
-		} else if (style == BoltPayload.STRIKE && dist < 100 && clock - lastFlash > 18) {
+		} else if (style == BoltPayload.STRIKE && dist < 100 && clock - lastFlash > 18 && inArena(mc.level)) {
 			flash(mc.level, 2);
 		}
 	}

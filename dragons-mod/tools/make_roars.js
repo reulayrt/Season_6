@@ -1,4 +1,4 @@
-// Builds the dragons' voices (dragons 1.8.0, howling chamber version 1.9.0, Mythrax 1.10.0, his new voice + calmer hurt sounds 1.11.0): roars, deep rumbles, Glacius' frost shriek, growls, hurt and death sounds,
+// Builds the dragons' voices (dragons 1.8.0, howling chamber version 1.9.0, Mythrax 1.10.0, his new voice + calmer hurt sounds 1.11.0, the pets 1.12.0): roars, deep rumbles, Glacius' frost shriek, growls, hurt and death sounds, and the hatchlings' (Fire Drake, young Glacius / Vorgrath / Mythrax: short and dry, no chamber),
 // from public-domain animal and thunder recordings (credits in assets/dragons/CREDITS.txt). Nothing here is a Minecraft sound.
 // The reverb rooms' noise comes from audio.rng since 1.11.0 (the generator before it fell into short cycles: its noise
 // was a comb of tones, ~9 dB over the rest, mostly high). Glacius' and Vorgrath's files, apart from Glacius' hurt*, were
@@ -78,6 +78,9 @@ const BOOM = { hp: 30, lp: 420, fadeIn: 0.04, fadeOut: 0.9 }; // thunder: the bo
 const short = (preset, o) => ({ ...preset, echo: preset.echo.slice(0, 2), ...o });
 
 const WAIL = { hp: 380, lp: 9000, sheen: 0.3 }; // a slowed bugle: rumble and lake hiss cut, shimmer on top
+// the hatchlings: little room (a few close reflections), no echoes, a short tail
+const PET = { room: 'near', wet: 0.22, tail: 0.35, fadeLast: 0.3, echo: [] };
+const pet = (o) => ({ ...PET, ...o });
 const SOUNDS = {
 	// roar(): her roar, the wail leading
 	'glacius/roar1': ice({ tail: 4.6, layers: [L('wailA', { ...WAIL, rate: 0.55 }), L('roarA1', { rate: 0.9, gain: 0.5, sub: 0.25, lp: 7000 }), L('chorus1', { fadeOut: 0.8, rate: 0.8, hp: 250, gain: 0.32, at: 0.35, fadeIn: 0.5 })] }),
@@ -145,6 +148,54 @@ const SOUNDS = {
 	'vorgrath/death': fire({ wet: 0.95, tail: 5.5, fadeLast: 4.0, grit: 1.8, layers: [
 		L('roarB', { rate: 0.64, tempo: 1.45, sub: 0.5 }), L('gator3', { rate: 0.5, tempo: 1.3, lp: 380, gain: 0.55, at: 2.2 }),
 		L('chorus5', { fadeOut: 0.8, rate: 0.45, tempo: 1.4, hp: 80, lp: 1600, gain: 0.45, at: 0.8, fadeIn: 0.8 })] }),
+
+	// --- the hatchlings (dragons 1.12.0): the same animals sped up (a smaller creature, higher), short, nearly dry (a
+	// pet follows you about: no arena chamber, no echoes). ambient 1-3, hurt 1-2, death, roar 1-2 (hatching, level up,
+	// its big moves), bite 1-2.
+	// fire drake: a young, scrappy fire dragon: snarls and barks with a little rasp
+	'fire_drake/ambient1': pet({ grit: 1.3, layers: [L('growl1', { rate: 1.45, lp: 9000 })] }),
+	'fire_drake/ambient2': pet({ grit: 1.3, layers: [L('growl3', { rate: 1.5, lp: 9000 })] }),
+	'fire_drake/ambient3': pet({ grit: 1.3, layers: [L('lionBark2', { rate: 1.45, gain: 0.8 }), L('growl2', { rate: 1.55, gain: 0.5, at: 0.3 })] }),
+	'fire_drake/hurt1': pet({ grit: 1.3, layers: [L('snarlC', { rate: 1.4 })] }),
+	'fire_drake/hurt2': pet({ grit: 1.3, layers: [L('lionBark', { rate: 1.4 })] }),
+	'fire_drake/death': pet({ grit: 1.3, tail: 0.8, fadeLast: 1.0, layers: [L('roarB1', { rate: 1.2, tempo: 1.15 }), L('growl4', { rate: 1.3, gain: 0.5, at: 1.6 })] }),
+	'fire_drake/roar1': pet({ grit: 1.4, layers: [L('roarA1', { rate: 1.3, sub: 0.15 }), L('lionBark2', { rate: 1.35, gain: 0.45 })] }),
+	'fire_drake/roar2': pet({ grit: 1.4, layers: [L('lion2', { rate: 1.3, sub: 0.15 }), L('roarC', { rate: 1.35, gain: 0.45, at: 0.1 })] }),
+	'fire_drake/bite1': pet({ grit: 1.3, tail: 0.2, layers: [L('snarlA', { rate: 1.6 })] }),
+	'fire_drake/bite2': pet({ grit: 1.3, tail: 0.2, layers: [L('snarlB', { rate: 1.55 })] }),
+	// young Vorgrath: lower and rougher than a drake, a growl of the crater in it
+	'young_vorgrath/ambient1': pet({ grit: 2.0, layers: [L('growl1', { rate: 1.2, sub: 0.15 })] }),
+	'young_vorgrath/ambient2': pet({ grit: 2.0, layers: [L('growl3', { rate: 1.22, sub: 0.15 })] }),
+	'young_vorgrath/ambient3': pet({ grit: 2.0, layers: [L('grunt1', { rate: 1.25, sub: 0.15 }), L('growl2', { rate: 1.3, gain: 0.45, at: 0.35 })] }),
+	'young_vorgrath/hurt1': pet({ grit: 2.0, layers: [L('grunt2', { rate: 1.2, sub: 0.15 })] }),
+	'young_vorgrath/hurt2': pet({ grit: 2.0, layers: [L('snarlC', { rate: 1.15, sub: 0.15 })] }),
+	'young_vorgrath/death': pet({ grit: 2.0, tail: 0.8, fadeLast: 1.0, layers: [L('roarB1', { rate: 1.02, tempo: 1.2, sub: 0.2 }), L('gator1', { rate: 1.0, lp: 600, gain: 0.45, at: 1.4 })] }),
+	'young_vorgrath/roar1': pet({ grit: 2.0, layers: [L('roarB1', { rate: 1.08, tempo: 1.1, sub: 0.25 }), L('gator2', { rate: 1.1, lp: 600, gain: 0.35 })] }),
+	'young_vorgrath/roar2': pet({ grit: 2.0, layers: [L('lion2', { rate: 1.05, sub: 0.25 }), L('roarA2', { rate: 1.1, gain: 0.45, at: 0.2 })] }),
+	'young_vorgrath/bite1': pet({ grit: 2.0, tail: 0.2, layers: [L('snarlA', { rate: 1.35, sub: 0.1 })] }),
+	'young_vorgrath/bite2': pet({ grit: 2.0, tail: 0.2, layers: [L('snarlC', { rate: 1.3, sub: 0.1 })] }),
+	// young Glacius: high and keening like her: elk squeals as chirps, a little wail in the roar, frost shimmer
+	'young_glacius/ambient1': pet({ layers: [L('squealA', { ...WAIL, rate: 1.0, sheen: 0.2 })] }),
+	'young_glacius/ambient2': pet({ layers: [L('squealB', { ...WAIL, rate: 1.06, sheen: 0.2 })] }),
+	'young_glacius/ambient3': pet({ layers: [L('growl2', { rate: 1.5, hp: 160, sheen: 0.2, gain: 0.6 }), L('squealA', { ...WAIL, rate: 0.95, gain: 0.7, at: 0.2 })] }),
+	'young_glacius/hurt1': pet({ layers: [L('snarlB', { rate: 1.35, sheen: 0.15 }), L('squealA', { ...WAIL, rate: 1.0, gain: 0.3 })] }),
+	'young_glacius/hurt2': pet({ layers: [L('lionBark', { rate: 1.35, sheen: 0.15 }), L('squealB', { ...WAIL, rate: 1.0, gain: 0.25, at: 0.05 })] }),
+	'young_glacius/death': pet({ tail: 0.9, fadeLast: 1.1, layers: [L('wailB', { ...WAIL, rate: 0.8, tempo: 1.2 }), L('roarB1', { rate: 1.25, tempo: 1.25, gain: 0.4 })] }),
+	'young_glacius/roar1': pet({ layers: [L('wailA', { ...WAIL, rate: 0.85, tempo: 1.25 }), L('roarA1', { rate: 1.3, gain: 0.45, lp: 7000 })] }),
+	'young_glacius/roar2': pet({ layers: [L('bugle', { ...WAIL, rate: 0.9, tempo: 1.3 }), L('lion1', { rate: 1.25, gain: 0.45, lp: 7000 })] }),
+	'young_glacius/bite1': pet({ tail: 0.2, layers: [L('snarlA', { rate: 1.6, sheen: 0.15 })] }),
+	'young_glacius/bite2': pet({ tail: 0.2, layers: [L('snarlB', { rate: 1.55, sheen: 0.15 })] }),
+	// young Mythrax: quick and sharp: a snarl with a hoarse eagle squawk, a far rumble of thunder in the roar
+	'young_mythrax/ambient1': pet({ grit: 1.2, layers: [L('screech1', { ...SCREECH, rate: 0.72, gain: 0.7 })] }),
+	'young_mythrax/ambient2': pet({ grit: 1.2, layers: [L('growl2', { rate: 1.4 }), L('screech3', { ...SCREECH, rate: 0.75, gain: 0.35, at: 0.2 })] }),
+	'young_mythrax/ambient3': pet({ grit: 1.2, layers: [L('screech4', { ...SCREECH, rate: 0.68, gain: 0.7 })] }),
+	'young_mythrax/hurt1': pet({ grit: 1.2, layers: [L('snarlC', { rate: 1.4 }), L('screech2', { ...SCREECH, rate: 0.8, gain: 0.3 })] }),
+	'young_mythrax/hurt2': pet({ grit: 1.2, layers: [L('lionBark2', { rate: 1.4 }), L('screech1', { ...SCREECH, rate: 0.8, gain: 0.25 })] }),
+	'young_mythrax/death': pet({ grit: 1.2, tail: 0.8, fadeLast: 1.1, layers: [L('roarB1', { rate: 1.15, tempo: 1.2 }), L('screech1', { ...SCREECH, rate: 0.55, gain: 0.4, at: 0.6 }), L('boomC', { ...BOOM, rate: 1.0, gain: 0.3, at: 1.0 })] }),
+	'young_mythrax/roar1': pet({ grit: 1.3, layers: [L('roarA1', { rate: 1.25, sub: 0.1 }), L('screech1', { ...SCREECH, rate: 0.6, gain: 0.4, at: 0.15 }), L('boomC', { ...BOOM, rate: 1.0, gain: 0.35, at: 0.5 })] }),
+	'young_mythrax/roar2': pet({ grit: 1.3, layers: [L('roarC', { rate: 1.25, sub: 0.1 }), L('screech4', { ...SCREECH, rate: 0.62, gain: 0.4, at: 0.2 }), L('boomB', { ...BOOM, rate: 1.0, gain: 0.35, at: 0.45 })] }),
+	'young_mythrax/bite1': pet({ grit: 1.2, tail: 0.2, layers: [L('snarlA', { rate: 1.65 })] }),
+	'young_mythrax/bite2': pet({ grit: 1.2, tail: 0.2, layers: [L('snarlB', { rate: 1.6 })] }),
 };
 
 /** Every cut is brought to this active level before its layer's gain, so gains mean the same for every source. */

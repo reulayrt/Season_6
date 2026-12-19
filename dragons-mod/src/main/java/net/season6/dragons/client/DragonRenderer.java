@@ -55,7 +55,8 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 	private static final double FROST_JET_MAX = 30.0, COC_UP = 2.2, COC_F = 7.2, COC_U = 3.7, COC_S = 4.7;
 	private static final Crystal[] CRYSTALS = crystals(128);
 
-	private final Identifier texture, glow, glow2, jet, core, crystal, frostCore, auroraTex, boltTex, orbTex;
+	private final Identifier texture, glow, glow2, jet, core, crystal, frostCore, auroraTex, orbTex;
+	private static final Identifier BOLT_TEX = Dragons.id("textures/entity/mythrax/bolt.png");
 	private final boolean frost, storm;
 	private final IntFunction<String> actions;
 
@@ -74,7 +75,6 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		frostCore = Dragons.id("textures/entity/glacius/frost_core.png");
 		auroraTex = Dragons.id("textures/entity/glacius/aurora.png");
 		storm = kind == DragonKind.MYTHRAX;
-		boltTex = Dragons.id("textures/entity/mythrax/bolt.png");
 		orbTex = Dragons.id("textures/entity/mythrax/orb.png");
 		addLayer(new Glow(this));
 	}
@@ -223,8 +223,8 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 	 * translucent ribbon read as a dull khaki tube). Photon draws that layer plain white, so with a shader pack it falls
 	 * back to the textured emissive ribbon (the colour in bolt.png).
 	 */
-	private net.minecraft.client.renderer.rendertype.RenderType boltType(boolean shaders) {
-		return shaders ? RenderTypes.entityTranslucentEmissive(boltTex) : RenderTypes.lightning();
+	private static net.minecraft.client.renderer.rendertype.RenderType boltType(boolean shaders) {
+		return shaders ? RenderTypes.entityTranslucentEmissive(BOLT_TEX) : RenderTypes.lightning();
 	}
 
 	/**
@@ -313,8 +313,12 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 
 	/** Every bolt in the air (world positions, drawn relative to this dragon). */
 	private void submitBolts(DragonRenderState s, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
-		Vec3 base = new Vec3(s.x, s.y, s.z), cam = camera.pos.subtract(base);
-		java.util.List<Bolts.Line> lines = s.bolts;
+		submitBolts(s.bolts, new Vec3(s.x, s.y, s.z), pose, collector, camera);
+	}
+
+	/** Draws bolts (world positions) relative to an entity at {@code base}; also used by a young Mythrax when no boss draws them. */
+	public static void submitBolts(java.util.List<Bolts.Line> lines, Vec3 base, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+		Vec3 cam = camera.pos.subtract(base);
 		boolean shaders = SoftLayer.shaderPack();
 		collector.submitCustomGeometry(pose, boltType(shaders), (p, vc) -> {
 			for (Bolts.Line l : lines) {

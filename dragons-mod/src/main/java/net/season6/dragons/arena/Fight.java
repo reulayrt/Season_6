@@ -38,6 +38,7 @@ import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 import net.season6.dragons.DragonKind;
 import net.season6.dragons.Dragons;
+import net.season6.dragons.pet.PetRewards;
 import net.season6.dragons.boss.DragonBoss;
 import net.season6.dragons.net.MusicPayload;
 
@@ -425,13 +426,12 @@ public class Fight {
 			MusicPayload.stop(p);
 			title(p, Component.translatable("dragons.victory.title").withStyle(ChatFormatting.GOLD),
 					Component.translatable("dragons.victory.subtitle", kind.bossName()).withStyle(ChatFormatting.YELLOW), 10, 80, 30);
-			ItemStack egg = new ItemStack(kind.egg());
-			if (!p.getInventory().add(egg)) p.drop(egg, false);
-			p.sendSystemMessage(Component.translatable("dragons.victory.egg", kind.bossName()).withStyle(ChatFormatting.LIGHT_PURPLE));
 			if (adv != null) {
 				AdvancementProgress pr = p.getAdvancements().getOrStartProgress(adv);
 				for (String c : pr.getRemainingCriteria()) p.getAdvancements().award(adv, c);
 			}
+			// an egg each (a drake, or by luck the boss's legendary), plus the guaranteed legendary once every boss is beaten
+			PetRewards.bossKill(p, kind);
 			arena.playSound(null, p.blockPosition(), SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.PLAYERS, 1.0F, 1.0F);
 		}
 		downed.clear();

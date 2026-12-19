@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "dragons:item/drake_egg",
+    "layer1": "dragons:item/drake_egg_spots"
+  }
+}

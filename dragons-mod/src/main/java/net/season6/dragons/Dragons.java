@@ -56,12 +56,13 @@ import net.season6.dragons.boss.DragonBoss;
 import net.season6.dragons.boss.Glacius;
 import net.season6.dragons.boss.Mythrax;
 import net.season6.dragons.boss.Vorgrath;
-import net.season6.dragons.item.DragonEggItem;
 import net.season6.dragons.net.BoltPayload;
 import net.season6.dragons.net.FireRingPayload;
 import net.season6.dragons.net.OrbPayload;
 import net.season6.dragons.net.ChannelPayload;
 import net.season6.dragons.net.ShotPayload;
+import net.season6.dragons.pet.PetKind;
+import net.season6.dragons.pet.Pets;
 import net.season6.dragons.net.MusicPayload;
 import net.season6.dragons.world.LairMaps;
 import net.season6.dragons.world.LairRegistry;
@@ -161,7 +162,6 @@ public class Dragons implements ModInitializer {
 				FabricEntityType.Builder.createMob(Glacius::new, MobCategory.MONSTER, mob -> mob.defaultAttributes(DragonBoss::bossAttributes))
 						.sized(4.0F, 4.5F).eyeHeight(4.0F).clientTrackingRange(16).updateInterval(1).build(glaciusKey));
 		DragonKind.GLACIUS.type = GLACIUS;
-		DragonKind.GLACIUS.egg = registerEgg(DragonKind.GLACIUS);
 		registerSpawnEgg(DragonKind.GLACIUS, GLACIUS);
 
 		ResourceKey<EntityType<?>> vorgrathKey = ResourceKey.create(Registries.ENTITY_TYPE, id("vorgrath"));
@@ -169,7 +169,6 @@ public class Dragons implements ModInitializer {
 				FabricEntityType.Builder.createMob(Vorgrath::new, MobCategory.MONSTER, mob -> mob.defaultAttributes(DragonBoss::bossAttributes))
 						.sized(4.2F, 4.5F).eyeHeight(4.0F).fireImmune().clientTrackingRange(16).updateInterval(1).build(vorgrathKey));
 		DragonKind.VORGRATH.type = VORGRATH;
-		DragonKind.VORGRATH.egg = registerEgg(DragonKind.VORGRATH);
 		registerSpawnEgg(DragonKind.VORGRATH, VORGRATH);
 
 		ResourceKey<EntityType<?>> mythraxKey = ResourceKey.create(Registries.ENTITY_TYPE, id("mythrax"));
@@ -177,7 +176,6 @@ public class Dragons implements ModInitializer {
 				FabricEntityType.Builder.createMob(Mythrax::new, MobCategory.MONSTER, mob -> mob.defaultAttributes(Mythrax::attributes))
 						.sized(3.8F, 4.2F).eyeHeight(3.8F).clientTrackingRange(16).updateInterval(1).build(mythraxKey));
 		DragonKind.MYTHRAX.type = MYTHRAX;
-		DragonKind.MYTHRAX.egg = registerEgg(DragonKind.MYTHRAX);
 		registerSpawnEgg(DragonKind.MYTHRAX, MYTHRAX);
 
 		GLACIUS_ROAR = sound("entity.glacius.roar");
@@ -236,6 +234,10 @@ public class Dragons implements ModInitializer {
 		MYTHRAX_ORB = sound("entity.mythrax.orb");
 		MYTHRAX_MELT = sound("entity.mythrax.melt");
 
+		// dragon pets: hatchlings, eggs, the skill tree; the boss eggs are their legendary eggs
+		Pets.init();
+		for (DragonKind k : DragonKind.values()) k.egg = PetKind.of(k).egg();
+
 		LairRegistry.init();
 		PayloadTypeRegistry.clientboundPlay().register(MusicPayload.TYPE, MusicPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(FireRingPayload.TYPE, FireRingPayload.CODEC);
@@ -285,21 +287,13 @@ public class Dragons implements ModInitializer {
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.OP_BLOCKS).register(output -> output.accept(item));
 	}
 
-	private static Item registerEgg(DragonKind kind) {
-		ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id(kind.id + "_egg"));
-		Item egg = Registry.register(BuiltInRegistries.ITEM, key, new DragonEggItem(kind,
-				new Item.Properties().setId(key).stacksTo(1).rarity(Rarity.EPIC).fireResistant()));
-		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.COMBAT).register(output -> output.accept(egg));
-		return egg;
-	}
-
 	private static void registerSpawnEgg(DragonKind kind, EntityType<? extends DragonBoss> type) {
 		ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id(kind.id + "_spawn_egg"));
 		Item spawn = Registry.register(BuiltInRegistries.ITEM, key, new SpawnEggItem(new Item.Properties().setId(key).spawnEgg(type)));
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.SPAWN_EGGS).register(output -> output.accept(spawn));
 	}
 
-	private static SoundEvent sound(String path) {
+	public static SoundEvent sound(String path) {
 		Identifier id = id(path);
 		return Registry.register(BuiltInRegistries.SOUND_EVENT, id, SoundEvent.createVariableRangeEvent(id));
 	}

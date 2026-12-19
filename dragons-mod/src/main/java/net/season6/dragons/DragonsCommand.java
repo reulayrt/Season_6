@@ -24,6 +24,13 @@ import net.season6.dragons.arena.Fight;
 import net.season6.dragons.arena.Fights;
 import net.season6.dragons.block.FogGateBlock;
 import net.season6.dragons.boss.DragonBoss;
+import net.season6.dragons.pet.DragonPet;
+import net.season6.dragons.pet.EggData;
+import net.season6.dragons.pet.Genes;
+import net.season6.dragons.pet.PetEggBlockEntity;
+import net.season6.dragons.pet.PetEggItem;
+import net.season6.dragons.pet.PetKind;
+import net.season6.dragons.pet.PetRewards;
 
 /**
  * Ops: {@code /dragons summon <dragon> [players]} (a boss right here, no arena, fights nearby survival players),
@@ -47,6 +54,19 @@ final class DragonsCommand {
 							return SharedSuggestionProvider.suggest(boss == null ? java.util.List.<String>of() : boss.moveNames(), b);
 						})
 						.executes(DragonsCommand::act)))
+				.then(Commands.literal("pet")
+						.then(Commands.literal("egg").then(petArg().executes(DragonsCommand::petEgg)))
+						.then(Commands.literal("hatch").then(petArg().executes(DragonsCommand::petHatch)))
+						.then(Commands.literal("xp").then(Commands.argument("amount", IntegerArgumentType.integer(1, 1000000)).executes(DragonsCommand::petXp)))
+						.then(Commands.literal("move").then(Commands.argument("move", StringArgumentType.word())
+								.suggests((ctx, b) -> SharedSuggestionProvider.suggest(DragonPet.moveIds(), b)).executes(DragonsCommand::petMove)))
+						.then(Commands.literal("warm").then(Commands.argument("percent", IntegerArgumentType.integer(0, 100)).executes(DragonsCommand::petWarm)))
+						.then(Commands.literal("reward").then(kindArg().executes(ctx -> {
+							DragonKind k = kind(ctx);
+							if (k == null) return 0;
+							PetRewards.bossKill(ctx.getSource().getPlayerOrException(), k);
+							return 1;
+						}))))
 				.then(Commands.literal("fights").executes(DragonsCommand::fights))
 				.then(Commands.literal("end").executes(ctx -> {
 					int n = 0;
@@ -63,6 +83,101 @@ final class DragonsCommand {
 	private static com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, String> kindArg() {
 		return Commands.argument("dragon", StringArgumentType.word())
 				.suggests((ctx, b) -> SharedSuggestionProvider.suggest(Arrays.stream(DragonKind.values()).map(k -> k.id), b));
+	}
+
+	private static com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, String> petArg() {
+		return Commands.argument("kind", StringArgumentType.word())
+				.suggests((ctx, b) -> SharedSuggestionProvider.suggest(Arrays.stream(PetKind.values()).map(k -> k.id), b));
+	}
+
+	private static PetKind petKind(CommandContext<CommandSourceStack> ctx) {
+		String id = StringArgumentType.getString(ctx, "kind");
+		for (PetKind k : PetKind.values()) if (k.id.equals(id) || k.eggId.equals(id)) return k;
+		return null;
+	}
+
+	/** An egg of that kind with fresh genes (a drake's look and stats at random, a legendary's perfect). */
+	private static int petEgg(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+		PetKind k = petKind(ctx);
+		if (k == null) return 0;
+		ServerPlayer p = ctx.getSource().getPlayerOrException();
+		EggData d = EggData.fresh(k, null, p.getRandom());
+		p.getInventory().placeItemBackInInventory(PetEggItem.stack(d));
+		ctx.getSource().sendSuccess(() -> Component.literal("Gave a " + k.eggId + " (" + Genes.grade(d.genes().overall()) + ")"), true);
+		return 1;
+	}
+
+	/** A hatchling of that kind right here, bonded to you. */
+	private static int petHatch(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+		PetKind k = petKind(ctx);
+		if (k == null) return 0;
+		ServerPlayer p = ctx.getSource().getPlayerOrException();
+		Vec3 at = p.position().add(p.getLookAngle().multiply(1, 0, 1).normalize().scale(3));
+		DragonPet pet = DragonPet.hatch(p.level(), BlockPos.containing(at.x, p.getY(), at.z), EggData.fresh(k, null, p.getRandom()), p.getUUID());
+		if (pet == null) return 0;
+		ctx.getSource().sendSuccess(() -> Component.literal("Hatched a " + k.id + " (" + Genes.grade(pet.genes().overall()) + ")"), true);
+		return 1;
+	}
+
+	/** Your nearest dragon (24 blocks), or any dragon there. */
+	private static DragonPet nearestPet(ServerPlayer p) {
+		DragonPet best = null;
+		double bd = Double.MAX_VALUE;
+		for (DragonPet d : p.level().getEntitiesOfClass(DragonPet.class, p.getBoundingBox().inflate(24), DragonPet::isAlive)) {
+			double dist = d.distanceToSqr(p) - (d.isOwnedBy(p) ? 1.0E6 : 0.0);
+			if (dist < bd) {
+				bd = dist;
+				best = d;
+			}
+		}
+		return best;
+	}
+
+	private static int petXp(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+		DragonPet pet = nearestPet(ctx.getSource().getPlayerOrException());
+		if (pet == null) return 0;
+		pet.addXp(IntegerArgumentType.getInteger(ctx, "amount"));
+		ctx.getSource().sendSuccess(() -> Component.literal(pet.kind.id + " now level " + pet.petLevel() + " (" + pet.xp() + " xp)"), true);
+		return 1;
+	}
+
+	/** Your nearest dragon plays a move now against the nearest other creature within 24 blocks. */
+	private static int petMove(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+		ServerPlayer p = ctx.getSource().getPlayerOrException();
+		DragonPet pet = nearestPet(p);
+		if (pet == null) return 0;
+		net.minecraft.world.entity.LivingEntity t = null;
+		double bd = Double.MAX_VALUE;
+		for (net.minecraft.world.entity.LivingEntity e : p.level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, pet.getBoundingBox().inflate(24),
+				e -> e != pet && !(e instanceof ServerPlayer) && !(e instanceof DragonPet) && e.isAlive())) {
+			double d = e.distanceToSqr(pet);
+			if (d < bd) {
+				bd = d;
+				t = e;
+			}
+		}
+		if (t == null) {
+			ctx.getSource().sendFailure(Component.literal("Nothing to aim at within 24 blocks"));
+			return 0;
+		}
+		pet.setTarget(t);
+		boolean ok = pet.playMove(StringArgumentType.getString(ctx, "move"), t);
+		return ok ? 1 : 0;
+	}
+
+	/** The egg you look at (or stand next to) is this far along. */
+	private static int petWarm(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+		ServerPlayer p = ctx.getSource().getPlayerOrException();
+		float f = IntegerArgumentType.getInteger(ctx, "percent") / 100.0F;
+		int n = 0;
+		for (BlockPos q : BlockPos.betweenClosed(p.blockPosition().offset(-6, -3, -6), p.blockPosition().offset(6, 3, 6)))
+			if (p.level().getBlockEntity(q) instanceof PetEggBlockEntity egg) {
+				egg.setProgress(f);
+				n++;
+			}
+		int count = n;
+		ctx.getSource().sendSuccess(() -> Component.literal(count + " egg(s) set to " + Math.round(f * 100) + "%"), true);
+		return n;
 	}
 
 	private static DragonKind kind(CommandContext<CommandSourceStack> ctx) {

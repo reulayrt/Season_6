@@ -48,6 +48,135 @@ for (const dragon of [require('./glacius'), require('./vorgrath'), require('./my
 	}
 }
 
+// ---- fire drake (the common hatchling): its model, one texture per tinted layer, and previews in sample colours
+{
+	const drake = require('./drake');
+	const m = drake.geometry();
+	const tex = m.pack();
+	const dir = path.join(ASSETS, 'textures/entity/fire_drake');
+	const layers = {};
+	const L = (name, file) => { layers[file] = m.paint(drake.layer(name)).tex; image(path.join(dir, file + '.png'), layers[file]); };
+	L('body', 'body');
+	for (const p of drake.PATTERNS) L('mark:' + p, 'mark_' + p);
+	L('horn', 'horn');
+	L('detail', 'detail');
+	L('eyes', 'eyes');
+	L('ember', 'ember');
+	json(path.join(ASSETS, 'geo/fire_drake.json'), m.toJson());
+	console.log('fire_drake: ' + m.bones.length + ' bones, ' + m.bones.reduce((n, b) => n + b.cubes.length, 0) + ' cubes, texture ' + tex.width + 'x' + tex.height + ' (used ' + tex.used + '), ' + Object.keys(layers).length + ' layers');
+	if (PREVIEW) {
+		// composite the layers like the game does (multiply by the tint, later layers over earlier ones)
+		const comp = (cols, pattern, ember) => {
+			const out = png.create(layers.body.width, layers.body.height);
+			const over = (img, tint, add) => {
+				for (let i = 0; i < img.data.length; i += 4) {
+					if (!img.data[i + 3]) continue;
+					for (let k = 0; k < 3; k++) {
+						const v = img.data[i + k] * (tint ? ((tint >> (16 - 8 * k)) & 255) / 255 : 1);
+						out.data[i + k] = add ? Math.min(255, out.data[i + k] + v) : v;
+					}
+					if (!add) out.data[i + 3] = img.data[i + 3];
+				}
+			};
+			over(layers.body, cols[0]);
+			over(layers['mark_' + pattern], cols[1]);
+			over(layers.horn, cols[2]);
+			over(layers.detail, 0);
+			over(layers.eyes, cols[3], true);
+			if (ember) over(layers.ember, cols[1], true);
+			return out;
+		};
+		const hideAll = (horn, spine, tip) => {
+			const off = {};
+			for (const b of m.bones) {
+				const n = b.name;
+				const hidden = /^h[0-3](_[lr])?$/.test(n) && !(n.startsWith('h' + horn))
+					|| /^s[0-2]_/.test(n) && !n.startsWith('s' + spine + '_') || /^t[0-2]$/.test(n) && n !== 't' + tip;
+				if (hidden) off[n] = { scale: [0, 0, 0] };
+			}
+			return off;
+		};
+		fs.mkdirSync(PREVIEW, { recursive: true });
+		const samples = [
+			[[0x9E2A22, 0xF2C84A, 0xEDE3CE, 0xFFC23A], 'none', 0, 0, 0, false],
+			[[0x2E6B3A, 0xF0E2C0, 0xC9B78F, 0xFFE15A], 'stripes', 1, 1, 1, false],
+			[[0x3A3638, 0xD8402A, 0x2A2626, 0xFF4A2A], 'spots', 2, 2, 2, true],
+			[[0xE0A030, 0x8A4AC8, 0x9A6B3E, 0x6AF06A], 'saddle', 3, 0, 1, false],
+			[[0x2A4E9A, 0xF4F4F4, 0xEDE3CE, 0x5AC8FF], 'belly', 0, 1, 0, false],
+			[[0xF4F0EA, 0xF08A2A, 0xD8B04A, 0xFF8A2A], 'tipped', 1, 2, 2, false],
+		];
+		const imgs = [];
+		for (const [cols, pattern, horn, spine, tip, ember] of samples) {
+			m.tex = comp(cols, pattern, ember);
+			for (const v of [{ yaw: 35, pitch: 18 }, { yaw: 90, pitch: 0 }]) imgs.push(render(m, { ...v, size: 360, zoom: 2.2, center: [0, 24, 12] }, hideAll(horn, spine, tip)));
+		}
+		png.write(path.join(PREVIEW, 'fire_drake_variants.png'), sheet(imgs, 4));
+	}
+}
+
+// ---- dragon eggs (the placed egg block's model and textures) --------------------------------------------------
+{
+	const drake = require('./drake');
+	const { hash3: hh, mix: mm } = require('./model');
+	const m = drake.egg();
+	m.pack();
+	json(path.join(ASSETS, 'geo/pet_egg.json'), m.toJson());
+	const dir = path.join(ASSETS, 'textures/entity/egg');
+	const lit = ctx => ctx.dir === 'up' ? 1 : ctx.dir === 'down' ? 0.55 : 0.75 + 0.25 * (ctx.p[1] / 11);
+	const g = v => [v, v, v].map(x => Math.max(0, Math.min(255, Math.round(x))));
+	const paintEgg = (file, fn, glowFile) => {
+		const r = m.paint({ shell: fn });
+		image(path.join(dir, file + '.png'), r.tex);
+		if (glowFile) image(path.join(dir, glowFile + '.png'), r.glow);
+	};
+	// common egg: a speckled shell (tinted with the body colour) and blotches (the marking colour)
+	paintEgg('drake_shell', ctx => ({ c: g((200 + 40 * (hh(ctx.px, ctx.py, 3, 1) < 0.1 ? -0.6 : 0.2)) * lit(ctx)) }));
+	paintEgg('drake_spots', ctx => {
+		const [x, y, z] = ctx.p;
+		const u = ctx.dir === 'up' || ctx.dir === 'down' ? x + z * 1.7 : (ctx.dir === 'north' || ctx.dir === 'south' ? x : z) + y * 0.3;
+		if (drake.vnoise(u / 1.6 + 7, y / 1.4 + (ctx.dir.length * 3), 44) < 0.66) return null;
+		return { c: g(235 * lit(ctx)) };
+	});
+	// cracks: three stages, growing from the top
+	for (let stage = 1; stage <= 3; stage++) {
+		paintEgg('cracks_' + stage, ctx => {
+			const [x, y, z] = ctx.p;
+			const reach = 11 - stage * 3.3;
+			if (y < reach) return null;
+			const u = ctx.dir === 'up' || ctx.dir === 'down' ? Math.atan2(z, x) * 4 : (ctx.dir === 'north' || ctx.dir === 'south' ? x : z);
+			const line = Math.abs(Math.sin(u * 1.3 + y * 0.9 + Math.sin(y * 2.1) * 0.8));
+			if (line > 0.12 + 0.03 * stage) return null;
+			return { c: [24, 18, 14] };
+		});
+	}
+	// legendary eggs: their own colours and a glow
+	paintEgg('glacius', ctx => {
+		const [x, y] = ctx.p;
+		let c = mm([150, 190, 222], [236, 246, 252], lit(ctx) * 0.8);
+		if ((Math.round(x * 2 + y * 3) % 5) === 0 && y > 2) c = mm(c, [72, 112, 168], 0.6);
+		if (hh(ctx.px, ctx.py, 1, 5) < 0.1) return { c: [255, 255, 255], glow: [120, 200, 255] };
+		return { c };
+	}, 'glacius_glow');
+	paintEgg('vorgrath', ctx => {
+		let c = mm([46, 38, 36], [112, 102, 96], lit(ctx) * 0.7);
+		const [x, y, z] = ctx.p;
+		const u = ctx.dir === 'north' || ctx.dir === 'south' ? x : z;
+		if (Math.abs(Math.sin(u * 1.1 + y * 0.7)) < 0.1 && ctx.dir !== 'down') return { c: [255, 150, 40], glow: [255, 120, 30] };
+		if (hh(ctx.px, ctx.py, 2, 5) < 0.08) c = [168, 160, 150];
+		return { c };
+	}, 'vorgrath_glow');
+	paintEgg('mythrax', ctx => {
+		let c = mm([40, 46, 68], [104, 114, 148], lit(ctx) * 0.7);
+		const [x, y, z] = ctx.p;
+		const u = ctx.dir === 'north' || ctx.dir === 'south' ? x : z;
+		const zig = Math.abs(((y * 0.8) % 2 + 2) % 2 - 1);
+		if (Math.abs(u - (zig * 2 - 1)) < 0.4 && ctx.dir !== 'up' && ctx.dir !== 'down') return { c: [255, 222, 80], glow: [255, 210, 60] };
+		if (hh(ctx.px, ctx.py, 6, 5) < 0.06) c = [150, 160, 196];
+		return { c };
+	}, 'mythrax_glow');
+	console.log('dragon eggs: model + shell, spots, 3 crack stages, 3 legendary');
+}
+
 // ---- fog gate: golden mist, vertical wisps drifting up, low contrast so the per-block tile doesn't show; 16 frames looping
 {
 	const S = 32, F = 16, img = png.create(S, S * F);
@@ -586,4 +715,34 @@ eggIcon('mythrax_spawn_egg.png', (x, y, edge, light) => {
 	if (h3(x >> 1, y >> 1, 7, 9) < 0.28) c = mx([200, 160, 40], [255, 226, 90], Math.max(0, light + 0.5));
 	return clampC(c);
 });
+// drake egg: a grey shell (tinted with the egg's body colour) and its blotches on a second layer (marking colour)
+eggIcon('drake_egg.png', (x, y, edge, light) => {
+	if (edge) return [70, 70, 70];
+	return clampC(mx([170, 170, 170], [250, 250, 250], Math.max(0, Math.min(1, 0.45 + light))).map(v => h3(x, y, 8, 5) < 0.08 ? v * 0.8 : v));
+});
+{
+	const spots = png.create(16, 16), base = png.read ? null : null;
+	const shell = png.create(16, 16);
+	// reuse the shell's outline: spots only where the shell is, inside the edge
+	const cx = 7.5, cy = 8.5, ry = 6.6;
+	const inside = (x, y) => { const t = (y - cy) / ry; if (Math.abs(t) > 1) return false; const rx = 5.4 * Math.sqrt(1 - t * t) * (y < cy ? 0.86 + 0.14 * (1 + t) : 1); return Math.abs(x - cx) <= rx; };
+	const blots = [[6, 5], [9, 7], [5, 9], [8, 11], [10, 10], [7, 8]];
+	for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+		if (!inside(x + 0.5, y + 0.5) || !inside(x - 0.5, y + 0.5) || !inside(x + 1.5, y + 0.5) || !inside(x + 0.5, y - 0.5) || !inside(x + 0.5, y + 1.5)) continue;
+		if (!blots.some(([bx, by]) => Math.hypot(x - bx, (y - by) * 1.2) < 1.3)) continue;
+		const o = (y * 16 + x) * 4, light = ((cx - x) * 0.5 + (cy - y) * 0.6) / 8, v = Math.round(200 + 50 * Math.max(-1, Math.min(1, light)));
+		spots.data[o] = spots.data[o + 1] = spots.data[o + 2] = v; spots.data[o + 3] = 255;
+	}
+	image(path.join(ASSETS, 'textures/item/drake_egg_spots.png'), spots);
+}
+// spawn eggs for the hatchlings (creative / testing)
+for (const [name, a, b] of [['fire_drake', [158, 42, 34], [242, 200, 74]], ['young_glacius', [190, 222, 245], [80, 130, 200]],
+	['young_vorgrath', [70, 60, 58], [255, 130, 40]], ['young_mythrax', [60, 68, 96], [255, 222, 80]]]) {
+	eggIcon(name + '_spawn_egg.png', (x, y, edge, light) => {
+		if (edge) return a.map(v => v * 0.45);
+		let c = mx(a.map(v => v * 0.75), a.map(v => Math.min(255, v * 1.15)), Math.max(0, Math.min(1, 0.45 + light)));
+		if (h3(x >> 1, y >> 1, name.length, 9) < 0.3) c = mx(b.map(v => v * 0.8), b, Math.max(0, light + 0.5));
+		return clampC(c);
+	});
+}
 console.log('fog gate + egg textures');
