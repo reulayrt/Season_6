@@ -21,6 +21,12 @@ import net.season6.capes.CapeType;
  */
 public final class CapeShapes {
 	public static final int COLUMNS = 40, ROWS = 64;
+	/**
+	 * Our capes are drawn on vanilla's cape box (10 × 16 pixels) scaled by these (Logan: a bit longer, towards the
+	 * knees, and a little wider): the cape part's scale, set by {@code mixin.client.PlayerCapeModelMixin}, so the swing,
+	 * the glowing layers and the outline all follow; the particles use the same size.
+	 */
+	public static final float WIDTH = 1.15F, LENGTH = 1.15F;
 	/** Rows with the same runs are drawn together, at most this many (the layers' fades are worked out per run's ends). */
 	private static final int MAX_RUN = 6;
 	/** Width at the collar and how far down the cape falls open to its full width: the same curve as the asset tool's. */

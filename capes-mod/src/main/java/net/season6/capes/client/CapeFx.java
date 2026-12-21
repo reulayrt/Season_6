@@ -125,8 +125,9 @@ public final class CapeFx {
 	private static Vec3 onCape(AbstractClientPlayer p, double s, double across) {
 		double a = lean(p);
 		Vec3 b = back(p);
-		return p.position().add(b.scale(0.19 + s * Math.sin(a))).add(right(p).scale(across * 0.31 * CapeShapes.width(s)))
-				.add(0.0, shoulder(p) - s * Math.cos(a), 0.0);
+		double len = s * CapeShapes.LENGTH;
+		return p.position().add(b.scale(0.19 + len * Math.sin(a))).add(right(p).scale(across * 0.31 * CapeShapes.WIDTH * CapeShapes.width(s)))
+				.add(0.0, shoulder(p) - len * Math.cos(a), 0.0);
 	}
 
 	/** The middle of the hem (where the trail comes from); a gliding player's feet. */

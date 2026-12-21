@@ -18,6 +18,7 @@
 		"client.InventoryScreenMixin",
 		"client.LivingEntityRendererMixin",
 		"client.ParticleEngineMixin",
+		"client.PlayerCapeModelMixin",
 		"client.SlotAccessor"
 	],
 	"injectors": {
