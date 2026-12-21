@@ -16,6 +16,8 @@ public class PetRenderState extends LivingEntityRenderState {
 	public int primary, secondary, horn, eyes, look;
 	/** Bolts to draw (only on the young Mythrax that draws them when no boss is near). */
 	public java.util.List<Bolts.Line> bolts;
+	/** The void effects (a young Ender Dragon drawing them with no Ascendant near). */
+	public VoidRender.Frame voidFrame;
 
 	public int pattern() {
 		return look & 0xF;

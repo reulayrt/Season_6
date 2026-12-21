@@ -17,7 +17,7 @@ const json = (file, obj) => write(file, JSON.stringify(obj) + '\n');
 const image = (file, img) => { fs.mkdirSync(path.dirname(file), { recursive: true }); png.write(file, img); };
 
 const ONLY_DRAGON = (process.argv.find(a => a.startsWith('--dragon=')) || '').slice(9);
-for (const dragon of [require('./glacius'), require('./vorgrath'), require('./mythrax')]) {
+for (const dragon of [require('./glacius'), require('./vorgrath'), require('./mythrax'), require('./ender')]) {
 	if (ONLY_DRAGON && PREVIEW && dragon.name !== ONLY_DRAGON) continue;
 	const m = dragon.geometry();
 	const tex = m.pack();
@@ -174,7 +174,17 @@ for (const dragon of [require('./glacius'), require('./vorgrath'), require('./my
 		if (hh(ctx.px, ctx.py, 6, 5) < 0.06) c = [150, 160, 196];
 		return { c };
 	}, 'mythrax_glow');
-	console.log('dragon eggs: model + shell, spots, 3 crack stages, 3 legendary');
+	// the Ascendant: an egg of black glass with a nebula inside and stars that glow
+	paintEgg('ender', ctx => {
+		const [x, y, z] = ctx.p;
+		const u = ctx.dir === 'north' || ctx.dir === 'south' ? x : z;
+		const neb = drake.vnoise(u / 2.2 + 11, y / 2.6 + ctx.dir.length, 91);
+		let c = mm(mm([16, 10, 26], [52, 40, 74], lit(ctx) * 0.6), [110, 50, 170], Math.max(0, neb - 0.55) * 1.6);
+		if (hh(ctx.px, ctx.py, 9, 5) < 0.05) return { c: [255, 244, 255], glow: [200, 150, 255] };
+		if (neb > 0.78) return { c, glow: [70, 30, 110] };
+		return { c };
+	}, 'ender_glow');
+	console.log('dragon eggs: model + shell, spots, 3 crack stages, 4 legendary');
 }
 
 // ---- fog gate: golden mist, vertical wisps drifting up, low contrast so the per-block tile doesn't show; 16 frames looping
@@ -645,6 +655,105 @@ for (const dragon of [require('./glacius'), require('./vorgrath'), require('./my
 	});
 	json(path.join(ASSETS, 'particles/storm_mark_locked.json'), { textures: ['dragons:storm_mark_0'] });
 	console.log('lightning: bolt, orb, spark, arc glow, storm mark');
+
+	// ---- the Ascendant (1.17.0): the void ----
+
+	// void fx atlas (256 x 256, four quarters): a black heart with a soft edge; a soft round glow; a thin ring of light;
+	// the singularity's disc (u round it, tiling every 128 px; v from the inner edge (top) out): swirling streaks of light,
+	// white-violet near the heart, deep violet further out
+	{
+		const S = 256, Q = 128, img = png.create(S, S);
+		for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+			const qx = x >= Q ? 1 : 0, qy = y >= Q ? 1 : 0;
+			const lx = (x % Q + 0.5) / Q, ly = (y % Q + 0.5) / Q;
+			const dx = lx * 2 - 1, dy = ly * 2 - 1, r = Math.hypot(dx, dy);
+			let c = [255, 255, 255], a = 0;
+			if (!qx && !qy) { c = [0, 0, 0]; a = 1 - sm(0.78, 0.98, r); }
+			else if (qx && !qy) a = Math.pow(Math.max(0, 1 - r), 2.2);
+			else if (!qx && qy) {
+				a = Math.max(1 - sm(0.0, 0.045, Math.abs(r - 0.8)), 0.45 * (1 - sm(0.0, 0.16, Math.abs(r - 0.8)))) * (1 - sm(0.94, 1.0, r));
+				c = lerp3([255, 255, 255], [214, 180, 255], sm(0.8, 0.95, r));
+			} else {
+				const u = lx, v = ly; // v 0 = inner edge
+				const sw = u + v * 0.35;
+				const streak = per(sw * 6, v * 3, 6, 500) * 0.55 + per(sw * 15, v * 6 + 9, 15, 501) * 0.45;
+				const prof = sm(0.0, 0.08, v) * Math.pow(1 - v, 1.6);
+				a = Math.min(1, prof * (0.35 + streak * 1.1));
+				c = lerp3([255, 244, 255], [130, 60, 220], sm(0.05, 0.7, v + (0.5 - streak) * 0.2));
+			}
+			pix(img, x, y, c, a);
+		}
+		image(path.join(ASSETS, 'textures/entity/ender/void_fx.png'), img);
+	}
+	// rift: a jagged tear standing upright (u across, v top to bottom): the void inside (near black, a few stars), a band
+	// of violet-white light round its edge, nothing outside
+	{
+		const W = 64, H = 256, img = png.create(W, H);
+		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+			const u = (x + 0.5) / W, v = (y + 0.5) / H;
+			const mid = 0.5 + 0.1 * (vnoise(v * 6, 3, 510) - 0.5) + 0.05 * (vnoise(v * 17, 5, 511) - 0.5);
+			const half = 0.46 * Math.pow(Math.sin(Math.PI * v), 0.75) * (0.75 + 0.35 * vnoise(v * 9, 7, 512));
+			const d = Math.abs(u - mid) / Math.max(0.001, half);
+			if (d > 1.15) { pix(img, x, y, [0, 0, 0], 0); continue; }
+			if (d > 0.78) {
+				const k = 1 - Math.abs(d - 0.93) / 0.22;
+				pix(img, x, y, lerp3([170, 100, 255], [255, 244, 255], Math.max(0, k)), Math.min(1, Math.max(0, k) * 1.1));
+				continue;
+			}
+			const star = hash3(x, y, 513, 5) < 0.02;
+			pix(img, x, y, star ? [240, 220, 255] : lerp3([8, 4, 14], [44, 18, 70], vnoise(u * 5, v * 14, 514)), 0.96);
+		}
+		image(path.join(ASSETS, 'textures/entity/ender/rift.png'), img);
+	}
+	// void jet (the breath: u along it, tiling every 64 px; v across): a dark heart of void, a violet-white sheath of light
+	// round it, streaks and a few stars racing along
+	{
+		const W = 64, H = 32, img = png.create(W, H);
+		for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+			const s2 = (y + 0.5) / H * 2 - 1, side = s2 < 0 ? 0 : 1, t = Math.abs(s2), xs = x / W;
+			const edge = 0.6 + 0.24 * per(xs * 5, side * 7, 5, 520) + 0.12 * per(xs * 11, side * 7 + 3, 11, 521);
+			if (t > edge) { pix(img, x, y, [0, 0, 0], 0); continue; }
+			const k = t / edge;
+			const streak = per(xs * 4, s2 * 6 + 20, 4, 522) * 0.55 + per(xs * 10, s2 * 10 + 40, 10, 523) * 0.45;
+			if (hash3(x, y, 524, 7) > 0.985 && k < 0.6) { pix(img, x, y, [255, 250, 255], 1); continue; }
+			const sheath = sm(0.25, 0.62, k) * (1 - sm(0.8, 1.0, k));
+			const heart = 1 - sm(0.2, 0.55, k);
+			const c = lerp3(lerp3([16, 6, 28], [60, 24, 100], streak), lerp3([190, 130, 255], [255, 240, 255], streak * 0.6), sheath);
+			const a = Math.min(1, heart * 0.88 + sheath * (0.7 + streak * 0.4) + (1 - k) * 0.1);
+			pix(img, x, y, c, a);
+		}
+		image(path.join(ASSETS, 'textures/entity/ender/void_jet.png'), img);
+	}
+	// void puff: a soft, ragged puff of darkness (tinted in game)
+	particle('void_puff', 4, 32, (u, v, k) => {
+		const r = Math.hypot(u, v);
+		const n = fbm(u * 1.9 + k * 6, v * 1.9 - k * 4, 530 + k);
+		const a = (1 - sm(0.3, 1.0, r + (0.5 - n) * 0.5)) * (0.55 + 0.45 * n);
+		return [lerp3([210, 210, 210], [255, 255, 255], n), a * (1 - sm(0.8, 0.97, r))];
+	});
+	// void star: a four-pointed twinkle
+	particle('void_star', 2, 16, (u, v, k) => {
+		const r = Math.hypot(u, v);
+		const rot = k ? Math.PI / 4 : 0;
+		const a1 = Math.abs(u * Math.cos(rot) + v * Math.sin(rot)), a2 = Math.abs(-u * Math.sin(rot) + v * Math.cos(rot));
+		const ray = Math.max(Math.exp(-a1 * 16) * (1 - a2), Math.exp(-a2 * 16) * (1 - a1));
+		return [[255, 255, 255], Math.min(1, Math.max(ray, Math.exp(-r * r * 18)) * 1.15)];
+	});
+	// void mote: a small soft speck of light
+	particle('void_mote', 1, 32, (u, v) => { // 32 px so it stays round up close
+		const r = Math.hypot(u, v);
+		return [[255, 255, 255], Math.min(1, Math.exp(-r * r * 6) * 1.3) * (1 - sm(0.85, 1.0, r))];
+	});
+	// void mark: a ring with a small star in it, for telegraphs on the ground
+	particle('void_mark', 1, 16, (u, v) => {
+		const r = Math.hypot(u, v);
+		let a = (1 - sm(0.04, 0.1, Math.abs(r - 0.78))) * 0.9;
+		const a1 = Math.abs(u), a2 = Math.abs(v);
+		a = Math.max(a, Math.max(Math.exp(-a1 * 14) * (1 - a2 * 2.2), Math.exp(-a2 * 14) * (1 - a1 * 2.2)), 1 - sm(0.06, 0.18, r));
+		return [[255, 255, 255], Math.min(1, Math.max(0, a))];
+	});
+	json(path.join(ASSETS, 'particles/void_mark_locked.json'), { textures: ['dragons:void_mark_0'] });
+	console.log('void: fx atlas, rift, jet, puff, star, mote, mark');
 }
 
 // ---- egg icons -----------------------------------------------------------------------------------------
@@ -715,6 +824,20 @@ eggIcon('mythrax_spawn_egg.png', (x, y, edge, light) => {
 	if (h3(x >> 1, y >> 1, 7, 9) < 0.28) c = mx([200, 160, 40], [255, 226, 90], Math.max(0, light + 0.5));
 	return clampC(c);
 });
+// Ascendant egg: black glass with a violet nebula and stars
+eggIcon('ender_egg.png', (x, y, edge, light) => {
+	if (edge) return [10, 6, 16];
+	let c = mx([20, 14, 32], [64, 50, 92], Math.max(0, Math.min(1, 0.4 + light)));
+	if (h3(x >> 1, y >> 1, 12, 9) < 0.3 && y > 4) c = mx(c, [120, 56, 190], 0.6);
+	if (h3(x, y, 13, 5) < 0.09) c = [250, 236, 255];
+	return clampC(c);
+});
+eggIcon('ender_spawn_egg.png', (x, y, edge, light) => {
+	if (edge) return [12, 8, 18];
+	let c = mx([24, 18, 36], [70, 56, 96], Math.max(0, Math.min(1, 0.45 + light)));
+	if (h3(x >> 1, y >> 1, 14, 9) < 0.28) c = mx([140, 80, 220], [210, 160, 255], Math.max(0, light + 0.5));
+	return clampC(c);
+});
 // drake egg: a grey shell (tinted with the egg's body colour) and its blotches on a second layer (marking colour)
 eggIcon('drake_egg.png', (x, y, edge, light) => {
 	if (edge) return [70, 70, 70];
@@ -737,7 +860,7 @@ eggIcon('drake_egg.png', (x, y, edge, light) => {
 }
 // spawn eggs for the hatchlings (creative / testing)
 for (const [name, a, b] of [['fire_drake', [158, 42, 34], [242, 200, 74]], ['young_glacius', [190, 222, 245], [80, 130, 200]],
-	['young_vorgrath', [70, 60, 58], [255, 130, 40]], ['young_mythrax', [60, 68, 96], [255, 222, 80]]]) {
+	['young_vorgrath', [70, 60, 58], [255, 130, 40]], ['young_mythrax', [60, 68, 96], [255, 222, 80]], ['young_ender', [30, 22, 44], [190, 130, 255]]]) {
 	eggIcon(name + '_spawn_egg.png', (x, y, edge, light) => {
 		if (edge) return a.map(v => v * 0.45);
 		let c = mx(a.map(v => v * 0.75), a.map(v => Math.min(255, v * 1.15)), Math.max(0, Math.min(1, 0.45 + light)));

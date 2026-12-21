@@ -754,6 +754,7 @@ public class DragonPet extends TamableAnimal {
 	public boolean isInvulnerableTo(ServerLevel level, DamageSource src) {
 		if (kind == PetKind.GLACIUS && src.is(net.minecraft.world.damagesource.DamageTypes.FREEZE)) return true;
 		if (kind == PetKind.MYTHRAX && (src.is(net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT) || src.is(Dragons.DRAGON_LIGHTNING))) return true;
+		if (kind == PetKind.ENDER && src.is(Dragons.DRAGON_VOID)) return true;
 		return super.isInvulnerableTo(level, src);
 	}
 

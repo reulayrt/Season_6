@@ -126,12 +126,14 @@ public class PetEggBlockEntity extends BlockEntity {
 	/**
 	 * Whether something within 2 blocks (one up or down) keeps an egg of this kind warm: fire, lava, magma or a lit
 	 * campfire for fire eggs ({@code #dragons:egg_heat/fire}), ice or snow for Glacius ({@code #dragons:egg_heat/frost}),
-	 * a lightning rod for Mythrax ({@code #dragons:egg_heat/storm}).
+	 * a lightning rod for Mythrax ({@code #dragons:egg_heat/storm}), crying obsidian, an end rod or an end portal frame for
+	 * the young Ender Dragon ({@code #dragons:egg_heat/void}).
 	 */
 	public static boolean warm(ServerLevel level, BlockPos pos, PetKind kind) {
 		var tag = switch (kind.element) {
 			case FROST -> Pets.FROST_HEAT;
 			case STORM -> Pets.STORM_HEAT;
+			case VOID -> Pets.VOID_HEAT;
 			default -> Pets.FIRE_HEAT;
 		};
 		BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();

@@ -4,22 +4,17 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 /**
  * The capes mod's dragon capes (looked up by id, so neither mod needs the other): every boss kill gives each player
- * inside the boss's cape ({@code capes:<dragon>_cape}) next to the egg, and the Ender Dragon gives the Dark Matter Cape
- * to every player in the End within {@link #END_RANGE} blocks of it when it dies (until its rework). Nothing without
- * the capes mod.
+ * inside the boss's cape ({@code capes:<dragon>_cape}) next to the egg; the Ender Dragon Ascendant (1.17.0) gives the
+ * Dark Matter Cape. The vanilla Ender Dragon gives no cape since 1.17.0 (1.13.0-1.16.0: the Dark Matter Cape to everyone
+ * near it). Nothing without the capes mod.
  */
 public final class CapeRewards {
-	/** Players this close to the Ender Dragon when it dies get the Dark Matter Cape. */
-	public static final double END_RANGE = 192.0;
-
 	private CapeRewards() {
 	}
 
@@ -36,19 +31,10 @@ public final class CapeRewards {
 
 	/** One player's cape for beating boss (with the egg). */
 	public static void bossKill(ServerPlayer p, DragonKind boss) {
-		ItemStack cape = cape(boss.id);
+		boolean ender = boss == DragonKind.ENDER;
+		ItemStack cape = cape(ender ? "dark_matter" : boss.id);
 		if (cape.isEmpty()) return;
-		give(p, cape, "dragons.victory.cape");
+		give(p, cape, ender ? "dragons.victory.dark_matter" : "dragons.victory.cape");
 		Dragons.LOG.info("Dragons: {} got the {} cape", p.getName().getString(), boss.id);
-	}
-
-	/** The Ender Dragon died (its death animation is over, or it was killed by command). */
-	public static void enderDragon(ServerLevel level, EnderDragon dragon) {
-		if (cape("dark_matter").isEmpty()) return;
-		for (ServerPlayer p : level.players()) {
-			if (p.isSpectator() || p.distanceToSqr(dragon) > END_RANGE * END_RANGE) continue;
-			give(p, cape("dark_matter"), "dragons.victory.dark_matter");
-			Dragons.LOG.info("Dragons: {} got the dark matter cape from the Ender Dragon", p.getName().getString());
-		}
 	}
 }

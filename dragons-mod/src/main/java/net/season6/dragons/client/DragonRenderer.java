@@ -28,6 +28,7 @@ import net.minecraft.world.phys.Vec3;
 import net.season6.dragons.DragonKind;
 import net.season6.dragons.Dragons;
 import net.season6.dragons.boss.DragonBoss;
+import net.season6.dragons.boss.Ender;
 import net.season6.dragons.boss.Glacius;
 import net.season6.dragons.boss.Mythrax;
 import net.season6.dragons.boss.Vorgrath;
@@ -57,7 +58,7 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 
 	private final Identifier texture, glow, glow2, jet, core, crystal, frostCore, auroraTex, orbTex;
 	private static final Identifier BOLT_TEX = Dragons.id("textures/entity/mythrax/bolt.png");
-	private final boolean frost, storm;
+	private final boolean frost, storm, voidK;
 	private final IntFunction<String> actions;
 
 	public DragonRenderer(EntityRendererProvider.Context ctx, DragonKind kind, IntFunction<String> actions) {
@@ -69,7 +70,9 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		glow = Dragons.id(base + "_glow.png");
 		glow2 = Dragons.id(base + "_glow2.png");
 		frost = kind == DragonKind.GLACIUS;
-		jet = kind == DragonKind.VORGRATH ? Dragons.id("textures/entity/vorgrath/flame_jet.png") : frost ? Dragons.id("textures/entity/glacius/frost_jet.png") : null;
+		voidK = kind == DragonKind.ENDER;
+		jet = kind == DragonKind.VORGRATH ? Dragons.id("textures/entity/vorgrath/flame_jet.png") : frost ? Dragons.id("textures/entity/glacius/frost_jet.png")
+				: voidK ? Dragons.id("textures/entity/ender/void_jet.png") : null;
 		core = kind == DragonKind.VORGRATH ? Dragons.id("textures/entity/vorgrath/fire_core.png") : null;
 		crystal = Dragons.id("textures/entity/glacius/ice_crystal.png");
 		frostCore = Dragons.id("textures/entity/glacius/frost_core.png");
@@ -107,8 +110,11 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		s.spokeT = -1.0F;
 		s.bolts = null;
 		s.orbCount = 0;
+		s.voidFrame = null;
+		s.voidScale = 1.0F;
 		if (frost) extractWinter(e, s);
 		if (storm) extractStorm(e, s, partial);
+		if (voidK) extractVoid(e, s, partial);
 		if (core != null && "phase".equals(s.action) && s.actionMs >= 0 && !s.dying) {
 			// the phase change: an orb of fire swelling at her chest while she channels, her glow coming on
 			float t = s.actionMs / 50.0F;
@@ -152,7 +158,7 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 			Vec3 dir = new Vec3(-Mth.sin(yaw) * Mth.cos(pitch), -Mth.sin(pitch), Mth.cos(yaw) * Mth.cos(pitch));
 			Vec3 rel = new Vec3(-Mth.sin(yaw) * b.x(), b.y(), Mth.cos(yaw) * b.x());
 			Vec3 mouth = new Vec3(s.x, s.y, s.z).add(rel);
-			double max = frost ? FROST_JET_MAX : storm ? Mythrax.BEAM_MAX : JET_MAX;
+			double max = frost ? FROST_JET_MAX : storm ? Mythrax.BEAM_MAX : voidK ? Ender.BEAM_MAX : JET_MAX;
 			BlockHitResult hit = e.level().clip(new ClipContext(mouth, mouth.add(dir.scale(max)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, e));
 			double len = hit.getType() == HitResult.Type.BLOCK ? hit.getLocation().distanceTo(mouth) + 0.6 : max;
 			float grow = Math.min(1.0F, (e.breathTicks + partial) / 5.0F);
@@ -179,6 +185,25 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		if (storm && s.spokeT >= 0.0F) submitSpokes(s, pose, collector, camera);
 		if (s.bolts != null && !s.bolts.isEmpty()) submitBolts(s, pose, collector, camera);
 		if (s.orbCount > 0) submitOrbs(s, pose, collector, camera);
+		if (s.voidFrame != null) VoidRender.submit(s.voidFrame, new Vec3(s.x, s.y, s.z), pose, collector, camera);
+	}
+
+	// ---- the Ascendant: the void ----------------------------------------------------------------------------------
+
+	/** The Ascendant: hidden while sunk into a rift; shrinking into its own singularity as it dies; the void effects (drawn by one, {@link VoidFx#owner}). */
+	private static void extractVoid(DragonBoss e, DragonRenderState s, float partial) {
+		int action = e.clientAction;
+		if (!s.dying && Ender.hidden(action, e.actionTicks())) {
+			s.isInvisible = true;
+			s.isInvisibleToPlayer = true;
+			s.shadowRadius = 0.0F;
+		}
+		s.voidScale = Ender.deathScale(action, e.actionTicks() + partial);
+		if (s.voidScale < 0.02F) {
+			s.isInvisible = true;
+			s.shadowRadius = 0.0F;
+		}
+		if (e instanceof Ender d && VoidFx.owner(d)) s.voidFrame = VoidRender.frame(partial);
 	}
 
 	// ---- Mythrax: lightning ------------------------------------------------------------------------------------
@@ -376,6 +401,8 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 				|| StormFx.owner(m) && (Bolts.active() || Orbs.active() || e.breathState().x() > 0.0F || e.clientAction == Mythrax.SPOKES
 						|| e.clientAction == Mythrax.SPOKES_CCW)))
 			return true;
+		// its singularities, rifts and stars reach anywhere in its arena
+		if (voidK && e instanceof Ender d && VoidFx.owner(d) && (VoidFx.active() || e.level().dimension().equals(DragonKind.ENDER.arena()))) return true;
 		// the cocoon's shards and the aurora reach far past her hitbox
 		if (frost && (e.clientAction == Glacius.PHASE || e.phase() >= 2 && e.level().dimension().equals(DragonKind.GLACIUS.arena()))) return true;
 		return super.shouldRender(e, frustum, x, y, z);
@@ -517,8 +544,9 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 		float len = s.jetLen, t = s.ageInTicks;
 		// one ribbon only: translucent quads are sorted one by one, so two overlapping layers drew in alternating order
 		// segment by segment and the stream showed light and dark bands from afar
-		if (frost) collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(jet), (p, vc) -> ribbon(vc, p, from, dir, cam, len, t, 0.36, 0.24, 0.95F, true));
-		else collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(jet), (p, vc) -> ribbon(vc, p, from, dir, cam, len, t, 0.32, 0.2, 1.0F, false));
+		if (frost) collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(jet), (p, vc) -> ribbon(vc, p, from, dir, cam, len, t, 0.36, 0.24, 0.95F, 1));
+		else if (voidK) collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(jet), (p, vc) -> ribbon(vc, p, from, dir, cam, len, t, 0.5, 0.17, 1.0F, 2));
+		else collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(jet), (p, vc) -> ribbon(vc, p, from, dir, cam, len, t, 0.32, 0.2, 1.0F, 0));
 	}
 
 	/** Across the jet at a point, square to the line of sight, half the given width long. */
@@ -531,7 +559,7 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 
 	/** One jet ribbon: half width w0 + w1 per block out, overall alpha, frost or fire colours. */
 	private static void ribbon(VertexConsumer vc, PoseStack.Pose p, Vec3 from, Vec3 dir, Vec3 cam, float len, float t, double w0, double w1, float alpha,
-			boolean frost) {
+			int mode) {
 		for (int i = 0; i < JET_SEGMENTS; i++) {
 			double d0 = len * i / JET_SEGMENTS, d1 = len * (i + 1) / JET_SEGMENTS;
 			Vec3 a = from.add(dir.scale(d0)), b = from.add(dir.scale(d1));
@@ -540,13 +568,13 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 			// doesn't depend on the texture wrapping
 			double u = d0 / JET_TILE - t * JET_SPEED, du = (d1 - d0) / JET_TILE;
 			double f0 = u - Math.floor(u);
-			int c0 = colour(d0, len, alpha, frost), c1 = colour(d1, len, alpha, frost);
+			int c0 = colour(d0, len, alpha, mode), c1 = colour(d1, len, alpha, mode);
 			if (f0 + du <= 1.0) {
 				quad(vc, p, a, b, sa, sb, c0, c1, (float) f0, (float) (f0 + du));
 			} else {
 				double k = (1.0 - f0) / du, dm = d0 + (d1 - d0) * k;
 				Vec3 m = a.lerp(b, k), sm = side(m, dir, cam, w0 + dm * w1);
-				int cm = colour(dm, len, alpha, frost);
+				int cm = colour(dm, len, alpha, mode);
 				quad(vc, p, a, m, sa, sm, c0, cm, (float) f0, 1.0F);
 				quad(vc, p, m, b, sm, sb, cm, c1, 0.0F, (float) (f0 + du - 1.0));
 			}
@@ -569,11 +597,18 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 	 * Fades in at the mouth and out at the tip. Fire reddens a little toward the end; frost goes from white to glacier
 	 * blue and thins out over its last few blocks.
 	 */
-	private static int colour(double d, float len, float alpha, boolean frost) {
+	private static int colour(double d, float len, float alpha, int mode) {
+		boolean frost = mode == 1;
 		double k = d / Math.max(0.01, len);
-		double tail = frost ? 4.0 : 2.5;
+		double tail = mode == 0 ? 2.5 : 4.0;
 		double a = Math.min(1.0, d / 0.9) * (d > len - tail ? Math.max(0.0, (len - d) / tail) : 1.0) * alpha;
 		int al = (int) (Mth.clamp(a, 0.0, 1.0) * 255);
+		if (mode == 2) {
+			// the void beam: its colours are in the texture (a dark heart in violet light); a little paler at the mouth
+			double w = Math.max(0.0, 1.0 - d / 2.0);
+			int g = (int) (255 * Mth.lerp(w, 0.86, 1.0));
+			return al << 24 | 255 << 16 | g << 8 | 255;
+		}
 		if (frost) {
 			// white at the mouth, then icy cyan (a paler tint read as grey against the blue arena from afar)
 			double w = Math.max(0.0, 1.0 - d / 2.5);
@@ -792,7 +827,8 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 
 	@Override
 	protected void scale(DragonRenderState s, PoseStack pose) {
-		pose.scale(SCALE, SCALE, SCALE);
+		float k = voidK ? SCALE * Ender.SIZE * s.voidScale : SCALE;
+		pose.scale(k, k, k);
 	}
 
 	@Override

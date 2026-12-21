@@ -1,0 +1,315 @@
+package net.season6.dragons.client;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+
+import org.joml.Vector3fc;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.phys.Vec3;
+import net.season6.dragons.Dragons;
+import net.season6.dragons.arena.PlayerState;
+import net.season6.dragons.boss.Ender;
+import net.season6.dragons.net.VoidPayload;
+import net.season6.dragons.pet.DragonPet;
+import net.season6.dragons.pet.PetKind;
+
+/**
+ * The Ascendant's void on each client (1.17.0), from {@link VoidPayload}s: singularities (each pulls the local player
+ * toward it, sideways, while it lasts; light is drawn into it, swirling; it hums; the attack ones burst at the end),
+ * rifts (tears into the void where it sinks away or bursts out), falling stars and novas. Drawn by {@link VoidRender}
+ * through one dragon's renderer: the nearest Ascendant, or with none near, the nearest young Ender Dragon (its own
+ * singularities and rifts), so nothing is drawn twice.
+ */
+public final class VoidFx {
+	/** Returned by {@link #drawIn} for a speck that has fallen into a singularity's heart. */
+	public static final Vec3 SWALLOWED = new Vec3(0, 0, 0);
+
+	static final class Fx {
+		final VoidPayload p;
+		final Vec3 at;
+		int age;
+		LoopSound hum;
+
+		Fx(VoidPayload p) {
+			this.p = p;
+			this.at = new Vec3(p.x(), p.y(), p.z());
+		}
+
+		float k(float partial) {
+			return Mth.clamp((age + partial) / Math.max(1, p.life()), 0.0F, 1.0F);
+		}
+	}
+
+	static final List<Fx> HOLES = new ArrayList<>(), RIFTS = new ArrayList<>(), STARS = new ArrayList<>(), NOVAS = new ArrayList<>();
+	private static final Map<Integer, LoopSound> BREATH = new HashMap<>();
+	private static int owner = -1, petOwner = -1;
+
+	private VoidFx() {}
+
+	public static boolean active() {
+		return !HOLES.isEmpty() || !RIFTS.isEmpty() || !STARS.isEmpty() || !NOVAS.isEmpty();
+	}
+
+	/** The Ascendant whose renderer draws the void (one, so it isn't drawn twice). */
+	public static boolean owner(Ender e) {
+		return e.getId() == owner;
+	}
+
+	/** With no Ascendant near, the young Ender Dragon nearest the player draws it (its own singularities and rifts). */
+	public static boolean petOwner(DragonPet p) {
+		return p.getId() == petOwner;
+	}
+
+	public static void add(VoidPayload p) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null) return;
+		Fx f = new Fx(p);
+		switch (p.kind()) {
+			case VoidPayload.HOLE -> {
+				HOLES.add(f);
+				// a deep hum while it lasts, heard further for the big ones
+				double loud = Math.max(1.0, Math.min(4.0, p.size() * 0.8));
+				f.hum = new LoopSound(Dragons.ENDER_HUM, () -> HOLES.contains(f) ? f.at : null, () -> loud, 0.2F, 0.15F);
+				mc.getSoundManager().play(f.hum);
+			}
+			case VoidPayload.RIFT -> RIFTS.add(f);
+			case VoidPayload.STAR -> STARS.add(f);
+			case VoidPayload.NOVA -> {
+				NOVAS.add(f);
+				if (mc.player != null && p.size() >= 20.0F) {
+					double dist = mc.player.position().distanceTo(f.at);
+					if (dist < 90 && !mc.options.hideLightningFlash().get()) CameraShake.flash(0.5F * (float) Mth.clamp(1.0 - dist / 120.0, 0.3, 1.0), 0xC9A2FF);
+					if (dist < 80) CameraShake.shake((float) Mth.clamp(1.0 - dist / 90.0, 0.25, 1.0) * (p.size() >= 40.0F ? 1.0F : 0.5F));
+				}
+			}
+			default -> {}
+		}
+	}
+
+	/**
+	 * Where a speck of light at (x, y, z) is drawn this tick: toward the nearest singularity within reach, swirling round
+	 * it; {@link #SWALLOWED} once it reaches the heart; null with none near.
+	 */
+	public static Vec3 drawIn(double x, double y, double z) {
+		for (Fx f : HOLES) {
+			double r = Math.max(f.p.reach(), f.p.size() * 7.0);
+			double dx = f.at.x - x, dy = f.at.y - y, dz = f.at.z - z;
+			double d2 = dx * dx + dy * dy + dz * dz;
+			if (d2 > r * r) continue;
+			double d = Math.sqrt(d2);
+			if (d < f.p.size() * 0.45) return SWALLOWED;
+			double k = 1.0 - d / r;
+			double in = 0.012 + 0.05 * k * k, swirl = 0.03 * k;
+			// in toward the heart, round it (about the vertical), flattening toward its disc
+			return new Vec3(dx / d * in + dz / d * swirl, dy / d * in * 1.4, dz / d * in - dx / d * swirl);
+		}
+		return null;
+	}
+
+	public static void tick(Minecraft mc) {
+		ClientLevel level = mc.level;
+		if (level == null || mc.player == null) {
+			HOLES.clear();
+			RIFTS.clear();
+			STARS.clear();
+			NOVAS.clear();
+			owner = petOwner = -1;
+			return;
+		}
+		if (mc.isPaused()) return;
+		pickOwner(mc, level);
+		RandomSource r = level.getRandom();
+		pull(mc.player);
+		for (Iterator<Fx> it = HOLES.iterator(); it.hasNext(); ) {
+			Fx f = it.next();
+			if (++f.age > f.p.life()) {
+				it.remove();
+				if (f.p.reach() > 0.0F) burst(mc, level, f.at, f.p.size() * 2.2, 26, r);
+				continue;
+			}
+			holeTick(level, f, r);
+		}
+		for (Iterator<Fx> it = RIFTS.iterator(); it.hasNext(); ) {
+			Fx f = it.next();
+			if (++f.age > f.p.life()) {
+				it.remove();
+				continue;
+			}
+			riftTick(level, f, r);
+		}
+		for (Iterator<Fx> it = STARS.iterator(); it.hasNext(); ) {
+			Fx f = it.next();
+			if (++f.age >= f.p.life()) {
+				it.remove();
+				Vec3 g = starTo(f);
+				burst(mc, level, g.add(0, 0.4, 0), 2.6, 18, r);
+				NOVAS.add(new Fx(new VoidPayload(VoidPayload.NOVA, g.x, g.y + 0.5, g.z, 5.0F, 0, 0, 9, 0)));
+				continue;
+			}
+			Vec3 at = starAt(f, 0.0F);
+			for (int i = 0; i < 2; i++)
+				level.addParticle(Dragons.VOID_STAR, true, true, at.x + r.nextGaussian() * 0.15, at.y + r.nextGaussian() * 0.15, at.z + r.nextGaussian() * 0.15, 0, 0, 0);
+			level.addParticle(Dragons.VOID_PUFF, true, true, at.x, at.y, at.z, r.nextGaussian() * 0.02, r.nextGaussian() * 0.02, r.nextGaussian() * 0.02);
+		}
+		for (Iterator<Fx> it = NOVAS.iterator(); it.hasNext(); ) {
+			Fx f = it.next();
+			if (++f.age > f.p.life()) it.remove();
+			else if (f.age == 1 && f.p.size() >= 10.0F) ring(level, f.at, f.p.size() * 0.35, 40, 0.6 + f.p.size() * 0.02, r);
+		}
+	}
+
+	private static void pickOwner(Minecraft mc, ClientLevel level) {
+		owner = -1;
+		petOwner = -1;
+		double best = Double.MAX_VALUE;
+		for (Ender e : level.getEntitiesOfClass(Ender.class, mc.player.getBoundingBox().inflate(256.0))) {
+			double d = e.distanceToSqr(mc.player);
+			if (d < best) {
+				best = d;
+				owner = e.getId();
+			}
+		}
+		if (owner < 0 && active()) {
+			double near = Double.MAX_VALUE;
+			for (DragonPet p : level.getEntitiesOfClass(DragonPet.class, mc.player.getBoundingBox().inflate(160.0), p -> p.kind == PetKind.ENDER)) {
+				double d = p.distanceToSqr(mc.player);
+				if (d < near) {
+					near = d;
+					petOwner = p.getId();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Each singularity with a reach pulls the local player toward it, sideways only: harder close in, a third as hard in
+	 * the air. Sprinting away gets you out of the attack ones (pull 0.085 at most).
+	 */
+	private static void pull(LocalPlayer pl) {
+		if (pl.isSpectator() || pl.isCreative() || pl.getAbilities().flying || !pl.isAlive() || PlayerState.isDowned(pl)) return;
+		double ax = 0.0, az = 0.0;
+		for (Fx f : HOLES) {
+			float reach = f.p.reach();
+			if (reach <= 0.0F || f.age < 4) continue;
+			double dx = f.at.x - pl.getX(), dz = f.at.z - pl.getZ();
+			double dy = Math.abs(f.at.y - (pl.getY() + 1.0));
+			double d = Math.sqrt(dx * dx + dz * dz);
+			if (d >= reach || d < 0.4 || dy > reach * 0.6) continue;
+			double acc = f.p.pull() * (0.4 + 0.6 * (1.0 - d / reach));
+			// it lets go as it ends
+			acc *= Math.min(1.0, (f.p.life() - f.age) / 6.0);
+			ax += dx / d * acc;
+			az += dz / d * acc;
+		}
+		if (ax == 0.0 && az == 0.0) return;
+		double air = pl.onGround() ? 1.0 : 0.35;
+		pl.setDeltaMovement(pl.getDeltaMovement().add(ax * air, 0.0, az * air));
+	}
+
+	/** Light drawn in from all round, twinkles at its edge. */
+	private static void holeTick(ClientLevel level, Fx f, RandomSource r) {
+		float size = f.p.size();
+		int n = size >= 3.0F ? 4 : 2;
+		for (int i = 0; i < n; i++) {
+			Vec3 d = new Vec3(r.nextGaussian(), r.nextGaussian() * 0.4, r.nextGaussian()).normalize();
+			double rad = size * (2.0 + r.nextDouble() * 4.5);
+			Vec3 at = f.at.add(d.scale(rad));
+			Vec3 tan = new Vec3(d.z, 0.0, -d.x).scale(0.06 + r.nextDouble() * 0.06);
+			level.addParticle(Dragons.VOID_MOTE, true, true, at.x, at.y, at.z, tan.x, tan.y, tan.z);
+		}
+		if (r.nextInt(3) == 0) {
+			Vec3 d = new Vec3(r.nextGaussian(), r.nextGaussian(), r.nextGaussian()).normalize().scale(size * (0.7 + r.nextDouble() * 0.5));
+			level.addParticle(Dragons.VOID_STAR, true, true, f.at.x + d.x, f.at.y + d.y, f.at.z + d.z, 0, 0, 0);
+		}
+		if (f.p.reach() > 0.0F && f.age % 2 == 0) {
+			// dark wisps dragged across the floor toward it
+			double a = r.nextDouble() * Mth.TWO_PI, rr = f.p.reach() * (0.4 + r.nextDouble() * 0.6);
+			Vec3 at = new Vec3(f.at.x + Math.cos(a) * rr, f.at.y - 1.2, f.at.z + Math.sin(a) * rr);
+			Vec3 v = f.at.subtract(at).normalize().scale(0.25);
+			level.addParticle(Dragons.VOID_PUFF, true, true, at.x, at.y, at.z, v.x, 0.0, v.z);
+		}
+	}
+
+	/** Void spilling from the tear's edges, stars inside it. */
+	private static void riftTick(ClientLevel level, Fx f, RandomSource r) {
+		float h = f.p.size(), open = riftOpen(f, 0.0F);
+		if (open < 0.1F) return;
+		double yaw = f.p.reach() * Mth.DEG_TO_RAD;
+		Vec3 side = new Vec3(Math.cos(yaw), 0.0, Math.sin(yaw));
+		for (int i = 0; i < 3; i++) {
+			double y = r.nextDouble() * h, w = h * 0.2 * open * Math.sin(Math.PI * y / h);
+			Vec3 at = f.at.add(side.scale((r.nextBoolean() ? 1 : -1) * w)).add(0, y, 0);
+			level.addParticle(Dragons.VOID_PUFF, true, true, at.x, at.y, at.z, r.nextGaussian() * 0.03, 0.02, r.nextGaussian() * 0.03);
+		}
+		if (r.nextBoolean()) {
+			Vec3 at = f.at.add(side.scale(r.nextGaussian() * h * 0.06 * open)).add(0, r.nextDouble() * h, 0);
+			level.addParticle(Dragons.VOID_STAR, true, true, at.x, at.y, at.z, 0, 0, 0);
+		}
+	}
+
+	/** How open a rift is: tearing open over 4 ticks, closing over its last 6. */
+	static float riftOpen(Fx f, float partial) {
+		float t = f.age + partial, life = f.p.life();
+		return Mth.clamp(Math.min(t / 4.0F, (life - t) / 6.0F), 0.0F, 1.0F);
+	}
+
+	/** Where a falling star lands. */
+	static Vec3 starTo(Fx f) {
+		return new Vec3(f.p.x() + f.p.size(), f.p.reach(), f.p.z() + f.p.pull());
+	}
+
+	/** Where a falling star is: speeding up as it falls, on a slight curve. */
+	static Vec3 starAt(Fx f, float partial) {
+		float k = f.k(partial);
+		double e = k * k * 0.55 + k * 0.45;
+		Vec3 to = starTo(f);
+		Vec3 p = f.at.lerp(to, e);
+		return p.add(0, Math.sin(Math.PI * e) * 1.5, 0);
+	}
+
+	/** A burst of void and stars outward from a point; close by, a little shake. */
+	private static void burst(Minecraft mc, ClientLevel level, Vec3 at, double speed, int n, RandomSource r) {
+		for (int i = 0; i < n; i++) {
+			Vec3 d = new Vec3(r.nextGaussian(), r.nextGaussian() * 0.6 + 0.2, r.nextGaussian()).normalize().scale(speed * (0.05 + r.nextDouble() * 0.12));
+			level.addParticle(i % 3 == 0 ? Dragons.VOID_STAR : Dragons.VOID_PUFF, true, true, at.x, at.y, at.z, d.x, d.y, d.z);
+		}
+		if (mc.player != null) {
+			double dist = mc.player.position().distanceTo(at);
+			if (dist < 14.0) CameraShake.shake((float) (0.35 * (1.0 - dist / 14.0)));
+		}
+	}
+
+	/** A ring of void rolling outward along the floor. */
+	private static void ring(ClientLevel level, Vec3 at, double r0, int n, double speed, RandomSource r) {
+		for (int i = 0; i < n; i++) {
+			double a = Mth.TWO_PI * i / n + r.nextDouble() * 0.1;
+			double c = Math.cos(a), s = Math.sin(a);
+			level.addParticle(Dragons.VOID_PUFF, true, true, at.x + c * r0, at.y, at.z + s * r0, c * speed, 0.0, s * speed);
+		}
+	}
+
+	/** Per Ascendant, every client tick: the breath's roar at its mouth while it lasts. */
+	public static void boss(Ender e) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!(e.level() instanceof ClientLevel) || mc.player == null) return;
+		BREATH.values().removeIf(LoopSound::isStopped);
+		if (e.breathState().x() <= 0.0F) return;
+		LoopSound cur = BREATH.get(e.getId());
+		if (cur != null && !cur.ending()) return;
+		LoopSound s = new LoopSound(Dragons.ENDER_BREATH, () -> {
+			if (e.isRemoved() || e.isDeadOrDying()) return null;
+			Vector3fc b = e.breathState();
+			return b.x() <= 0.0F ? null : e.at(b.x(), b.y(), 0);
+		}, () -> 1.4, 0.3F, 0.2F);
+		BREATH.put(e.getId(), s);
+		mc.getSoundManager().play(s);
+	}
+}

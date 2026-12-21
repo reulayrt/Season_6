@@ -21,7 +21,7 @@ import net.minecraft.world.item.ItemStack;
 /**
  * Capes: a cape slot in the inventory and capes that give buffs while worn. Loot capes (common to epic) come from
  * chests, the dragon capes from the dragons mod's bosses (it gives {@code capes:<dragon>_cape} by id), the Dark Matter
- * Cape from the Ender Dragon.
+ * Cape from the Ender Dragon Ascendant (the dragons mod gives it too).
  */
 public final class Capes implements ModInitializer {
 	public static final String MOD_ID = "capes";

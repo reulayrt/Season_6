@@ -16,6 +16,7 @@ import net.season6.dragons.arena.ArenaLayout;
 import net.season6.dragons.arena.AshArena;
 import net.season6.dragons.arena.FrostArena;
 import net.season6.dragons.arena.StormArena;
+import net.season6.dragons.arena.VoidArena;
 import net.season6.dragons.boss.DragonBoss;
 
 /**
@@ -26,7 +27,15 @@ import net.season6.dragons.boss.DragonBoss;
 public enum DragonKind implements StringRepresentable {
 	GLACIUS("glacius", 0x9FD8FF, BossEvent.BossBarColor.BLUE, FrostArena::new),
 	VORGRATH("vorgrath", 0xFF7A2E, BossEvent.BossBarColor.RED, AshArena::new),
-	MYTHRAX("mythrax", 0xFFE14A, BossEvent.BossBarColor.YELLOW, StormArena::new);
+	MYTHRAX("mythrax", 0xFFE14A, BossEvent.BossBarColor.YELLOW, StormArena::new),
+	/**
+	 * 1.17.0: the Ender Dragon's super form. Its gate stands on the End's main island once the vanilla dragon has died, and
+	 * only a player who has beaten the three others ({@link #ELEMENTAL}) can open it. No lair, no map.
+	 */
+	ENDER("ender", 0xB57BFF, BossEvent.BossBarColor.PURPLE, VoidArena::new);
+
+	/** The three elemental dragons: beating all of them opens the Ender Dragon's gate and earns the guaranteed legendary. */
+	public static final java.util.List<DragonKind> ELEMENTAL = java.util.List.of(GLACIUS, VORGRATH, MYTHRAX);
 
 	public final String id;
 	/** Title colour (boss name, egg name). */
@@ -67,6 +76,11 @@ public enum DragonKind implements StringRepresentable {
 	/** {@code dragons:<id>_fog_gate}. */
 	public Block gate() {
 		return gate;
+	}
+
+	/** Found through a lair in the world (with a map); the Ender Dragon's gate is in the End instead. */
+	public boolean hasLair() {
+		return this != ENDER;
 	}
 
 	public Identifier defeatAdvancement() {

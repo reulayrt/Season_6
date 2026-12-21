@@ -276,6 +276,7 @@ public class PetScreen extends Screen {
 		return "dragons.pet.screen.branch." + switch (kind) {
 			case GLACIUS -> "frost";
 			case MYTHRAX -> "storm";
+			case ENDER -> "void";
 			case VORGRATH -> "ash";
 			default -> "fire";
 		};
@@ -285,6 +286,7 @@ public class PetScreen extends Screen {
 		return switch (kind) {
 			case GLACIUS -> 0x9FD8FF;
 			case MYTHRAX -> 0xFFE14A;
+			case ENDER -> 0xB57BFF;
 			case VORGRATH -> 0xFF8A3A;
 			default -> 0xFF9A50;
 		};

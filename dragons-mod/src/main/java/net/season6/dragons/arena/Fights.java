@@ -77,6 +77,11 @@ public final class Fights {
 		if (BY_PLAYER.containsKey(player.getUUID())) return false;
 		Fight f = BY_GATE.get(key);
 		if (f == null) {
+			// the Ender Dragon Ascendant: only someone who has beaten the three elemental dragons can open its gate (anyone may follow)
+			if (kind == DragonKind.ENDER && !player.isCreative() && !net.season6.dragons.pet.PetRewards.beatAll(player)) {
+				tell(player, Component.translatable("dragons.gate.ender_unworthy"));
+				return false;
+			}
 			f = Fight.create(player.level().getServer(), kind, key, outside, outsideYaw);
 			if (f == null) {
 				tell(player, Component.translatable("dragons.gate.no_arena"));

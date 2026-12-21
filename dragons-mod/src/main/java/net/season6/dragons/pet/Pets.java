@@ -55,7 +55,8 @@ public final class Pets {
 	/** What keeps an egg warm, by element. */
 	public static final TagKey<Block> FIRE_HEAT = TagKey.create(Registries.BLOCK, Dragons.id("egg_heat/fire")),
 			FROST_HEAT = TagKey.create(Registries.BLOCK, Dragons.id("egg_heat/frost")),
-			STORM_HEAT = TagKey.create(Registries.BLOCK, Dragons.id("egg_heat/storm"));
+			STORM_HEAT = TagKey.create(Registries.BLOCK, Dragons.id("egg_heat/storm")),
+			VOID_HEAT = TagKey.create(Registries.BLOCK, Dragons.id("egg_heat/void"));
 
 	/** XP for a kill: the victim's max health (capped), a quarter for anything that isn't a monster. */
 	private static final float XP_CAP = 600.0F, NON_MONSTER = 0.25F;

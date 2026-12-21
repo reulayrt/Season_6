@@ -16,13 +16,17 @@ import net.season6.dragons.Dragons;
 /**
  * What a boss kill gives: one egg per player. Usually a drake egg (its own random colours, sometimes the boss's, and
  * random genes); with a {@link #LEGENDARY_CHANCE} chance the boss's own legendary egg. The first kill that completes
- * every boss (each "defeated" advancement) also gives one legendary egg on top, once per player
- * ({@link #GUARANTEED_GIVEN}): any of the three, equally likely (the Ender Dragon joins with its rework).
+ * the three elemental bosses (each "defeated" advancement) also gives one legendary egg on top, once per player
+ * ({@link #GUARANTEED_GIVEN}): any of the three, equally likely. The Ender Dragon Ascendant (1.17.0) always gives its
+ * legendary egg the first time a player beats it ({@link #ENDER_GIVEN}), then at the usual chance.
  */
 public final class PetRewards {
 	public static final float LEGENDARY_CHANCE = 0.05F;
 	/** Whether this player has had the legendary that comes with beating every boss. Saved with the player. */
 	public static final AttachmentType<Boolean> GUARANTEED_GIVEN = AttachmentRegistry.create(Dragons.id("guaranteed_legendary"),
+			b -> b.persistent(Codec.BOOL).copyOnDeath());
+	/** Whether this player has had the Ascendant's legendary egg from their first kill of it. Saved with the player. */
+	public static final AttachmentType<Boolean> ENDER_GIVEN = AttachmentRegistry.create(Dragons.id("ender_legendary_given"),
 			b -> b.persistent(Codec.BOOL).copyOnDeath());
 
 	private PetRewards() {
@@ -36,6 +40,10 @@ public final class PetRewards {
 		RandomSource r = p.getRandom();
 		PetKind legend = PetKind.of(boss);
 		boolean lucky = r.nextFloat() < LEGENDARY_CHANCE;
+		if (boss == DragonKind.ENDER && !Boolean.TRUE.equals(p.getAttached(ENDER_GIVEN))) {
+			lucky = true; // the first kill always gives its legendary
+			p.setAttached(ENDER_GIVEN, true);
+		}
 		EggData egg = lucky ? new EggData(legend, Genes.legendary(legend)) : EggData.fresh(PetKind.DRAKE, legend, r);
 		give(p, egg);
 		if (lucky) {
@@ -55,9 +63,9 @@ public final class PetRewards {
 		}
 	}
 
-	/** Whether p has every boss's "defeated" advancement. */
+	/** Whether p has the three elemental bosses' "defeated" advancements (Glacius, Vorgrath, Mythrax). */
 	public static boolean beatAll(ServerPlayer p) {
-		for (DragonKind k : DragonKind.values()) {
+		for (DragonKind k : DragonKind.ELEMENTAL) {
 			AdvancementHolder adv = p.level().getServer().getAdvancements().get(k.defeatAdvancement());
 			if (adv == null || !p.getAdvancements().getOrStartProgress(adv).isDone()) return false;
 		}

@@ -48,6 +48,7 @@ public class LairStructure extends Structure {
 				long seed = ctx.random().nextLong();
 				return new GenerationStub(new BlockPos(cx, y, cz), b -> b.addPiece(new StormLairPiece(cx, y, cz, seed)));
 			});
+			case ENDER -> Optional.empty(); // no lair: its gate stands in the End (world.EnderGate)
 		};
 	}
 

@@ -34,4 +34,7 @@ public class DragonRenderState extends LivingEntityRenderState {
 	public java.util.List<Bolts.Line> bolts;
 	public float[][] orbs = { new float[0] };
 	public int orbCount;
+	/** The Ascendant: the void effects it draws (only the one that draws them all), and how much of its size is left while it dies. */
+	public VoidRender.Frame voidFrame;
+	public float voidScale = 1.0F;
 }

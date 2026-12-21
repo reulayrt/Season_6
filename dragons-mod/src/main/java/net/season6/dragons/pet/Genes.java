@@ -64,6 +64,7 @@ public record Genes(float vigor, float might, float swiftness, int primary, int 
 			case GLACIUS -> new int[][] { { 0xBFE3F5, 0x8FC0E0, 0xE6F2FA, 0x5A8CB8 }, { 0x3A6EA5, 0xFFFFFF, 0xA0E0FF } };
 			case VORGRATH -> new int[][] { { 0x4A4643, 0x2E2A28, 0x7A3A24, 0x9E2A22 }, { 0xFF7A2E, 0xF2C84A, 0xFF4A1A } };
 			case MYTHRAX -> new int[][] { { 0x3A3F58, 0x2A2E44, 0x5A5A7A, 0x8A7A3A }, { 0xF0C850, 0xFFE15A, 0xFFF0A0 } };
+			case ENDER -> new int[][] { { 0x1C1628, 0x141020, 0x2C2242, 0x3A2A5A }, { 0xB57BFF, 0xD8B8FF, 0x8A4FE0 } };
 			default -> null;
 		};
 	}
@@ -120,9 +121,10 @@ public record Genes(float vigor, float might, float swiftness, int primary, int 
 			case GLACIUS -> 0xA0F0FF;
 			case VORGRATH -> 0xFF8A2A;
 			case MYTHRAX -> 0xFFE15A;
+			case ENDER -> 0xD08CFF;
 			default -> EYES[0];
 		};
-		return new Genes(1.0F, 1.0F, 1.0F, body, mark, kind == PetKind.MYTHRAX ? 0xD8B04A : 0xEDE3CE, eyes, look(3, 0, 0, 0, false));
+		return new Genes(1.0F, 1.0F, 1.0F, body, mark, kind == PetKind.MYTHRAX ? 0xD8B04A : kind == PetKind.ENDER ? 0x2A2236 : 0xEDE3CE, eyes, look(3, 0, 0, 0, false));
 	}
 
 	/**

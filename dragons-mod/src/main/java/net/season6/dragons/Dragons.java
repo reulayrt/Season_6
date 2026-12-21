@@ -53,6 +53,7 @@ import net.season6.dragons.arena.PlayerState;
 import net.season6.dragons.block.DragonFireBlock;
 import net.season6.dragons.block.FogGateBlock;
 import net.season6.dragons.boss.DragonBoss;
+import net.season6.dragons.boss.Ender;
 import net.season6.dragons.boss.Glacius;
 import net.season6.dragons.boss.Mythrax;
 import net.season6.dragons.boss.Vorgrath;
@@ -61,9 +62,11 @@ import net.season6.dragons.net.FireRingPayload;
 import net.season6.dragons.net.OrbPayload;
 import net.season6.dragons.net.ChannelPayload;
 import net.season6.dragons.net.ShotPayload;
+import net.season6.dragons.net.VoidPayload;
 import net.season6.dragons.pet.PetKind;
 import net.season6.dragons.pet.Pets;
 import net.season6.dragons.net.MusicPayload;
+import net.season6.dragons.world.EnderGate;
 import net.season6.dragons.world.LairMaps;
 import net.season6.dragons.world.LairRegistry;
 
@@ -82,6 +85,7 @@ public class Dragons implements ModInitializer {
 	public static EntityType<Glacius> GLACIUS;
 	public static EntityType<Vorgrath> VORGRATH;
 	public static EntityType<Mythrax> MYTHRAX;
+	public static EntityType<Ender> ENDER;
 
 	/**
 	 * Vorgrath's fire. {@code dragon_fire} is in {@code #minecraft:is_fire}; Fire Resistance halves it ({@code arena.ArenaFire}).
@@ -91,6 +95,8 @@ public class Dragons implements ModInitializer {
 			DRAGON_FIRE_RESISTED = ResourceKey.create(Registries.DAMAGE_TYPE, id("dragon_fire_resisted"));
 	/** Mythrax's lightning (breath, strikes, arcs, orbs): armor and Protection count, nothing else special. */
 	public static final ResourceKey<DamageType> DRAGON_LIGHTNING = ResourceKey.create(Registries.DAMAGE_TYPE, id("dragon_lightning"));
+	/** 1.17.0, the Ender Dragon Ascendant: its breath, stars, singularities, the void tears. Armor counts, nothing resists it. */
+	public static final ResourceKey<DamageType> DRAGON_VOID = ResourceKey.create(Registries.DAMAGE_TYPE, id("dragon_void"));
 
 	public static SoundEvent GLACIUS_ROAR, GLACIUS_ROAR_DEEP, GLACIUS_ROAR_ICE, GLACIUS_GROWL, GLACIUS_HURT, GLACIUS_DEATH,
 			GLACIUS_BREATH_CHARGE, GLACIUS_BREATH, GLACIUS_IMPACT, GLACIUS_WINGS, GLACIUS_SHATTER, GLACIUS_NOVA_CHARGE,
@@ -101,6 +107,8 @@ public class Dragons implements ModInitializer {
 	public static SoundEvent MYTHRAX_ROAR, MYTHRAX_ROAR_DEEP, MYTHRAX_GROWL, MYTHRAX_HURT, MYTHRAX_DEATH, MYTHRAX_CHARGE, MYTHRAX_CRACKLE,
 			MYTHRAX_BLAST, MYTHRAX_ZAP, MYTHRAX_STRIKE, MYTHRAX_THUNDER, MYTHRAX_IMPACT, MYTHRAX_WINGS, MYTHRAX_STEP, MYTHRAX_BITE, MYTHRAX_DASH,
 			MYTHRAX_BLINK, MYTHRAX_HUM, MYTHRAX_ORB, MYTHRAX_MELT;
+	public static SoundEvent ENDER_ROAR, ENDER_ROAR_DEEP, ENDER_GROWL, ENDER_HURT, ENDER_DEATH, ENDER_WINGS, ENDER_STEP, ENDER_BITE, ENDER_IMPACT,
+			ENDER_CHARGE, ENDER_BLAST, ENDER_BREATH, ENDER_RIFT, ENDER_SINGULARITY, ENDER_HUM, ENDER_COLLAPSE, ENDER_STAR, ENDER_CHIME, ENDER_TEAR;
 
 	/**
 	 * Frost effects (client particles in {@code client.FrostParticles}): breath / burst puffs, ice splinters, sparkles,
@@ -133,6 +141,14 @@ public class Dragons implements ModInitializer {
 	 */
 	public static final SimpleParticleType SPARK = particle("spark"), ARC_GLOW = particle("arc_glow"),
 			STORM_MARK = particle("storm_mark"), STORM_MARK_LOCKED = particle("storm_mark_locked");
+
+	/**
+	 * 1.17.0, void effects (client particles in {@code client.VoidParticles}): a soft puff of darkness with violet edges, a
+	 * twinkling star, a drifting mote of violet light (also the void arena's ambient particle), telegraph marks on the ground
+	 * (violet; locked = white).
+	 */
+	public static final SimpleParticleType VOID_PUFF = particle("void_puff"), VOID_STAR = particle("void_star"), VOID_MOTE = particle("void_mote"),
+			VOID_MARK = particle("void_mark"), VOID_MARK_LOCKED = particle("void_mark_locked");
 
 	/** Dragon fire on the ground (see {@link DragonFireBlock}). */
 	public static Block FIRE_BLOCK;
@@ -177,6 +193,13 @@ public class Dragons implements ModInitializer {
 						.sized(3.8F, 4.2F).eyeHeight(3.8F).clientTrackingRange(16).updateInterval(1).build(mythraxKey));
 		DragonKind.MYTHRAX.type = MYTHRAX;
 		registerSpawnEgg(DragonKind.MYTHRAX, MYTHRAX);
+
+		ResourceKey<EntityType<?>> enderKey = ResourceKey.create(Registries.ENTITY_TYPE, id("ender"));
+		ENDER = Registry.register(BuiltInRegistries.ENTITY_TYPE, enderKey,
+				FabricEntityType.Builder.createMob(Ender::new, MobCategory.MONSTER, mob -> mob.defaultAttributes(Ender::attributes))
+						.sized(4.4F, 5.0F).eyeHeight(4.4F).clientTrackingRange(16).updateInterval(1).build(enderKey));
+		DragonKind.ENDER.type = ENDER;
+		registerSpawnEgg(DragonKind.ENDER, ENDER);
 
 		GLACIUS_ROAR = sound("entity.glacius.roar");
 		GLACIUS_ROAR_DEEP = sound("entity.glacius.roar_deep");
@@ -234,6 +257,26 @@ public class Dragons implements ModInitializer {
 		MYTHRAX_ORB = sound("entity.mythrax.orb");
 		MYTHRAX_MELT = sound("entity.mythrax.melt");
 
+		ENDER_ROAR = sound("entity.ender.roar");
+		ENDER_ROAR_DEEP = sound("entity.ender.roar_deep");
+		ENDER_GROWL = sound("entity.ender.growl");
+		ENDER_HURT = sound("entity.ender.hurt");
+		ENDER_DEATH = sound("entity.ender.death");
+		ENDER_WINGS = sound("entity.ender.wings");
+		ENDER_STEP = sound("entity.ender.step");
+		ENDER_BITE = sound("entity.ender.bite");
+		ENDER_IMPACT = sound("entity.ender.impact");
+		ENDER_CHARGE = sound("entity.ender.charge");
+		ENDER_BLAST = sound("entity.ender.blast");
+		ENDER_BREATH = sound("entity.ender.breath");
+		ENDER_RIFT = sound("entity.ender.rift");
+		ENDER_SINGULARITY = sound("entity.ender.singularity");
+		ENDER_HUM = sound("entity.ender.hum");
+		ENDER_COLLAPSE = sound("entity.ender.collapse");
+		ENDER_STAR = sound("entity.ender.star");
+		ENDER_CHIME = sound("entity.ender.chime");
+		ENDER_TEAR = sound("entity.ender.tear");
+
 		// dragon pets: hatchlings, eggs, the skill tree; the boss eggs are their legendary eggs
 		Pets.init();
 		for (DragonKind k : DragonKind.values()) k.egg = PetKind.of(k).egg();
@@ -245,8 +288,10 @@ public class Dragons implements ModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(ChannelPayload.TYPE, ChannelPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(BoltPayload.TYPE, BoltPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(OrbPayload.TYPE, OrbPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(VoidPayload.TYPE, VoidPayload.CODEC);
 
 		ServerTickEvents.END_SERVER_TICK.register(Fights::tick);
+		EnderGate.init();
 		ServerLivingEntityEvents.ALLOW_DEATH.register((entity, src, amount) -> !(entity instanceof ServerPlayer p) || Fights.allowDeath(p));
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, src, amount) ->
 				!(entity instanceof Player p && PlayerState.isDowned(p)) || src.is(DamageTypes.GENERIC_KILL));

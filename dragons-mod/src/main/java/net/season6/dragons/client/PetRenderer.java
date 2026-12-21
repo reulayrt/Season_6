@@ -54,6 +54,7 @@ public class PetRenderer extends MobRenderer<DragonPet, PetRenderState, PetModel
 		animFor = switch (kind) {
 			case GLACIUS -> new String[] { null, "bite", "breath", "bite", "tail", "roar", "leap", "wake", "nova", "dive", "stomp", "soar" };
 			case MYTHRAX -> new String[] { null, "bite", "breath", "bite", "tail", "call", "dash", "wake", "discharge", "dive", "claw", "soar" };
+			case ENDER -> new String[] { null, "bite", "breath", "comets", "tail", "call", "rift", "wake", "call", "dive", "stomp", "soar" };
 			default -> new String[] { null, "bite", "breath", "bombs", "tail", "roar", "charge", "wake", "roar", "meteor", "eruption", "soar" };
 		};
 		if (kind.legendary()) {
@@ -110,12 +111,14 @@ public class PetRenderer extends MobRenderer<DragonPet, PetRenderState, PetModel
 		s.eyes = e.eyeColor();
 		s.look = e.look();
 		s.bolts = kind == PetKind.MYTHRAX && StormFx.petOwner(e) ? Bolts.lines() : null;
+		s.voidFrame = kind == PetKind.ENDER && VoidFx.petOwner(e) ? VoidRender.frame(partial) : null;
 	}
 
 	@Override
 	public void submit(PetRenderState s, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
 		super.submit(s, pose, collector, camera);
 		if (s.bolts != null && !s.bolts.isEmpty()) DragonRenderer.submitBolts(s.bolts, new Vec3(s.x, s.y, s.z), pose, collector, camera);
+		if (s.voidFrame != null) VoidRender.submit(s.voidFrame, new Vec3(s.x, s.y, s.z), pose, collector, camera);
 	}
 
 	@Override
@@ -152,6 +155,7 @@ public class PetRenderer extends MobRenderer<DragonPet, PetRenderState, PetModel
 	protected AABB getBoundingBoxForCulling(DragonPet e) {
 		// the young Mythrax that draws the bolts: they can be well away from it
 		if (kind == PetKind.MYTHRAX && StormFx.petOwner(e)) return e.getBoundingBox().inflate(48.0);
+		if (kind == PetKind.ENDER && VoidFx.petOwner(e)) return e.getBoundingBox().inflate(48.0);
 		return e.getBoundingBox().inflate(1.5, 1.0, 1.5);
 	}
 

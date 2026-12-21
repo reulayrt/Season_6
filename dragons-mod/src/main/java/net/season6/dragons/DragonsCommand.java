@@ -48,6 +48,7 @@ final class DragonsCommand {
 				.then(Commands.literal("gate").then(kindArg().executes(DragonsCommand::gate)))
 				.then(Commands.literal("enter").then(kindArg().executes(DragonsCommand::enter)))
 				.then(Commands.literal("map").then(kindArg().executes(DragonsCommand::map)))
+				.then(Commands.literal("endgate").executes(DragonsCommand::endGate))
 				.then(Commands.literal("act").then(Commands.argument("move", StringArgumentType.word())
 						.suggests((ctx, b) -> {
 							DragonBoss boss = nearest(ctx.getSource());
@@ -224,10 +225,26 @@ final class DragonsCommand {
 		return ok ? 1 : 0;
 	}
 
+	/** Raises the Ender Dragon Ascendant's gate on the End's main island now (as if the vanilla dragon had died). */
+	private static int endGate(CommandContext<CommandSourceStack> ctx) {
+		net.minecraft.server.level.ServerLevel end = ctx.getSource().getServer().getLevel(net.minecraft.world.level.Level.END);
+		if (end == null) {
+			ctx.getSource().sendFailure(Component.literal("No End dimension"));
+			return 0;
+		}
+		net.season6.dragons.world.EnderGate.place(end);
+		ctx.getSource().sendSuccess(() -> Component.literal("Raised the Ender Dragon Ascendant's gate in the End at " + net.season6.dragons.world.EnderGate.X + ", " + net.season6.dragons.world.EnderGate.Z), true);
+		return 1;
+	}
+
 	/** A lair map from here (the same map a librarian or piglin would give). */
 	private static int map(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
 		DragonKind k = kind(ctx);
 		if (k == null) return 0;
+		if (!k.hasLair()) {
+			ctx.getSource().sendFailure(Component.literal("The " + k.id + " dragon has no lair: its gate stands on the End's main island once the Ender Dragon has died (/dragons endgate)"));
+			return 0;
+		}
 		ServerPlayer p = ctx.getSource().getPlayerOrException();
 		net.minecraft.world.item.ItemStack map = net.season6.dragons.world.LairMaps.create(p.level(), k, p.blockPosition());
 		if (map.isEmpty()) {

@@ -98,6 +98,7 @@ public class PetEggBlock extends BaseEntityBlock {
 		switch (kind.element) {
 			case FROST -> level.addParticle(Dragons.FROST_GLINT, x + dx, y + random.nextDouble() * 0.4, z + dz, 0, 0.01, 0);
 			case STORM -> level.addParticle(Dragons.SPARK, x + dx, y + random.nextDouble() * 0.4, z + dz, dx * 0.2, 0.05, dz * 0.2);
+			case VOID -> level.addParticle(random.nextBoolean() ? ParticleTypes.REVERSE_PORTAL : Dragons.VOID_MOTE, x + dx, y + random.nextDouble() * 0.4, z + dz, 0, 0.02, 0);
 			default -> level.addParticle(random.nextBoolean() ? ParticleTypes.SMALL_FLAME : Dragons.EMBER, x + dx, y + random.nextDouble() * 0.3, z + dz, 0, 0.01, 0);
 		}
 		if (egg.progress() > 0.85F && random.nextInt(4) == 0)

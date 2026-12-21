@@ -11,7 +11,7 @@ import net.minecraft.world.item.Items;
 /**
  * The skill trees. Every dragon has four branches: Body (health, armor, healing), Fang and Wing (bite, speed, the tail
  * sweep and the sky dive), its element (moves of what it is: fire for drakes, Vorgrath's own fire, Glacius' frost,
- * Mythrax's lightning) and Breath (the strafing run, breath upgrades and the element's sky siege; it opens once the
+ * Mythrax's lightning, the young Ender Dragon's void) and Breath (the strafing run, breath upgrades and the element's sky siege; it opens once the
  * element's breath is learned). A branch is a chain: each node needs the one above it learned once and the dragon at
  * that row's level. A dragon gets one skill point a level ({@link DragonPet#MAX_LEVEL} in all); learning everything would take
  * {@link #fullCost} points, so a dragon is built one way or another. Resetting gives every point back for a Nether Star.
@@ -66,6 +66,13 @@ public final class PetSkills {
 			new Node("storm_charge", ELEMENT, 3, 2, 1, false, Items.ECHO_SHARD),
 			new Node("storm_call", ELEMENT, 4, 1, 3, true, Items.TRIDENT));
 
+	private static final List<Node> VOID_NODES = List.of(
+			new Node("void_bite", ELEMENT, 0, 3, 1, false, Items.ENDER_PEARL),
+			new Node("void_breath", ELEMENT, 1, 3, 1, true, Items.ENDER_EYE),
+			new Node("rift_step", ELEMENT, 2, 3, 1, true, Items.CHORUS_FRUIT),
+			new Node("void_shroud", ELEMENT, 3, 2, 1, false, Items.SHULKER_SHELL),
+			new Node("singularity", ELEMENT, 4, 1, 3, true, Items.NETHER_STAR));
+
 	/** Breath: its first row needs the element's breath (row 2 of the element branch), see {@link #parent}. */
 	private static List<Node> breathNodes(Item trail, String siege, Item siegeIcon) {
 		return List.of(
@@ -79,6 +86,7 @@ public final class PetSkills {
 	private static final List<Node> FIRE_BREATH = breathNodes(Items.CAMPFIRE, "sky_siege", Items.FIREWORK_ROCKET);
 	private static final List<Node> FROST_BREATH = breathNodes(Items.SNOW_BLOCK, "frost_tempest", Items.ICE);
 	private static final List<Node> STORM_BREATH = breathNodes(Items.LIGHTNING_ROD.asList().get(0), "skyrend", Items.HEART_OF_THE_SEA);
+	private static final List<Node> VOID_BREATH = breathNodes(Items.CRYING_OBSIDIAN, "eclipse", Items.END_CRYSTAL);
 
 	private static final Map<PetKind, List<Node>> TREES = new HashMap<>();
 
@@ -90,11 +98,13 @@ public final class PetSkills {
 				case VORGRATH -> VORGRATH_NODES;
 				case GLACIUS -> FROST_NODES;
 				case MYTHRAX -> STORM_NODES;
+				case ENDER -> VOID_NODES;
 				default -> FIRE_NODES;
 			});
 			all.addAll(switch (k.element) {
 				case FROST -> FROST_BREATH;
 				case STORM -> STORM_BREATH;
+				case VOID -> VOID_BREATH;
 				default -> FIRE_BREATH;
 			});
 			TREES.put(k, List.copyOf(all));

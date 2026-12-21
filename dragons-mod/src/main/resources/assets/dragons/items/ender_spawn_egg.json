@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "dragons:item/ender_spawn_egg"
+  }
+}

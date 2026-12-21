@@ -1,0 +1,39 @@
+{
+  "ambient_light": 0.22,
+  "attributes": {
+    "minecraft:gameplay/bed_rule": {
+      "can_set_spawn": "never",
+      "can_sleep": "never",
+      "explodes": false
+    },
+    "minecraft:gameplay/respawn_anchor_works": false,
+    "minecraft:gameplay/can_start_raid": false,
+    "minecraft:visual/ambient_light_color": "#3a2a4f",
+    "minecraft:visual/sky_color": "#000000",
+    "minecraft:visual/fog_color": "#140c1e",
+    "minecraft:visual/fog_start_distance": 24,
+    "minecraft:visual/fog_end_distance": 160,
+    "minecraft:visual/sky_light_factor": 0.0,
+    "minecraft:visual/cloud_color": "#00000000",
+    "minecraft:visual/cloud_height": 200,
+    "minecraft:visual/star_brightness": 0,
+    "minecraft:visual/sun_angle": 180,
+    "minecraft:visual/moon_angle": 180,
+    "minecraft:visual/star_angle": 180,
+    "minecraft:visual/sky_light_color": "#ac60cd",
+    "minecraft:gameplay/sky_light_level": 0
+  },
+  "coordinate_scale": 1,
+  "has_ceiling": false,
+  "has_ender_dragon_fight": false,
+  "has_fixed_time": true,
+  "has_skylight": false,
+  "height": 256,
+  "infiniburn": "#minecraft:infiniburn_end",
+  "logical_height": 256,
+  "min_y": 0,
+  "monster_spawn_block_light_limit": 0,
+  "monster_spawn_light_level": 0,
+  "skybox": "end",
+  "timelines": []
+}
