@@ -73,7 +73,7 @@ public final class Pets {
 			ResourceKey<EntityType<?>> key = ResourceKey.create(Registries.ENTITY_TYPE, Dragons.id(kind.id));
 			EntityType.Builder<DragonPet> b = FabricEntityType.Builder.<DragonPet>createMob((t, l) -> new DragonPet(t, l, kind),
 					MobCategory.CREATURE, mob -> mob.defaultAttributes(DragonPet::attributes));
-			b = b.sized(1.1F, 1.25F).eyeHeight(1.05F).clientTrackingRange(10);
+			b = b.sized(1.1F, 1.25F).eyeHeight(1.05F).clientTrackingRange(10).updateInterval(1);
 			if (kind.element == PetKind.Element.FIRE) b = b.fireImmune();
 			kind.type = Registry.register(BuiltInRegistries.ENTITY_TYPE, key, b.build(key));
 

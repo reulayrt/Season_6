@@ -27,6 +27,8 @@ public class PetModel extends EntityModel<PetRenderState> {
 	/** Drake shapes: horns [style][parts], spines [style][parts], tail tips [style]; empty for legendaries. */
 	private final ModelPart[][] horns = new ModelPart[4][], spines = new ModelPart[3][];
 	private final ModelPart[] tips = new ModelPart[3];
+	/** Length of the fly loop (ms): one wing beat. */
+	private final long flyMs;
 
 	public PetModel(ModelPart root, Map<String, AnimationDefinition> defs) {
 		super(root, RenderTypes::entityCutout);
@@ -46,6 +48,8 @@ public class PetModel extends EntityModel<PetRenderState> {
 			tips[k] = lookup.apply("t" + k);
 		}
 		defs.forEach((name, def) -> anims.put(name, def.bake(root)));
+		AnimationDefinition fly = defs.get("fly");
+		flyMs = fly == null ? 1000L : Math.max(1L, (long) (fly.lengthInSeconds() * 1000.0F));
 	}
 
 	private static ModelPart[] find(java.util.function.Function<String, ModelPart> lookup, String... names) {
@@ -66,7 +70,7 @@ public class PetModel extends EntityModel<PetRenderState> {
 		}
 		if (!acting) {
 			if (s.sitting) play("sleep", (long) (age * 50.0F));
-			else if (s.flying) play("fly", (long) (age * 50.0F * 1.7F));
+			else if (s.flying) fly(s);
 			else walk(s);
 		}
 		if (!s.sitting && (!acting || s.flying)) look(s);
@@ -78,6 +82,25 @@ public class PetModel extends EntityModel<PetRenderState> {
 	private void play(String name, long ms) {
 		KeyframeAnimation a = anims.get(name);
 		if (a != null) a.apply(ms, 1.0F);
+	}
+
+	/**
+	 * Flight: beating wings blended with a glide on spread wings by how much it flaps. The glide is the fly loop held
+	 * halfway between its up- and downstroke (wings spread with a slight lift); while it glides a slow ripple runs
+	 * through the wings and tips. The beat clock comes from the dragon, so a burst of flaps starts and settles smoothly.
+	 */
+	private void fly(PetRenderState s) {
+		KeyframeAnimation a = anims.get("fly");
+		if (a == null) return;
+		float f = Mth.clamp(s.flap, 0.0F, 1.0F), g = 1.0F - f, age = s.ageInTicks;
+		float phase = s.beat - Mth.floor(s.beat);
+		if (f > 0.001F) a.apply((long) (phase * flyMs), f);
+		if (g > 0.001F) a.apply(flyMs / 4L, g);
+		float w = Mth.sin(age * 0.19F) * 0.035F * g, tip = Mth.sin(age * 0.19F - 0.9F) * 0.06F * g;
+		add("wing_l", p -> p.zRot += w);
+		add("wing_r", p -> p.zRot -= w);
+		add("hand_l", p -> p.zRot += tip);
+		add("hand_r", p -> p.zRot -= tip);
 	}
 
 	/** A hatchling's proportions: a big head on a short neck, small wings, a shorter tail. */

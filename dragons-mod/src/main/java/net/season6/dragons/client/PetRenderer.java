@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 
 import net.minecraft.client.animation.AnimationDefinition;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -87,6 +88,10 @@ public class PetRenderer extends MobRenderer<DragonPet, PetRenderState, PetModel
 		s.kind = kind;
 		s.sitting = e.isInSittingPose();
 		s.flying = e.isFlying();
+		s.bodyPitch = net.minecraft.util.Mth.lerp(partial, e.bodyPitchO, e.bodyPitch);
+		s.bank = net.minecraft.util.Mth.lerp(partial, e.bankO, e.bank);
+		s.flap = net.minecraft.util.Mth.lerp(partial, e.flapO, e.flap);
+		s.beat = net.minecraft.util.Mth.lerp(partial, e.beatO, e.beat);
 		s.action = null;
 		int act = e.clientAction;
 		if (act > 0 && act < animFor.length && e.actionAnim.isStarted()) {
@@ -121,6 +126,21 @@ public class PetRenderer extends MobRenderer<DragonPet, PetRenderState, PetModel
 	@Override
 	protected int getModelTint(PetRenderState s) {
 		return kind.legendary() ? -1 : 0xFF000000 | s.primary;
+	}
+
+	/** Height (blocks, before the model scale) its body pitches and banks round in flight: about the middle of its body. */
+	private static final float PIVOT = 0.6F;
+
+	@Override
+	protected void setupRotations(PetRenderState s, PoseStack pose, float bodyRot, float scale) {
+		super.setupRotations(s, pose, bodyRot, scale);
+		if (s.bodyPitch != 0.0F || s.bank != 0.0F) {
+			// as the bosses: the model faces -z here, nose down is a negative turn about x, a right bank a negative turn about z
+			pose.translate(0.0F, PIVOT, 0.0F);
+			pose.mulPose(Axis.XP.rotationDegrees(-s.bodyPitch));
+			pose.mulPose(Axis.ZP.rotationDegrees(-s.bank));
+			pose.translate(0.0F, -PIVOT, 0.0F);
+		}
 	}
 
 	@Override

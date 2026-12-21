@@ -161,23 +161,9 @@ public final class PetMoves {
 		return new Vec3(d.x * c - d.z * s, 0.0, d.x * s + d.z * c);
 	}
 
-	/** Points the dragon (body, head and travel) along d. */
-	private static void face(DragonPet pet, Vec3 d) {
-		float yaw = (float) (Mth.atan2(d.z, d.x) * Mth.RAD_TO_DEG) - 90.0F;
-		pet.setYRot(yaw);
-		pet.yBodyRot = yaw;
-		pet.setYHeadRot(yaw);
-	}
-
-	/** Moves it toward to at up to max blocks a tick (flying: no gravity). */
-	private static void flyTo(DragonPet pet, Vec3 to, double max, double ease) {
-		Vec3 d = to.subtract(pet.position());
-		double len = d.length();
-		if (len < 1.0E-3) {
-			pet.setDeltaMovement(Vec3.ZERO);
-			return;
-		}
-		pet.setDeltaMovement(d.scale(Math.min(max, len * ease + 0.05) / len));
+	/** Flies it toward to at up to pace blocks a tick ({@link PetFlight}: keeping its momentum, turning along an arc); braking, it stops there. */
+	private static void flyTo(DragonPet pet, Vec3 to, double pace, boolean brake) {
+		pet.flight().toward(to, pace, brake);
 	}
 
 	// ---- breath upgrades (the Breath branch) ---------------------------------------------------------------------
@@ -391,6 +377,7 @@ public final class PetMoves {
 				return;
 			}
 			if (t < length) pet.getLookControl().setLookAt(target, 30.0F, 30.0F);
+			if (flies() && !pet.isFlying()) pet.setFlying(true);
 			step(level, t);
 			if (++t >= length) pet.running = null;
 		}
@@ -418,7 +405,10 @@ public final class PetMoves {
 
 		@Override
 		public boolean canUse() {
-			if (pet.isOrderedToSit() || pet.running != null || pet.tickCount < pet.movesReadyAt) return false;
+			if (pet.isOrderedToSit()) return false;
+			// a move started from outside (/dragons pet move) runs under this goal too, so following and melee stand aside
+			if (pet.running != null) return true;
+			if (pet.tickCount < pet.movesReadyAt) return false;
 			LivingEntity t = pet.getTarget();
 			if (t == null || !t.isAlive() || t.level() != pet.level()) return false;
 			Running r = pick(pet, (ServerLevel) pet.level(), t);
@@ -586,14 +576,14 @@ public final class PetMoves {
 		void step(ServerLevel level, int t) {
 			Vec3 at = target.position();
 			if (t < 12) {
-				Vec3 up = at.add(0, 6, 0).subtract(pet.position());
-				pet.setDeltaMovement(up.normalize().scale(Math.min(0.7, up.length() / 4.0)));
+				pet.flight().toward(at.add(0, 6, 0), 0.65, true);
+				pet.flight().agile(1.6);
 				if (t == 2) sound(level, pet.position(), Dragons.GLACIUS_WINGS, 0.8F, 1.6F);
 				return;
 			}
 			if (!landed && t < 26) {
 				Vec3 d = at.add(0, 0.5, 0).subtract(pet.position());
-				pet.setDeltaMovement(d.normalize().scale(1.25));
+				pet.flight().drive(d.normalize().scale(1.25));
 				if (t % 2 == 0) p(level, ParticleTypes.CLOUD, pet.position().add(0, 0.5, 0), 2, 0.2, 0.01);
 				if (d.length() < 2.0 || pet.onGround() || t == 25) {
 					landed = true;
@@ -621,8 +611,8 @@ public final class PetMoves {
 		double up = Mth.clamp(headroom((ServerLevel) pet.level(), c) - pet.getBbHeight() - 0.4, 1.5, 3.5);
 		Vec3 spot = c.add(out.scale(4.5)).add(0, up, 0);
 		if (!pet.level().noCollision(pet, pet.getDimensions(pet.getPose()).makeBoundingBox(spot))) spot = pet.position();
-		if (t < charge) flyTo(pet, spot, 0.5, 0.3);
-		else flyTo(pet, spot, 0.12, 0.08);
+		flyTo(pet, spot, t < charge ? 0.45 : 0.15, true);
+		pet.flight().face(c);
 	}
 
 	/**
@@ -740,7 +730,7 @@ public final class PetMoves {
 	 * the target, and ends plunging onto it.
 	 */
 	static final class Strafe extends Running {
-		private static final int ROAR = 14, APPROACH = 24, PASS = 30, OUT = 10, CLIMB = 12, PLUNGE = 18;
+		private static final int ROAR = 14, APPROACH = 40, PASS = 30, OUT = 10, CLIMB = 12, PLUNGE = 18;
 		private static final int S_ROAR = 0, S_APPROACH = 1, S_PASS = 2, S_OUT = 3, S_CLIMB = 4, S_PLUNGE = 5;
 		private final boolean siege;
 		private final PetKind.Element element;
@@ -793,17 +783,21 @@ public final class PetMoves {
 			if (!strikes.isEmpty() && stage != S_PASS && k % 3 == 0) strike(level, strikes.remove(0));
 			switch (stage) {
 				case S_ROAR -> {
-					if (pet.isFlying()) pet.setDeltaMovement(pet.getDeltaMovement().scale(0.5));
+					if (pet.isFlying()) {
+						// hangs where it is while it roars
+						flyTo(pet, pet.position(), 0.2, true);
+						pet.flight().face(target.position());
+					}
 					if (k == 4) p(level, element == PetKind.Element.FROST ? Dragons.FROST_GLINT : element == PetKind.Element.STORM ? Dragons.SPARK : Dragons.EMBER,
 							mouth(pet), 12, 0.4, 0.1);
 					if (k >= ROAR) approach(level, flat(pet, pet.position(), target.position()), t);
 				}
 				case S_APPROACH -> {
+					// it swings round onto the line: to a point short of the pass's start first, so it arrives along it
 					Vec3 d = from.subtract(pet.position());
-					flyTo(pet, from, 0.75, 0.35);
-					// turning into the pass for the last stretch
-					face(pet, d.length() < 3.0 ? dir : new Vec3(d.x, 0, d.z));
-					if (d.length() < 1.2 || k >= APPROACH) {
+					flyTo(pet, d.length() > 3.0 ? from.subtract(dir.scale(2.5)) : from, 0.55, false);
+					pet.flight().agile(1.5);
+					if (d.length() < 2.0 || k >= APPROACH) {
 						to(S_PASS, t);
 						pet.animate(DragonPet.ACT_SOAR);
 						sound(level, mouth(pet), switch (element) {
@@ -818,8 +812,7 @@ public final class PetMoves {
 					// pulls up past the target
 					Vec3 out = to.add(dir.scale(4.0));
 					out = new Vec3(out.x, target.getY() + Mth.clamp(headroom(level, out) - pet.getBbHeight() - 0.4, 1.0, 3.5), out.z);
-					flyTo(pet, out, 0.5, 0.3);
-					face(pet, dir);
+					flyTo(pet, out, 0.5, false);
 					if (k >= OUT) {
 						if (strikes.isEmpty()) end();
 						else if (k >= OUT + 30) end();
@@ -827,7 +820,8 @@ public final class PetMoves {
 				}
 				case S_CLIMB -> {
 					Vec3 up = target.position().add(0, Math.min(6.0, headroom(level, target.position()) - pet.getBbHeight() - 0.4), 0);
-					flyTo(pet, up, 0.7, 0.25);
+					flyTo(pet, up, 0.6, true);
+					pet.flight().agile(1.5);
 					if (k >= CLIMB) {
 						to(S_PLUNGE, t);
 						sound(level, pet.position(), Dragons.GLACIUS_WINGS, 0.9F, 1.4F);
@@ -835,8 +829,7 @@ public final class PetMoves {
 				}
 				case S_PLUNGE -> {
 					Vec3 d = target.position().add(0, 0.5, 0).subtract(pet.position());
-					pet.setDeltaMovement(d.normalize().scale(1.25));
-					face(pet, new Vec3(d.x, 0, d.z));
+					pet.flight().drive(d.normalize().scale(1.25));
 					if (k % 2 == 0) p(level, ParticleTypes.CLOUD, pet.position().add(0, 0.5, 0), 2, 0.2, 0.01);
 					if (d.length() < 2.0 || pet.onGround() || k >= PLUNGE) impact(level);
 				}
@@ -846,11 +839,14 @@ public final class PetMoves {
 
 		/** One tick of the pass: along the line, breathing down ahead of it. */
 		private void pass(ServerLevel level, int k, int t) {
+			// along the line at the pass's pace, pulled onto it where it's off
 			double u = Math.min(1.0, (k + 1) / (double) PASS);
 			Vec3 at = from.add(to.subtract(from).scale(u));
-			Vec3 d = at.subtract(pet.position());
-			pet.setDeltaMovement(d.length() > 1.2 ? d.normalize().scale(1.2) : d);
-			face(pet, dir);
+			Vec3 along = to.subtract(from).scale(1.0 / PASS), off = at.subtract(pet.position());
+			Vec3 vel = new Vec3(along.x + off.x * 0.25, along.y + PetFlight.arriveY(off.y), along.z + off.z * 0.25);
+			if (vel.length() > 1.0) vel = vel.normalize();
+			pet.flight().velocity(vel, 0.3);
+			pet.flight().agile(1.5);
 			if (k >= 2 && k < PASS - 2) {
 				Vec3 m = mouth(pet);
 				Vec3 aim = new Vec3(dir.x * 0.64, -0.77, dir.z * 0.64);

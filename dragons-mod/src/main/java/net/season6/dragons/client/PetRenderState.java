@@ -10,6 +10,8 @@ public class PetRenderState extends LivingEntityRenderState {
 	public long actionMs;
 	public boolean sitting;
 	public boolean flying;
+	/** Flight: body pitch (+ nose down) and bank (degrees), how much it flaps (0 glide .. 1 beating), the wing-beat clock (beats). */
+	public float bodyPitch, bank, flap, beat;
 	/** Genes (drakes): body, markings, horn and eye colours, the look bits (pattern, horns, spines, tail, ember). */
 	public int primary, secondary, horn, eyes, look;
 	/** Bolts to draw (only on the young Mythrax that draws them when no boss is near). */
