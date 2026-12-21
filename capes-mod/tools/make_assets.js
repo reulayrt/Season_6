@@ -102,55 +102,6 @@ function json(rel, obj) {
 // cape pixels, so a round shape needs u scaled by ASPECT.
 const ASPECT = 10 / 16;
 
-/** Frost: ice ferns growing up from the hem and in from the edges (a straight-ish stem with paired barbs leaning
- * forward, the barbs with little barbs of their own), plus a few six-pointed stars. */
-const FROST_LINES = (() => {
-	const r = rng(9001), segs = [];
-	const line = (x, y, ang, len, w) => {
-		const ex = x + Math.cos(ang) * len / ASPECT, ey = y + Math.sin(ang) * len;
-		segs.push([x, y, ex, ey, w]);
-		return [ex, ey];
-	};
-	const fern = (x, y, ang, len, w, sub) => {
-		const steps = sub ? 2 : 5 + Math.floor(r() * 3);
-		for (let i = 0; i < steps; i++) {
-			const step = len / steps;
-			const [nx, ny] = line(x, y, ang, step, w);
-			const t = i / steps, barb = len * 0.3 * (1 - t * 0.7);
-			if (i > 0 && !sub) for (const sgn of [-1, 1]) {
-				const ba = ang + sgn * (0.85 + (r() - 0.5) * 0.15);
-				if (barb > 0.07) fern(nx, ny, ba, barb, w * 0.65, true);
-				else line(nx, ny, ba, barb, w * 0.65);
-			}
-			x = nx; y = ny; ang += (r() - 0.5) * 0.12;
-		}
-	};
-	for (let i = 0; i < 5; i++) fern(0.1 + i * 0.2 + (r() - 0.5) * 0.04, 1.0, -Math.PI / 2 + (r() - 0.5) * 0.7, 0.2 + r() * 0.42, 1.0, false);
-	for (let i = 0; i < 2; i++) fern(0.0, 0.34 + i * 0.26, -0.35 + (r() - 0.5) * 0.3, 0.2, 0.85, false);
-	for (let i = 0; i < 2; i++) fern(1.0, 0.42 + i * 0.24, Math.PI + 0.35 + (r() - 0.5) * 0.3, 0.2, 0.85, false);
-	const stars = [[0.28, 0.17, 0.065], [0.73, 0.11, 0.045], [0.58, 0.33, 0.055]];
-	for (const [cx, cy, sz] of stars) {
-		for (let k = 0; k < 6; k++) {
-			const a = k * Math.PI / 3 + Math.PI / 6;
-			line(cx, cy, a, sz, 0.8);
-			const mx = cx + Math.cos(a) * sz * 0.55 / ASPECT, my = cy + Math.sin(a) * sz * 0.55;
-			for (const sgn of [-1, 1]) line(mx, my, a + sgn * 0.9, sz * 0.32, 0.6);
-		}
-	}
-	return segs;
-})();
-/** How strongly (0..1) a face point lies on a frost line; `px` = one pixel in face-u units (sets the line width). */
-function frostLine(u, v, px) {
-	let best = 0;
-	for (const [ax, ay, bx, by, w] of FROST_LINES) {
-		const d = segDist(u * ASPECT, v, ax * ASPECT, ay, bx * ASPECT, by);
-		const width = 0.0045 * w + px * 0.3;
-		best = Math.max(best, 1 - smooth(width * 0.5, width * 1.6, d));
-		if (best >= 1) break;
-	}
-	return best;
-}
-
 /** Fire: cracks between cooled basalt plates (Voronoi cell borders), wider and hotter towards the hem. */
 const CRACK_SEEDS = (() => {
 	const r = rng(4242), pts = [];
@@ -219,6 +170,108 @@ function veinGlow(segs, u, v, reach) {
 	return Math.exp(-d / reach);
 }
 
+// ---------------------------------------------------------------------------------------------------------- shapes
+// A cape isn't a rectangle: it's gathered round the neck (a little over half as wide at the top), falls open over the
+// shoulders and ends in a hem of its own (flames, icicles, a jagged bolt, battlements, leaves...). The shape is cut out
+// of the texture's alpha (vanilla's cutout cape layer drops the rest; the inner face is its mirror image), and written
+// to cape_shapes.txt, from which the renderer cuts the animated capes' glowing layers to the same outline.
+
+/** Width at the collar (of the full 10 pixels) and how far down (face v) it has fallen open to the full width. */
+const NECK = 0.5, TAPER_END = 0.62;
+/** Half the cape's width at height v, in face u (0.5 = the full width). CapeFx has the same curve (particle spots). */
+function taper(v) {
+	const t = clamp(v / TAPER_END);
+	return 0.5 * (NECK + (1 - NECK) * (1 - Math.pow(1 - t, 1.6)));
+}
+/** 0 at whole numbers, 1 halfway between. */
+const tri = (x) => 1 - Math.abs(2 * mod(x, 1) - 1);
+/** A point `len` long hanging at c, `w` either side; k > 1 makes its sides concave (sharper). */
+const spike = (u, c, w, len, k = 1) => { const x = Math.abs(u - c) / w; return x < 1 ? len * Math.pow(1 - x, k) : 0; };
+/** Straight lines through [u, v] points. */
+function polyline(pts, u) {
+	for (let i = 1; i < pts.length; i++) if (u <= pts[i][0]) {
+		const [a, ha] = pts[i - 1], [b, hb] = pts[i];
+		return lerp(ha, hb, (u - a) / (b - a));
+	}
+	return pts[pts.length - 1][1];
+}
+/** Whether a point of the outer face (u across from the texture's left, v down from the collar) is cloth. */
+function inside(id, u, v) {
+	return Math.abs(u - 0.5) <= taper(v) && v <= CAPES[id].hem(u);
+}
+
+/**
+ * The cape's outline at W×H (texel centres; W / H = 10 / 16, so texels are square), and per texel its distances (face
+ * v units, capped) to the sides (the taper and the box's sides) and to the hem: paints use them to run trims and glows
+ * along the real edges. at(x, y) → { side, hem, edge (the nearer one), hemV (where the hem is in this column) }.
+ */
+const FIELDS = new Map();
+function field(id, W, H) {
+	const key = `${id}:${W}x${H}`;
+	if (FIELDS.has(key)) return FIELDS.get(key);
+	const mask = new Uint8Array(W * H);
+	for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) mask[y * W + x] = inside(id, (x + 0.5) / W, (y + 0.5) / H) ? 1 : 0;
+	// cut-outs above this row are the taper's, below it the hem's
+	const R = Math.ceil(0.16 * H), split = Math.floor(TAPER_END * 1.05 * H);
+	const side = new Float32Array(W * H).fill(R / H), hem = new Float32Array(W * H).fill(R / H);
+	for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+		if (!mask[y * W + x]) continue;
+		let ds = Math.min(x + 0.5, W - x - 0.5, R), dh = Math.min(H - y - 0.5, R);
+		for (let dy = -R; dy <= R; dy++) {
+			const yy = y + dy;
+			if (yy < 0 || yy >= H) continue;
+			for (let dx = -R; dx <= R; dx++) {
+				const xx = x + dx;
+				if (xx < 0 || xx >= W || mask[yy * W + xx]) continue;
+				const d = Math.hypot(dx, dy) - 0.5;
+				if (yy < split) { if (d < ds) ds = d; } else if (d < dh) dh = d;
+			}
+		}
+		side[y * W + x] = ds / H;
+		hem[y * W + x] = dh / H;
+	}
+	const f = {
+		W, H, mask,
+		at(x, y) {
+			const i = y * W + x;
+			return { side: side[i], hem: hem[i], edge: Math.min(side[i], hem[i]), hemV: CAPES[id].hem((x + 0.5) / W) };
+		},
+	};
+	FIELDS.set(key, f);
+	return f;
+}
+
+/** Glacius' icicles: [centre, half-width, length], longer towards the middle. */
+const ICICLES = (() => {
+	const r = rng(1616), out = [];
+	for (let i = 0; i < 11; i++) {
+		const c = (i + 0.5) / 11 + (r() - 0.5) * 0.03, mid = 1 - Math.abs(c - 0.5) * 1.3;
+		out.push([c, 0.032 + r() * 0.025, 0.05 + r() * 0.08 + mid * 0.06]);
+	}
+	return out;
+})();
+/** Vorgrath's flame tongues: [centre, half-width, length, where the tip leans (-1..1 of the half-width)]; big tongues and
+ * small licks between them. */
+const FLAMES = [
+	[0.1, 0.14, 0.2, 0.35], [0.36, 0.16, 0.28, -0.3], [0.63, 0.15, 0.24, 0.3], [0.89, 0.13, 0.2, -0.35],
+	[0.23, 0.05, 0.11, 0.45], [0.5, 0.05, 0.13, -0.45], [0.76, 0.05, 0.1, 0.45],
+];
+/** One flame tongue: bulging near the base, drawn out to a thin tip that leans to one side. */
+function flameTongue(u, c, w, len, lean) {
+	const x = (u - c) / w;
+	if (x <= -1 || x >= 1) return 0;
+	const k = x < lean ? (x + 1) / (lean + 1) : (1 - x) / (1 - lean);
+	return len * (1 - Math.pow(1 - k, 0.75));
+}
+/** The delver's crystal points: [centre, half-width, length]. */
+const DELVER_POINTS = [[0.07, 0.06, 0.06], [0.2, 0.07, 0.09], [0.33, 0.05, 0.05], [0.46, 0.08, 0.09], [0.59, 0.06, 0.07],
+	[0.71, 0.07, 0.09], [0.83, 0.05, 0.05], [0.94, 0.06, 0.07]];
+/** Mythrax's hem: a jagged zigzag like a bolt, deepest in the middle. */
+const BOLT_HEM = [[0, 0.9], [0.07, 0.97], [0.13, 0.86], [0.22, 0.99], [0.27, 0.9], [0.36, 0.97], [0.43, 0.84], [0.5, 1.0], [0.55, 0.88],
+	[0.63, 0.96], [0.7, 0.86], [0.78, 0.99], [0.84, 0.9], [0.92, 0.97], [1, 0.88]];
+/** The dark matter cape's tendrils of drifting void: [centre, half-width, length], round-tipped. */
+const TENDRILS = [[0.1, 0.035, 0.1], [0.23, 0.045, 0.155], [0.36, 0.03, 0.08], [0.5, 0.05, 0.16], [0.63, 0.035, 0.12], [0.77, 0.045, 0.15], [0.9, 0.035, 0.09]];
+
 // ---------------------------------------------------------------------------------------------------------- the capes
 
 /** Folds and light on the cloth: vertical folds that deepen towards the hem, a shadow under the collar. */
@@ -229,88 +282,106 @@ function cloth(c, u, v) {
 }
 const grain = (u, v, s, k = 0.06) => 1 + (hash2(Math.floor(u * 400), Math.floor(v * 640), s) - 0.5) * k * 2;
 
-function hemBand(u, v, depth) { return v > 1 - depth; }
-
-// Each cape: main / lining / trim colours and paint(u, v) for the outer face. Most draw their own hem and edges.
+// Each cape: main / lining / trim colours, hem(u) (where its lower edge is in face v at u: 1 = the box's bottom) and
+// paint(u, v, px, py, g) for the outer face, g = the outline distances from field() (trims follow the real edges).
 const CAPES = {
 	// ---------------------------------------------------------------- common
 	wanderer: {
 		name: "Wanderer's Cape", rarity: 'common', lining: 0x4a3420, trim: 0x3d2a17,
-		paint(u, v) {
+		hem(u) { // tattered: a frayed edge, torn in three places
+			let h = 0.95 + (fbm(u * 9, 3.3, 11, 3) - 0.5) * 0.1 + (hash2(Math.floor(u * 40), 0, 12) - 0.5) * 0.03;
+			for (const [c, w, top] of [[0.27, 0.045, 0.74], [0.58, 0.035, 0.82], [0.83, 0.05, 0.72]]) {
+				const x = Math.abs(u - c) / w;
+				if (x < 1) h = Math.min(h, lerp(top, h, Math.pow(x, 0.8)));
+			}
+			return h;
+		},
+		paint(u, v, px, py, g) {
 			let c = C(0x7a5634);
 			const n = fbm(u * 8, v * 12, 11, 3);
 			c = mul(c, 0.88 + n * 0.24);
-			if (Math.abs(u - 0.21) < 0.035 || Math.abs(u - 0.79) < 0.035) c = mix(c, C(0xa9814f), 0.85);
-			if (v > 0.86) c = C(0x4a321c);
-			const zig = 0.905 + Math.abs(mod(u * 14, 2) - 1) * 0.02;
+			if (Math.abs(g.side - 0.13) < 0.022) c = mix(c, C(0xa9814f), 0.85);
+			if (v > 0.83) c = C(0x4a321c);
+			const zig = 0.805 + Math.abs(mod(u * 14, 2) - 1) * 0.02;
 			if (Math.abs(v - zig) < 0.007) c = C(0xc9a46a);
+			if (g.hem < 0.03) c = mul(C(0x3a2715), 0.85 + hash2(px, py, 13) * 0.3);
 			return c;
 		},
 	},
 	miner: {
 		name: "Miner's Cape", rarity: 'common', lining: 0x26272b, trim: 0x1b1c1f,
-		paint(u, v, px, py) {
+		hem(u) { // chipped
+			const k = hash2(Math.floor(u * 20), 1, 26);
+			return k > 0.7 ? 0.93 - (k - 0.7) * 0.4 : k > 0.45 ? 0.96 : 1.0;
+		},
+		paint(u, v, px, py, g) {
 			let c = mul(C(0x3a3b40), 0.8 + fbm(u * 10, v * 16, 21, 3) * 0.4);
 			const cell = hash2(Math.floor(px / 3), Math.floor(py / 3), 22);
-			if (cell > 0.9 && v < 0.84) {
+			if (cell > 0.9 && v < 0.78) {
 				const ores = [0xf2c94c, 0x5ce6e0, 0xd8322b, 0x3bcb6a, 0x2f55c9];
 				const ore = ores[Math.floor(hash2(Math.floor(px / 3), Math.floor(py / 3), 23) * ores.length)];
 				if (hash2(px, py, 24) > 0.35) c = mul(C(ore), 0.8 + hash2(px, py, 25) * 0.4);
 			}
-			if (v > 0.86) c = mod(Math.floor((px + py) / 4), 2) ? C(0xf2a91e) : C(0x1a1a1a);
+			if (v > 0.82) c = mod(Math.floor((px + py) / 4), 2) ? C(0xf2a91e) : C(0x1a1a1a);
 			return c;
 		},
 	},
 	squire: {
 		name: "Squire's Cape", rarity: 'common', lining: 0x15275a, trim: 0xb3261e,
-		paint(u, v) {
+		hem: (u) => 0.78 + 0.22 * (1 - Math.abs(u - 0.5) * 2), // a pennant's point
+		paint(u, v, px, py, g) {
 			let c = C(0x1f3a7a);
 			if (v > 0.3 && v < 0.4) c = C(0xc9ced6);
 			if (Math.abs(v - 0.3) < 0.008 || Math.abs(v - 0.4) < 0.008) c = C(0x8d939c);
-			const dx = Math.abs(u - 0.5) * ASPECT, dy = Math.abs(v - 0.66);
+			const dx = Math.abs(u - 0.5) * ASPECT, dy = Math.abs(v - 0.62);
 			if (dx + dy < 0.09) c = dx + dy > 0.065 ? C(0x8d939c) : C(0xdfe3e8);
-			if (u < 0.05 || u > 0.95 || v > 0.93) c = C(0xb3261e);
+			if (g.side < 0.03 || g.hem < 0.045) c = C(0xb3261e);
 			return mul(c, grain(u, v, 31, 0.03));
 		},
 	},
 	guard: {
 		name: "Guard's Cape", rarity: 'common', lining: 0x5e1010, trim: 0xc79a2e,
-		paint(u, v, px) {
+		hem: (u) => mod(u * 40, 8.7) < 5.2 ? 1.0 : 0.89, // battlements
+		paint(u, v, px, py, g) {
 			let c = mul(C(0x8e1b1b), 0.92 + fbm(u * 6, v * 9, 41, 2) * 0.16);
 			const bar = mod(px, 8) < 2 && px > 2 && px < 37;
-			const point = 0.86 - Math.abs(mod(px, 8) - 0.5) * 0.004;
+			const point = 0.8 - Math.abs(mod(px, 8) - 0.5) * 0.004;
 			if (bar && v > 0.38 && v < point) c = C(0x2a0f0f);
 			if (Math.abs(v - 0.44) < 0.012) c = C(0x2a0f0f);
-			if (v > 0.9) c = C(0xc79a2e);
+			if (g.hem < 0.05) c = C(0xc79a2e);
 			return c;
 		},
 	},
 	sailor: {
 		name: "Sailor's Cape", rarity: 'common', lining: 0x1c2d5a, trim: 0xc0392b,
-		paint(u, v, px, py) {
+		hem: (u) => 0.9 + 0.1 * Math.sqrt(Math.sin(Math.PI * mod(u * 5, 1))), // scallops
+		paint(u, v, px, py, g) {
 			let c = mod(py, 8) < 3 ? C(0x1c2d5a) : C(0xf1f1ec);
 			if (v < 0.14) c = C(0x1c2d5a);
 			if (v < 0.14 && Math.abs(v - 0.1) < 0.01) c = C(0xf1f1ec);
-			if (v > 0.91) c = C(0xc0392b);
+			if (g.hem < 0.045) c = C(0xc0392b);
 			return mul(c, grain(u, v, 51, 0.03));
 		},
 	},
 	// -------------------------------------------------------------- uncommon
 	ranger: {
 		name: "Ranger's Cloak", rarity: 'uncommon', lining: 0x1d3a1c, trim: 0x5b3e22,
-		paint(u, v) {
+		hem: (u) => 0.81 + 0.19 * Math.pow(tri(u * 6), 0.6), // leaf tips
+		paint(u, v, px, py, g) {
 			let c = mul(C(0x2f5e2e), 0.9 + fbm(u * 7, v * 11, 61, 3) * 0.2);
 			const ch = mod(v * 9 + Math.abs(u - 0.5) * 2.4, 1);
 			if (ch < 0.16) c = C(0x4d8b3a);
 			else if (ch < 0.24) c = C(0x234522);
-			const edge = 0.89 + Math.abs(mod(u * 10, 2) - 1) * 0.05;
-			if (v > edge) c = C(0x5b3e22);
+			if (g.hem < 0.04) c = C(0x5b3e22);
 			return c;
 		},
 	},
 	prospector: {
 		name: "Prospector's Cape", rarity: 'uncommon', lining: 0x6b4a1e, trim: 0x6b4a1e,
-		paint(u, v) {
+		hem(u) { // jagged, like broken rock
+			return 0.9 + (0.05 + hash2(Math.floor(u * 9), 2, 72) * 0.05) * tri(u * 9);
+		},
+		paint(u, v, px, py, g) {
 			let c = mul(C(0xb0813a), 0.9 + fbm(u * 8, v * 12, 71, 3) * 0.2);
 			for (const row of [0.25, 0.5, 0.75]) {
 				const zig = row + (Math.abs(mod(u * 8, 2) - 1) - 0.5) * 0.05;
@@ -318,13 +389,17 @@ const CAPES = {
 				if (d < 0.011) c = C(0xf3d36b);
 				else if (d < 0.022) c = C(0x6b4a1e);
 			}
-			if (v > 0.91) c = C(0x6b4a1e);
+			if (g.hem < 0.04) c = C(0x6b4a1e);
 			return c;
 		},
 	},
 	berserker: {
 		name: "Berserker's Cape", rarity: 'uncommon', lining: 0x2e0708, trim: 0x150506,
-		paint(u, v) {
+		hem(u) { // torn into strips of different lengths
+			const s = Math.floor(u * 6 + (vnoise(u * 3, 0.5, 83) - 0.5) * 1.6);
+			return 0.79 + hash2(s, 4, 84) * 0.19 + (hash2(Math.floor(u * 40), 5, 85) - 0.5) * 0.035;
+		},
+		paint(u, v, px, py, g) {
 			let c = mul(C(0x5a0f12), 0.85 + fbm(u * 6, v * 10, 81, 3) * 0.3);
 			for (let k = 0; k < 3; k++) {
 				// three claw slashes, top right to lower left
@@ -336,14 +411,14 @@ const CAPES = {
 					else if (Math.abs(x) < w + 0.01) c = C(0x9e1f22);
 				}
 			}
-			const edge = 0.9 + hash2(Math.floor(u * 10), 3, 82) * 0.05;
-			if (v > edge) c = C(0x150506);
+			if (g.hem < 0.035) c = C(0x150506);
 			return c;
 		},
 	},
 	sentinel: {
 		name: "Sentinel's Cape", rarity: 'uncommon', lining: 0x2c333b, trim: 0x2c333b,
-		paint(u, v, px, py) {
+		hem: (u) => 0.77 + 0.23 * Math.pow(1 - Math.abs(u - 0.5) * 2, 0.55), // a shield's point
+		paint(u, v, px, py, g) {
 			let c = mod(Math.floor(px / 5) + Math.floor(py / 5), 2) ? C(0x5d6b7a) : C(0x48535f);
 			// shield emblem
 			const sx = (u - 0.5) * ASPECT, sy = v - 0.45;
@@ -354,84 +429,107 @@ const CAPES = {
 				const inner = Math.abs(sx) < 0.16 - Math.max(0, sy) * 0.55 - 0.018 && sy > -0.152 && sy < 0.215;
 				if (!inner) c = C(0x2c333b);
 			}
-			if (u < 0.04 || u > 0.96 || v > 0.93) c = C(0x2c333b);
+			if (g.side < 0.025 || g.hem < 0.04) c = C(0x2c333b);
 			return mul(c, grain(u, v, 91, 0.03));
 		},
 	},
 	herbalist: {
 		name: "Herbalist's Cape", rarity: 'uncommon', lining: 0x4e6b3f, trim: 0x4e6b3f,
-		paint(u, v) {
+		hem: (u) => 0.9 + 0.1 * Math.pow(Math.sin(Math.PI * mod(u * 7, 1)), 0.6), // petals
+		paint(u, v, px, py, g) {
 			let c = mul(C(0x7e9c6b), 0.92 + fbm(u * 6, v * 9, 101, 3) * 0.16);
 			const vine = 0.5 + Math.sin(v * 14) * 0.22;
 			if (Math.abs(u - vine) * ASPECT < 0.012) c = C(0x4e6b3f);
 			const r = rng(1234), petals = [0xf4f1e6, 0xa77bca, 0xe58fb0, 0xf4f1e6];
 			for (let i = 0; i < 14; i++) {
-				const fx = r(), fy = 0.06 + r() * 0.78, col = petals[i % petals.length];
+				const fx = 0.2 + r() * 0.6, fy = 0.08 + r() * 0.74, col = petals[i % petals.length];
 				const dx = (u - fx) * ASPECT, dy = v - fy, d = Math.hypot(dx, dy);
 				const a = Math.atan2(dy, dx);
 				const petal = 0.028 * (0.6 + 0.4 * Math.abs(Math.cos(a * 2.5)));
 				if (d < 0.009) c = C(0xf2c94c);
 				else if (d < petal) c = C(col);
 			}
-			if (v > 0.91) c = C(0x4e6b3f);
+			if (g.hem < 0.035) c = C(0x4e6b3f);
 			return c;
 		},
 	},
 	// ------------------------------------------------------------------ rare
 	gale: {
 		name: 'Gale Cape', rarity: 'rare', lining: 0x3b8fd9, trim: 0x3b8fd9,
-		paint(u, v) {
+		hem(u) { // streamers swept sideways by the wind
+			const base = lerp(0.82, 0.92, u);
+			let h = base;
+			for (const [c, len] of [[0.12, 0.15], [0.38, 0.14], [0.62, 0.1], [0.86, 0.07]]) {
+				const x = u - c, k = x < 0 ? 1 + x / 0.03 : 1 - x / 0.15;
+				if (k > 0) h = Math.max(h, base + len * Math.pow(k, 1.4));
+			}
+			return Math.min(1, h);
+		},
+		paint(u, v, px, py, g) {
 			let c = mix(C(0x6ec6ff), C(0xe9f6ff), v);
 			// wind swirls: spirals
-			for (const [cx, cy, s] of [[0.3, 0.3, 1], [0.7, 0.58, -1], [0.35, 0.8, 1]]) {
+			for (const [cx, cy, s] of [[0.32, 0.3, 1], [0.68, 0.56, -1], [0.38, 0.78, 1]]) {
 				const dx = (u - cx) * ASPECT, dy = v - cy, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx) * s;
 				const spiral = mod(a / (Math.PI * 2) - d * 9, 1);
 				if (d < 0.17 && spiral < 0.12) c = mix(c, C(0xffffff), 0.8 * (1 - d / 0.17));
 			}
-			if (v > 0.92) c = C(0x3b8fd9);
+			if (g.hem < 0.035) c = C(0x3b8fd9);
 			return c;
 		},
 	},
 	knight: {
 		name: "Knight's Cape", rarity: 'rare', lining: 0x16226b, trim: 0xe2b13c,
-		paint(u, v) {
+		hem: (u) => 1.0 - 0.21 * (1 - Math.abs(u - 0.5) * 2), // a swallow-tail
+		paint(u, v, px, py, g) {
 			let c = mul(C(0x22339a), 0.94 + fbm(u * 6, v * 10, 121, 2) * 0.12);
 			const ch = v - (0.42 + Math.abs(u - 0.5) * 0.5);
 			if (ch > 0 && ch < 0.1) c = C(0xe2b13c);
 			if ((ch > -0.012 && ch <= 0) || (ch >= 0.1 && ch < 0.112)) c = C(0x7a5a14);
 			const dx = (u - 0.5) * ASPECT, dy = v - 0.24, a = Math.atan2(dy, dx), d = Math.hypot(dx, dy);
 			if (d < 0.07 * (0.45 + 0.55 * Math.pow(Math.abs(Math.cos(a * 2.5)), 6))) c = C(0xe2b13c);
-			if (u < 0.045 || u > 0.955 || v > 0.93) c = C(0xe2b13c);
+			if (g.side < 0.028 || g.hem < 0.045) c = C(0xe2b13c);
 			return c;
 		},
 	},
 	delver: {
 		name: "Delver's Cape", rarity: 'rare', lining: 0x16102a, trim: 0x16102a,
-		paint(u, v) {
+		hem(u) { // crystal points
+			let h = 0.87;
+			for (const [c, w, len] of DELVER_POINTS) h = Math.max(h, 0.87 + spike(u, c, w, len * 1.45));
+			return h;
+		},
+		paint(u, v, px, py, g) {
 			let c = mul(C(0x2b1b47), 0.8 + fbm(u * 9, v * 14, 131, 3) * 0.4);
 			const r = rng(555);
 			for (let i = 0; i < 9; i++) {
-				const bx = 0.06 + r() * 0.88, h = 0.16 + r() * 0.3, w = 0.035 + r() * 0.03, lean = (r() - 0.5) * 0.5;
-				const top = 0.92 - h;
-				if (v > top && v < 0.92) {
+				const bx = 0.1 + r() * 0.8, h = 0.16 + r() * 0.28, w = 0.035 + r() * 0.03, lean = (r() - 0.5) * 0.5;
+				const foot = 0.85, top = foot - h;
+				if (v > top && v < foot) {
 					const t = (v - top) / h, cx = bx + lean * (1 - t) * 0.2;
 					const half = w * Math.min(1, t * 3);
 					const dx = (u - cx) * ASPECT;
 					if (Math.abs(dx) < half) c = dx < -half * 0.3 ? C(0x7a4bc2) : dx > half * 0.4 ? C(0xe0c3ff) : C(0xb07cf0);
 				}
 			}
-			if (v > 0.92) c = C(0x16102a);
+			// the crystal points of the hem are crystal too: a dark facet and a bright one
+			if (v > 0.86) {
+				let near = DELVER_POINTS[0];
+				for (const p of DELVER_POINTS) if (Math.abs(u - p[0]) < Math.abs(u - near[0])) near = p;
+				c = u < near[0] ? C(0x7a4bc2) : C(0xd2b0ff);
+			}
+			if (g.hem < 0.022) c = C(0x16102a);
 			return c;
 		},
 	},
 	lifebloom: {
 		name: 'Lifebloom Cape', rarity: 'rare', lining: 0xa8324f, trim: 0xa8324f,
-		paint(u, v) {
+		hem: (u) => 0.86 + 0.14 * Math.pow(Math.sin(Math.PI * mod(u * 4, 1)), 0.5), // petals
+		paint(u, v, px, py, g) {
 			let c = mix(C(0xe86a8a), C(0xf7b6c8), v);
 			const r = rng(7777);
 			for (let i = 0; i < 18; i++) {
-				const px = r(), py = r() * 0.88, a = r() * Math.PI;
-				const dx = (u - px) * ASPECT, dy = v - py;
+				const fx = 0.15 + r() * 0.7, fy = r() * 0.86, a = r() * Math.PI;
+				const dx = (u - fx) * ASPECT, dy = v - fy;
 				const x = dx * Math.cos(a) + dy * Math.sin(a), y = -dx * Math.sin(a) + dy * Math.cos(a);
 				if ((x * x) / 0.0006 + (y * y) / 0.00018 < 1) c = mix(c, C(i % 3 ? 0xffd1dc : 0xffffff), 0.85);
 			}
@@ -440,13 +538,17 @@ const CAPES = {
 			if (d < 0.025) c = C(0xffe08a);
 			else if (d < bloom) c = mix(C(0xfff0f4), C(0xff8fab), d / bloom);
 			if (Math.abs(dy - 0.16) < 0.04 && Math.abs(dx) < 0.012 && dy > 0) c = C(0x5aa04a);
-			if (v > 0.92) c = C(0xa8324f);
+			if (g.hem < 0.035) c = C(0xa8324f);
 			return c;
 		},
 	},
 	tidecaller: {
 		name: "Tidecaller's Cape", rarity: 'rare', lining: 0x0a2e3d, trim: 0x0a2e3d,
-		paint(u, v) {
+		hem(u) { // breaking waves: a slow swell, then the crest falls
+			const p = mod(u * 4 + 0.1, 1);
+			return 0.86 + 0.14 * (p < 0.8 ? Math.pow(p / 0.8, 1.7) : 1 - (p - 0.8) / 0.2);
+		},
+		paint(u, v, px, py, g) {
 			let c = mix(C(0x0e6b73), C(0x0a3d52), v);
 			for (let row = 0; row < 7; row++) {
 				const y0 = 0.1 + row * 0.12, wave = y0 + Math.sin(u * Math.PI * 4 + row * 1.3) * 0.025;
@@ -454,39 +556,48 @@ const CAPES = {
 				if (d > 0 && d < 0.018) c = C(0xcff5f2);
 				else if (d >= 0.018 && d < 0.05) c = mix(c, C(0x2aa4a8), 0.6);
 			}
-			if (v > 0.93) c = C(0x0a2e3d);
+			if (g.hem < 0.03) c = C(0xcff5f2);
 			return mul(c, grain(u, v, 141, 0.03));
 		},
 	},
 	// ------------------------------------------------------------------ epic
 	sunforged: {
 		name: 'Sunforged Cape', rarity: 'epic', lining: 0x6e2a08, trim: 0xffd25a,
-		paint(u, v) {
+		hem(u) { // sun rays, long and short
+			return 0.85 + (Math.floor(u * 9) % 2 ? 0.09 : 0.15) * Math.pow(tri(u * 9), 1.5);
+		},
+		paint(u, v, px, py, g) {
 			const dx = (u - 0.5) * ASPECT, dy = v - 0.98, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
 			let c = mod(Math.floor((a + Math.PI) / (Math.PI / 14)), 2) ? C(0xf6c344) : C(0xe2771b);
 			c = mix(c, C(0xb34a0d), smooth(0.25, 0.95, d));
 			if (d < 0.2) c = mix(C(0xfff4c0), C(0xffe38a), d / 0.2);
 			else if (d < 0.215) c = C(0xffd25a);
-			if (u < 0.04 || u > 0.96) c = C(0xffd25a);
+			if (g.edge < 0.022) c = C(0xffd25a);
 			return c;
 		},
 	},
 	aegis: {
 		name: 'Aegis Cape', rarity: 'epic', lining: 0x2a3a52, trim: 0xd4a936,
-		paint(u, v) {
+		hem: (u) => 0.83 + Math.max(spike(u, 0.5, 0.22, 0.17), spike(u, 0.15, 0.16, 0.1), spike(u, 0.85, 0.16, 0.1)), // three points
+		paint(u, v, px, py, g) {
 			const x = u * ASPECT * 7, y = v * 7;
 			const a = mod(x + y, 1), b = mod(x - y, 1);
 			let c = (Math.floor(x + y) + Math.floor(x - y)) % 2 ? C(0xeef2f6) : C(0x8eb4d6);
 			if (a < 0.06 || b < 0.06) c = C(0xbfc6ce);
 			const dx = (u - 0.5) * ASPECT, dy = v - 0.42;
 			if (Math.abs(dx) + Math.abs(dy) * 0.8 < 0.07) c = Math.abs(dx) + Math.abs(dy) * 0.8 < 0.05 ? C(0x2d63c8) : C(0xd4a936);
-			if (u < 0.05 || u > 0.95 || v > 0.92 || v < 0.03) c = C(0xd4a936);
+			if (g.side < 0.03 || g.hem < 0.045 || v < 0.03) c = C(0xd4a936);
 			return mul(c, grain(u, v, 151, 0.03));
 		},
 	},
 	windrunner: {
 		name: "Windrunner's Cape", rarity: 'epic', lining: 0x075c45, trim: 0x075c45,
-		paint(u, v) {
+		hem(u) { // five ribbons of different lengths, each with a notched end, slit apart
+			const x = u * 5, i = Math.min(4, Math.floor(x)), f = x - i, k = Math.round(x);
+			if (k >= 1 && k <= 4 && Math.abs(x - k) < 0.07) return 0.72;
+			return [0.9, 1.0, 0.86, 0.96, 0.84][i] - 0.05 * tri(f);
+		},
+		paint(u, v, px, py, g) {
 			let c = mix(C(0x0f8f6a), C(0x2fd1c5), clamp(u * 0.5 + v * 0.6));
 			const r = rng(31337);
 			for (let i = 0; i < 16; i++) {
@@ -494,45 +605,61 @@ const CAPES = {
 				const y = y0 + (u - x0) * 0.25;
 				if (u > x0 && u < x0 + len && Math.abs(v - y) < 0.006 + 0.004 * (1 - (u - x0) / len)) c = mix(c, C(0xffffff), 0.75 * (1 - (u - x0) / len));
 			}
-			if (v > 0.92) c = C(0x075c45);
+			if (g.hem < 0.035) c = C(0x075c45);
 			return c;
 		},
 	},
 	// ------------------------------------------------------------- legendary
 	glacius: {
-		name: 'Frostmantle of Glacius', rarity: 'legendary', lining: 0x9fcdf2, trim: 0x5e9bd1,
+		name: 'Frostmantle of Glacius', rarity: 'legendary', lining: 0x9fcdf2, trim: 0x7fc0ec,
 		source: 'Won by felling Glacius, Dragon of Frost',
-		paint(u, v) {
-			let c = mix(C(0xdcf2ff), C(0x7fb8e8), v * 0.9);
-			c = mul(c, 0.93 + fbm(u * 6, v * 10, 161, 3) * 0.14);
-			c = mix(c, C(0xffffff), frostLine(u, v, 1 / 40) * 0.7);
-			// icicle hem
-			const tooth = 0.9 + Math.abs(mod(u * 8, 2) - 1) * 0.07;
-			if (v > tooth) c = mix(C(0x5e9bd1), C(0xc8ecff), (v - tooth) * 8);
+		hem(u) { // icicles
+			let h = 0.81 + (vnoise(u * 12, 1.5, 162) - 0.5) * 0.03;
+			for (const [c, w, len] of ICICLES) h = Math.max(h, 0.81 + spike(u, c, w, len, 1.3));
+			return Math.min(1, h);
+		},
+		paint(u, v, px, py, g) {
+			// pale glacier blue, frosted, a little deeper towards the hem, with soft light moving through the ice
+			let c = mix(C(0xbfe8ff), C(0x86c6f2), smooth(0.0, 1.0, v));
+			c = mul(c, 0.95 + fbm(u * 5, v * 8, 161, 4) * 0.1);
+			const sheen = Math.pow(Math.max(0, Math.sin((u * ASPECT * 2.6 + v * 1.3) * Math.PI * 2 + fbm(u * 3, v * 4, 163, 2) * 2.5)), 8);
+			c = mix(c, C(0xf4fcff), sheen * 0.3);
+			c = mix(c, C(0xb6e3ff), smooth(0.55, 0.8, fbm(u * 3 + 5, v * 5, 164, 3)) * 0.35);
+			// frost whitening the edges, the icicles pale and clear
+			c = mix(c, C(0xe6f7ff), Math.exp(-g.edge / 0.028) * 0.45);
+			if (v > 0.81) c = mix(c, C(0xd6f1ff), 0.25 + 0.3 * (v - 0.81) / 0.19);
+			if (hash2(px, py, 165) > 0.988) c = mix(c, C(0xffffff), 0.7);
 			return c;
 		},
 	},
 	vorgrath: {
 		name: 'Ashen Mantle of Vorgrath', rarity: 'legendary', lining: 0x3a0b06, trim: 0x1a1514,
 		source: 'Won by felling Vorgrath, the Ashen Tyrant',
-		paint(u, v) {
+		hem(u) { // flame tongues
+			let h = 0.72 + 0.015 * Math.sin(u * 23 + 1.3);
+			for (const [c, w, len, lean] of FLAMES) h = Math.max(h, 0.72 + flameTongue(u, c, w, len, lean));
+			return Math.min(1, h);
+		},
+		paint(u, v, px, py, g) {
 			let c = mul(C(0x2a2524), 0.75 + fbm(u * 8, v * 13, 171, 4) * 0.5);
 			const k = crack(u, v);
 			c = mix(c, mix(C(0x8a2a10), C(0xd0501a), v), k);
-			if (v > 0.93) c = mix(C(0x1a1514), C(0xa0300e), hash2(Math.floor(u * 40), Math.floor(v * 64), 172) * 0.6);
+			// the tongues glow from within, hottest at their tips
+			c = mix(c, mix(C(0xa0300e), C(0xff8a2a), clamp((v - 0.72) / 0.28)), smooth(0.64, 0.8, v) * 0.55);
+			if (g.hem < 0.025) c = mix(C(0xff9a3a), C(0xffd070), hash2(px, py, 172));
 			return c;
 		},
 	},
 	mythrax: {
 		name: 'Stormcloak of Mythrax', rarity: 'legendary', lining: 0x1b1f3a, trim: 0xc9a227,
 		source: 'Won by felling Mythrax, Lord of Dragons',
-		paint(u, v) {
+		hem: (u) => 1 - (1 - polyline(BOLT_HEM, u)) * 1.45, // a jagged bolt
+		paint(u, v, px, py, g) {
 			let c = mix(C(0x2b3340), C(0x3a4558), fbm(u * 5, v * 8, 181, 4));
 			c = mix(c, C(0x1c222c), smooth(0.55, 0.8, fbm(u * 3 + 7, v * 5, 182, 3)) * 0.6);
 			c = mix(c, C(0x4a4220), veinGlow(STORM_BASE, u, v, 0.02) * 0.3);
 			c = mix(c, C(0x9a8226), veinAt(STORM_BASE, u, v, 1 / 40, 0.55) * 0.6);
-			if (v > 0.93 || u < 0.03 || u > 0.97) c = C(0xc9a227);
-			if (v > 0.93 && Math.abs(mod(u * 10, 1) - 0.5) < 0.12) c = C(0x7a6214);
+			if (g.hem < 0.035 || g.side < 0.02) c = C(0xc9a227);
 			return c;
 		},
 	},
@@ -540,15 +667,22 @@ const CAPES = {
 	dark_matter: {
 		name: 'Dark Matter Cape', rarity: 'mythic', lining: 0x12081f, trim: 0x6b2fd1,
 		source: 'Won by slaying the Ender Dragon',
-		paint(u, v, px, py) {
+		hem(u) { // tendrils of drifting void
+			let h = 0.78 + 0.03 * Math.sin(u * 17 + 0.6) + 0.015 * Math.sin(u * 41);
+			for (const [c, w, len] of TENDRILS) {
+				const x = (u - c) / w;
+				if (Math.abs(x) < 1) h = Math.max(h, 0.78 + len * 1.38 * Math.pow(1 - x * x, 0.35));
+			}
+			return Math.min(1, h);
+		},
+		paint(u, v, px, py, g) {
 			let c = C(0x0b0614);
 			const n = fbm(u * 3, v * 5, 191, 5), m = fbm(u * 4 + 3, v * 6, 192, 4);
 			c = mix(c, C(0x3a1468), smooth(0.45, 0.8, n));
 			c = mix(c, C(0x7a1f8f), smooth(0.6, 0.85, m) * 0.7);
 			const s = hash2(px, py, 193);
 			if (s > 0.985) c = mix(c, C(0xffffff), 0.6 + hash2(px, py, 194) * 0.4);
-			const edge = Math.min(u, 1 - u) * ASPECT, glow = Math.exp(-Math.min(edge, 1 - v) / 0.02);
-			c = mix(c, C(0x9b5cff), glow * 0.8);
+			c = mix(c, C(0x9b5cff), Math.exp(-g.edge / 0.02) * 0.8);
 			return c;
 		},
 	},
@@ -556,42 +690,78 @@ const CAPES = {
 const ORDER = Object.keys(CAPES);
 
 const LINING_NOISE = 0.05;
-/** The full 256×128 cape texture (4× vanilla's 64×32 layout). */
+/** The full 256×128 cape texture (4× vanilla's 64×32 layout), transparent outside the cape's outline. */
 function capeTexture(id) {
-	const cape = CAPES[id], im = image(256, 128), S = 4;
+	const cape = CAPES[id], im = image(256, 128), F = field(id, 40, 64);
 	const lining = (u, v) => mul(C(cape.lining), (1 - LINING_NOISE) + fbm(u * 6, v * 9, 300, 2) * LINING_NOISE * 2 - 0.04 * v);
 	const trim = C(cape.trim);
-	// outer face (north): u 1..11, v 1..17
-	fill(im, 1 * S, 1 * S, 10 * S, 16 * S, (u, v, px, py) => cloth(cape.paint(u, v, px, py), u, v));
-	// inner face (south): u 12..22; seen from the wearer's back, mirrored
-	fill(im, 12 * S, 1 * S, 10 * S, 16 * S, (u, v) => cloth(lining(u, v), 1 - u, v));
-	// side edges, top and bottom
-	fill(im, 0, 1 * S, 1 * S, 16 * S, () => mul(trim, 0.85));
-	fill(im, 11 * S, 1 * S, 1 * S, 16 * S, () => mul(trim, 0.85));
-	fill(im, 1 * S, 0, 10 * S, 1 * S, () => mul(trim, 0.7));
-	fill(im, 11 * S, 0, 10 * S, 1 * S, () => mul(trim, 0.9));
+	const on = (x, y) => x >= 0 && x < 40 && y >= 0 && y < 64 && F.mask[y * 40 + x] === 1;
+	for (let y = 0; y < 64; y++) for (let x = 0; x < 40; x++) {
+		const u = (x + 0.5) / 40, v = (y + 0.5) / 64;
+		// outer face (north): u 1..11, v 1..17 (cape pixels)
+		if (on(x, y)) put(im, 4 + x, 4 + y, cloth(cape.paint(u, v, x, y, F.at(x, y)), u, v));
+		// inner face (south): u 12..22; seen from the wearer's back, so its texture is the outer face's mirror image
+		if (on(39 - x, y)) put(im, 48 + x, 4 + y, cloth(lining(u, v), 1 - u, v));
+	}
+	// the box's sides only where the cloth reaches them; top and bottom only under cloth (mirrored too: either way round)
+	for (let y = 0; y < 64; y++) for (let k = 0; k < 4; k++) {
+		if (on(0, y)) put(im, k, 4 + y, mul(trim, 0.85));
+		if (on(39, y)) put(im, 44 + k, 4 + y, mul(trim, 0.85));
+	}
+	for (let x = 0; x < 40; x++) for (let k = 0; k < 4; k++) {
+		if (on(x, 0) || on(39 - x, 0)) put(im, 4 + x, k, mul(trim, 0.7));
+		if (on(x, 63) || on(39 - x, 63)) put(im, 44 + x, k, mul(trim, 0.9));
+	}
 	return im;
+}
+
+/** cape_shapes.txt: per cape, the outer face's 64 rows (top first), each the runs of cloth as from-to column pairs of 40. */
+function shapesFile() {
+	const lines = ['# Generated by tools/make_assets.js. Per cape: 64 rows of the outer face, collar first, separated by "/";',
+		'# each row the columns (of 40, from the texture\'s left) that are cloth, as from-to (to exclusive) pairs.'];
+	for (const id of ORDER) {
+		const F = field(id, 40, 64), rows = [];
+		for (let y = 0; y < 64; y++) {
+			const spans = [];
+			for (let x = 0; x < 40;) {
+				if (!F.mask[y * 40 + x]) { x++; continue; }
+				const a = x;
+				while (x < 40 && F.mask[y * 40 + x]) x++;
+				spans.push(`${a}-${x}`);
+			}
+			rows.push(spans.join(','));
+		}
+		lines.push(`${id} ${rows.join('/')}`);
+	}
+	return lines.join('\n') + '\n';
 }
 
 // ------------------------------------------------------------------------------------------------ overlay textures
 
-/** frost_fx 256²: glow lines (0,0,80,128), mist tile (128,0), sparkle tile (128,128). */
+/** frost_fx 256²: cold glow (0,0,80,128, in Glacius' outline), icy mist tile (128,0), sparkle tile (128,128). */
 function frostFx() {
-	const im = image(256, 256);
-	fill(im, 0, 0, 80, 128, (u, v) => {
-		const k = frostLine(u, v, 1 / 80);
-		const a = k;
-		return [...mix(C(0x8fd8ff), C(0xffffff), k), a * 255];
-	});
+	const im = image(256, 256), F = field('glacius', 80, 128);
+	// cold glow (0,0,80,128): brightest along the edges and down the icicles, soft drifting patches across the ice
+	for (let y = 0; y < 128; y++) for (let x = 0; x < 80; x++) {
+		if (!F.mask[y * 80 + x]) continue;
+		const u = (x + 0.5) / 80, v = (y + 0.5) / 128, g = F.at(x, y);
+		const rim = Math.exp(-g.edge / 0.035), patch = smooth(0.5, 0.85, fbm(u * 4, v * 6, 404, 4));
+		const icicle = v > 0.81 ? 0.5 : 0;
+		const a = clamp(rim * 0.8 + patch * 0.35 + icicle * 0.4 + 0.06);
+		put(im, x, y, mix(C(0x8fdcff), C(0xf4fcff), clamp(rim * 0.8 + patch * 0.3 + icicle * 0.4)), a * 255);
+	}
+	// a plain wash (88,0,32,32): under a shader pack a light ice-blue glow over the whole cape
+	fill(im, 88, 0, 32, 32, () => [255, 255, 255, 255]);
+	// icy mist (128,0), tiles both ways (it drifts)
 	fill(im, 128, 0, 128, 128, (u, v) => {
 		const w = fbm(u * 4, v * 4, 400, 3, 4, 4);
 		const n = fbm(u * 4 + w * 1.5, v * 4 + w * 0.8, 401, 5, 4, 4);
-		const a = smooth(0.42, 0.78, n);
-		return [...mix(C(0xa8dcff), C(0xffffff), a), a * 200];
+		const a = smooth(0.36, 0.76, n);
+		return [...mix(C(0xb4e4ff), C(0xffffff), a), a * 225];
 	});
 	fill(im, 128, 128, 128, 128, () => [255, 255, 255, 0]);
 	const r = rng(402);
-	for (let i = 0; i < 26; i++) sparkle(im, 128, 128, 128, 128, r() * 128, r() * 128, 2 + r() * 4, C(0xe6f8ff));
+	for (let i = 0; i < 20; i++) sparkle(im, 128, 128, 128, 128, r() * 128, r() * 128, 1.5 + r() * 3, C(0xe6f8ff));
 	return im;
 }
 /** A four-pointed sparkle into a tile (wraps at the tile's edges). */
@@ -616,12 +786,12 @@ function fireFx() {
 		return [...mix(C(0xff5a10), C(0xffd070), k * hot), k * 255 * (0.55 + 0.45 * v)];
 	});
 	fill(im, 128, 0, 128, 128, (u, v) => {
-		// tongues of flame: noise stretched upward, repeating both ways (it scrolls)
+		// tongues of flame: noise stretched upward, repeating both ways (it scrolls); dense, with ragged gaps
 		const w = fbm(u * 6, v * 2, 500, 3, 6, 2);
 		const n = fbm(u * 6 + w * 0.6, v * 2 + w * 1.2, 501, 4, 6, 2);
-		const t = smooth(0.38, 0.85, n);
-		const col = t < 0.5 ? mix(C(0x9e1a05), C(0xff6a10), t * 2) : mix(C(0xff6a10), C(0xffe08a), (t - 0.5) * 2);
-		return [...col, smooth(0.0, 0.45, t) * 235];
+		const t = smooth(0.3, 0.8, n);
+		const col = t < 0.5 ? mix(C(0xa81c05), C(0xff6a10), t * 2) : mix(C(0xff6a10), C(0xffe08a), (t - 0.5) * 2);
+		return [...col, smooth(0.0, 0.35, t) * 245];
 	});
 	fill(im, 128, 128, 128, 128, () => [255, 255, 255, 0]);
 	const r = rng(502);
@@ -669,14 +839,15 @@ function stormFx() {
 	for (let i = 0; i < 60; i++) put(im, Math.floor(r() * 128), 128 + Math.floor(r() * 128), C(0xfff2a0), 120 + r() * 135);
 	return im;
 }
-/** void_fx 256²: glowing rim (0,0,80,128), nebula tile (128,0), stars tile (128,128). */
+/** void_fx 256²: glowing rim (0,0,80,128, in the dark matter cape's outline), nebula tile (128,0), stars tile (128,128). */
 function voidFx() {
-	const im = image(256, 256);
-	fill(im, 0, 0, 80, 128, (u, v) => {
-		const edge = Math.min(Math.min(u, 1 - u) * ASPECT, Math.min(v, 1 - v));
-		const k = Math.exp(-edge / 0.025);
-		return [...mix(C(0x7b3cff), C(0xe6ccff), k * k), clamp(k) * 255];
-	});
+	const im = image(256, 256), F = field('dark_matter', 80, 128);
+	// a violet glow round the outline, tendrils included (0,0,80,128)
+	for (let y = 0; y < 128; y++) for (let x = 0; x < 80; x++) {
+		if (!F.mask[y * 80 + x]) continue;
+		const k = Math.exp(-F.at(x, y).edge / 0.025);
+		put(im, x, y, mix(C(0x7b3cff), C(0xe6ccff), k * k), clamp(k) * 255);
+	}
 	fill(im, 128, 0, 128, 128, (u, v) => {
 		const w = fbm(u * 3, v * 3, 700, 3, 3, 3);
 		const n = fbm(u * 3 + w * 1.4, v * 3 - w, 701, 5, 3, 3);
@@ -704,28 +875,70 @@ function voidFx() {
 	}
 	return im;
 }
+/**
+ * void_trail 256×64: the dark matter cape's trail, a band of open space (u along it, repeating; v across it): a dark core
+ * with drifting nebula and stars, bright violet edges, a soft glow outside them.
+ */
+function voidTrail() {
+	const im = image(256, 64), r = rng(720);
+	for (let y = 0; y < 64; y++) for (let x = 0; x < 256; x++) {
+		const u = (x + 0.5) / 256, v = (y + 0.5) / 64, t = Math.abs(v - 0.5) * 2;
+		const w = fbm(u * 8, v * 2, 723, 3, 8, 0);
+		const n = fbm(u * 8 + w * 1.2, v * 2.5, 721, 5, 8, 0), m = fbm(u * 12 + 3, v * 3, 722, 4, 12, 0);
+		let col = mix(C(0x05020c), C(0x341691), smooth(0.42, 0.8, n) * 0.85);
+		col = mix(col, C(0xb04fe0), smooth(0.58, 0.85, m) * 0.6);
+		col = mix(col, C(0x2a49d8), smooth(0.62, 0.85, 1 - m) * 0.35);
+		const rim = Math.exp(-Math.abs(t - 0.76) / 0.06);
+		col = mix(col, C(0xcfa6ff), rim * 0.9);
+		const a = t < 0.76 ? 0.92 : 0.92 * Math.exp(-(t - 0.76) / 0.09);
+		put(im, x, y, col, clamp(Math.max(a, rim * 0.95)) * 255);
+	}
+	for (let i = 0; i < 160; i++) {
+		const x = Math.floor(r() * 256), y = Math.floor(16 + r() * 32), big = r();
+		const col = r() < 0.65 ? C(0xffffff) : r() < 0.5 ? C(0xd7b8ff) : C(0xa9c8ff);
+		if (big > 0.92) sparkle(im, 0, 16, 256, 32, x, y - 16, 2 + r() * 1.5, col);
+		else put(im, x, y, mix(get(im, x, y), col, 0.6 + big * 0.4), 255);
+	}
+	return im;
+}
+/** bolt_trail 16×64: a bolt's cross-section (v across), white-hot core, yellow, golden glow; for shader packs only. */
+function boltTrail() {
+	const im = image(16, 64);
+	for (let y = 0; y < 64; y++) for (let x = 0; x < 16; x++) {
+		const t = Math.abs((y + 0.5) / 64 - 0.5) * 2;
+		const core = Math.exp(-Math.pow(t / 0.12, 2)), body = Math.exp(-Math.pow(t / 0.32, 2)), glow = Math.exp(-t / 0.28) * (1 - t);
+		const col = mix(mix(C(0xffa81e), C(0xffdc3c), body), C(0xfffff2), core);
+		put(im, x, y, col, clamp(Math.max(core, body * 0.85, glow * 0.4)) * 255);
+	}
+	return im;
+}
 
 // ------------------------------------------------------------------------------------------------- icons and sprites
 
-/** 16×16 item icon: a cape on a hanger bar, filled with the cape's own design. */
+/** 16×16 item icon: the cape in its own outline (gathered at the collar, its hem), on a hanger bar, in its design. */
 function itemIcon(id) {
-	const cape = CAPES[id], im = image(16, 16);
-	const halfW = (y) => 3.2 + (y - 3) * 0.32; // flares towards the hem
-	const inside = (x, y) => y >= 3 && y <= 14 && Math.abs(x + 0.5 - 8) <= halfW(y);
+	const cape = CAPES[id], im = image(16, 16), F = field(id, 40, 64);
+	const X0 = 3, Y0 = 3, W = 10, H = 12;
+	const cover = (x, y) => {
+		if (x < X0 || x >= X0 + W || y < Y0 || y >= Y0 + H) return false;
+		let n = 0;
+		for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) if (inside(id, (x - X0 + (sx + 0.5) / 4) / W, (y - Y0 + (sy + 0.5) / 4) / H)) n++;
+		return n >= 7;
+	};
 	for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-		if (!inside(x, y)) continue;
-		const w = halfW(y), u = (x + 0.5 - 8 + w) / (2 * w), v = (y - 3 + 0.5) / 12;
-		let c = cloth(cape.paint(clamp(u), clamp(v), Math.floor(u * 40), Math.floor(v * 64)), u, v);
-		const edge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y + 1);
-		if (edge) c = mul(c, 0.55);
+		if (!cover(x, y)) continue;
+		const u = (x - X0 + 0.5) / W, v = (y - Y0 + 0.5) / H;
+		const tx = clamp(Math.floor(u * 40), 0, 39), ty = clamp(Math.floor(v * 64), 0, 63);
+		let c = cloth(cape.paint(u, v, tx, ty, F.at(tx, ty)), u, v);
+		if (!cover(x - 1, y) || !cover(x + 1, y) || !cover(x, y + 1)) c = mul(c, 0.55);
 		put(im, x, y, c);
 	}
 	// collar bar + clasp
-	for (let x = 4; x <= 11; x++) put(im, x, 2, mul(C(cape.trim), 0.75));
+	for (let x = 5; x <= 10; x++) put(im, x, 2, mul(C(cape.trim), 0.75));
 	put(im, 7, 2, C(0xf2d16b));
 	put(im, 8, 2, C(0xf2d16b));
 	const glow = { glacius: 0xbfeaff, vorgrath: 0xff7a20, mythrax: 0xffe14a, dark_matter: 0xb57bff }[id];
-	if (glow) for (const [x, y] of [[3, 13], [12, 12], [6, 15], [10, 15]]) if (!inside(x, y)) put(im, x, y, C(glow), 170);
+	if (glow) for (const [x, y] of [[2, 12], [13, 11], [5, 15], [10, 15]]) if (!cover(x, y)) put(im, x, y, C(glow), 170);
 	return im;
 }
 function slotIcon() {
@@ -768,11 +981,11 @@ function particle(kind, n) {
 			a *= 1 - smooth(0.85, 1.0, d);
 		} else if (kind === 'flame') {
 			const t = (y + 0.5) / N; // 0 top .. 1 bottom
-			const width = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.75)), 0.9) * (0.5 + 0.08 * n);
+			const width = Math.pow(Math.sin(Math.PI * Math.pow(1 - t, 0.75)), 0.9) * (0.34 + 0.05 * n); // round at the base, a long tip on top
 			const sway = Math.sin(t * 5 + n * 1.7) * 0.08 * (1 - t);
 			const off = Math.abs((x + 0.5) / N - 0.5 - sway) * 2;
 			a = (1 - smooth(0.35, 1.0, off / Math.max(0.01, width))) * smooth(0.0, 0.3, t) * (1 - smooth(0.85, 1.0, t));
-			c = mix([255, 200, 150], [255, 255, 255], clamp(a * 1.2));
+			c = mix([255, 120, 60], [255, 255, 230], clamp(1.25 - 1.5 * off / Math.max(0.01, width)) * smooth(0.2, 0.6, t)); // a red rim round a hot core low down
 		} else if (kind === 'dot') {
 			a = Math.exp(-(d * d) / 0.12);
 		}
@@ -844,6 +1057,9 @@ function main() {
 	}
 	const fx = { frost: frostFx(), fire: fireFx(), storm: stormFx(), void: voidFx() };
 	for (const [k, im] of Object.entries(fx)) save(`textures/entity/cape/${k}_fx.png`, im);
+	save('textures/entity/cape/void_trail.png', voidTrail());
+	save('textures/entity/cape/bolt_trail.png', boltTrail());
+	fs.writeFileSync(path.join(ROOT, 'cape_shapes.txt'), shapesFile());
 	save('textures/gui/sprites/container/slot/cape.png', slotIcon());
 	save('textures/gui/sprites/container/cape_slot.png', slotFrame());
 	for (const [kind, n] of Object.entries(PARTICLES)) {
@@ -855,7 +1071,7 @@ function main() {
 		json(`particles/${kind}.json`, { textures: names });
 	}
 	json('lang/en_us.json', lang());
-	console.log(`capes: ${ORDER.length} capes, 4 overlay textures, ${Object.values(PARTICLES).reduce((a, b) => a + b)} particle sprites`);
+	console.log(`capes: ${ORDER.length} capes and their shapes, 4 overlay textures, 2 trail textures, ${Object.values(PARTICLES).reduce((a, b) => a + b)} particle sprites`);
 
 	if (PREVIEW) {
 		fs.mkdirSync(PREVIEW_DIR, { recursive: true });
@@ -868,7 +1084,7 @@ function main() {
 			const ox = pad + (i % cols) * (fw + pad), oy = pad + Math.floor(i / cols) * (fh + 16 * 4 + pad * 2);
 			for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) {
 				const p = get(tex, 4 + Math.floor(x / 3), 4 + Math.floor(y / 3));
-				put(sheet, ox + x, oy + y, p, 255);
+				if (p[3]) put(sheet, ox + x, oy + y, p, 255);
 			}
 			for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
 				const p = get(icon, Math.floor(x / 4), Math.floor(y / 4));

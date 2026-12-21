@@ -11,7 +11,7 @@ public final class CapesClient implements ClientModInitializer {
 	/** The particle sprites, filled in when the particle atlas loads ({@link CapeFx} makes the particles itself). */
 	public static SpriteSet PUFF, GLINT, FLAME, DOT, ARC;
 
-	private static final CapeParticle.Look PLAIN = new CapeParticle.Look(0.1F, 0.1F, 20, 20, 0xFFFFFF, 0xFFFFFF, 1.0F, 0, 0.0F, 0.95F, true, false, 0.0F);
+	private static final CapeParticle.Look PLAIN = new CapeParticle.Look(0.1F, 0.1F, 20, 20, 0xFFFFFF, 0xFFFFFF, 1.0F, 0, 0.0F, 0.95F, true, false, 0.0F, false);
 
 	@Override
 	public void onInitializeClient() {

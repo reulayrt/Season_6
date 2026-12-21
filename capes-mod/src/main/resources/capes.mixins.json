@@ -16,6 +16,7 @@
 		"client.CapeLayerMixin",
 		"client.CreativeModeInventoryScreenMixin",
 		"client.InventoryScreenMixin",
+		"client.LivingEntityRendererMixin",
 		"client.ParticleEngineMixin",
 		"client.SlotAccessor"
 	],

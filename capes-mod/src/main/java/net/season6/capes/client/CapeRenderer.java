@@ -1,5 +1,7 @@
 package net.season6.capes.client;
 
+import java.util.List;
+
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
@@ -19,11 +21,12 @@ import net.season6.capes.Capes;
 
 /**
  * Draws a worn cape in place of vanilla's cape layer ({@code mixin.client.CapeLayerMixin}): vanilla's cape model and
- * swing with our texture, and for the dragon capes animated layers on the outer face: glowing patterns that pulse or
- * flicker, and textures that scroll (mist rising off the ice cape, flames climbing the fire cape, static on the storm
- * cape, a drifting nebula and stars on the dark matter cape, which also shows the End's starfield through it). All of a
- * theme's layers come from one texture ({@code textures/entity/cape/<theme>_fx.png}), so they are one render type and
- * the per-polygon sort orders them by their small offsets from the cloth instead of at random.
+ * swing with our texture (cut to the cape's outline by its alpha), and for the dragon capes animated layers on the outer
+ * face, cut to the same outline ({@link CapeShapes}): glowing patterns that pulse or flicker, and textures that scroll
+ * (icy mist pouring down the ice cape, flames over the whole fire cape, static on the storm cape, a drifting nebula and
+ * stars on the dark matter cape, which also shows the End's starfield through it). All of a theme's layers come from one
+ * texture ({@code textures/entity/cape/<theme>_fx.png}), so they are one render type and the per-polygon sort orders them
+ * by their small offsets from the cloth instead of at random.
  */
 public final class CapeRenderer {
 	private static final int FULL_BRIGHT = 0xF000F0;
@@ -45,9 +48,9 @@ public final class CapeRenderer {
 	}
 
 	private static final Identifier FROST = fx("frost"), FIRE = fx("fire"), STORM = fx("storm"), VOID = fx("void");
-	// frost_fx 256²: glow lines (face), mist (tile), frost sparkle (tile)
+	// frost_fx 256²: cold glow (face), icy mist (tile), frost sparkle (tile)
 	private static final Region FROST_GLOW = new Region(0, 0, 80, 128, 256, 256), FROST_MIST = new Region(128, 0, 128, 128, 256, 256),
-			FROST_SPARKLE = new Region(128, 128, 128, 128, 256, 256);
+			FROST_SPARKLE = new Region(128, 128, 128, 128, 256, 256), FROST_WASH = new Region(92, 4, 24, 24, 256, 256);
 	// fire_fx 256²: ember cracks (face), rising flames (tile), heat shimmer of sparks (tile)
 	private static final Region FIRE_GLOW = new Region(0, 0, 80, 128, 256, 256), FIRE_RISE = new Region(128, 0, 128, 128, 256, 256),
 			FIRE_SPARKS = new Region(128, 128, 128, 128, 256, 256);
@@ -87,40 +90,53 @@ public final class CapeRenderer {
 		model.body.translateAndRotate(pose);
 		model.body.getChild("cape").translateAndRotate(pose);
 		float t = state.ageInTicks;
+		List<CapeShapes.Run> shape = CapeShapes.of(cape);
 		switch (cape.theme) {
-			case FROST -> frost(c, pose, t);
-			case FIRE -> fire(c, pose, t);
-			case STORM -> storm(c, pose, t);
-			case VOID -> darkMatter(c, pose, t);
+			case FROST -> frost(c, pose, shape, t);
+			case FIRE -> fire(c, pose, shape, t);
+			case STORM -> storm(c, pose, shape, t);
+			case VOID -> darkMatter(c, pose, shape, t);
 			default -> {
 			}
 		}
 		pose.popPose();
 	}
 
-	private static void frost(SubmitNodeCollector c, PoseStack pose, float t) {
+	private static void frost(SubmitNodeCollector c, PoseStack pose, List<CapeShapes.Run> shape, float t) {
 		float pulse = 0.6F + 0.25F * Mth.sin(t * 0.07F);
 		c.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(FROST), (p, vc) -> {
-			face(vc, p, 1, FROST_GLOW, y -> pulse);
-			// mist rising off the cloth: two layers, different scales and speeds
-			tiled(vc, p, 2, FROST_MIST, 0.0F, t * 0.010F, 1.0F, 1.6F, y -> 0.30F + 0.30F * (1.0F - y));
-			tiled(vc, p, 3, FROST_MIST, 0.37F + 0.05F * Mth.sin(t * 0.013F), t * 0.017F + 0.5F, 0.8F, 1.2F, y -> 0.18F + 0.22F * (1.0F - y));
-			tiled(vc, p, 4, FROST_SPARKLE, 0.0F, t * 0.004F, 1.0F, 1.6F, y -> 0.55F + 0.45F * Mth.sin(t * 0.11F));
+			// a shader pack (Photon) tone-maps glowing layers toward white: there the glow and mist are tinted blue and thinner
+			boolean shader = SoftLayer.shaderPack();
+			float k = shader ? FROST_SHADER_ALPHA : 1.0F;
+			tint = shader ? FROST_SHADER_TINT : 0xFFFFFF;
+			// under a shader pack the cloth itself is shaded (dark in the gaps of the mist): an even ice-blue wash first
+			if (shader) face(vc, p, shape, 1, FROST_WASH, y -> FROST_SHADER_WASH * (0.85F + 0.15F * y));
+			// a cold glow along the edges and down the icicles
+			face(vc, p, shape, 2, FROST_GLOW, y -> pulse * k);
+			// icy mist pouring down the cloth: two layers, different scales and speeds, thicker towards the hem
+			tiled(vc, p, shape, 3, FROST_MIST, 0.0F, -t * 0.012F, 1.0F, 1.6F, y -> k * (0.38F + 0.27F * y));
+			tiled(vc, p, shape, 4, FROST_MIST, 0.37F + 0.05F * Mth.sin(t * 0.013F), -t * 0.02F + 0.5F, 0.8F, 1.2F, y -> k * (0.28F + 0.27F * y));
+			tint = 0xFFFFFF;
+			tiled(vc, p, shape, 5, FROST_SPARKLE, 0.0F, -t * 0.004F, 1.0F, 1.6F, y -> 0.45F + 0.35F * Mth.sin(t * 0.11F));
 		});
 	}
 
-	private static void fire(SubmitNodeCollector c, PoseStack pose, float t) {
+	private static void fire(SubmitNodeCollector c, PoseStack pose, List<CapeShapes.Run> shape, float t) {
 		float flicker = 0.62F + 0.38F * noise(t * 0.35F);
+		// now and then the fire thins a little and more of the cracked basalt shows through
+		float breathe = 0.78F + 0.22F * noise(t * 0.04F + 3.0F);
 		c.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(FIRE), (p, vc) -> {
-			face(vc, p, 1, FIRE_GLOW, y -> flicker);
-			// flames climbing from the hem, dying out two thirds of the way up
-			tiled(vc, p, 2, FIRE_RISE, 0.0F, t * 0.045F, 1.0F, 1.0F, y -> Mth.clamp((y - 0.25F) * 1.6F, 0.0F, 1.0F));
-			tiled(vc, p, 3, FIRE_RISE, 0.5F, t * 0.065F + 0.3F, 1.3F, 1.4F, y -> 0.75F * Mth.clamp((y - 0.4F) * 1.9F, 0.0F, 1.0F));
-			tiled(vc, p, 4, FIRE_SPARKS, 0.2F, t * 0.03F, 1.0F, 1.6F, y -> 0.7F * Mth.clamp(y * 1.2F, 0.0F, 1.0F));
+			face(vc, p, shape, 1, FIRE_GLOW, y -> flicker);
+			// the whole cape ablaze: three layers of flames climbing at different scales and speeds; where their gaps
+			// meet, the pattern shows
+			tiled(vc, p, shape, 2, FIRE_RISE, 0.0F, t * 0.05F, 1.0F, 1.0F, y -> breathe * (0.8F + 0.2F * y));
+			tiled(vc, p, shape, 3, FIRE_RISE, 0.5F, t * 0.075F + 0.3F, 1.3F, 1.4F, y -> breathe * 0.75F);
+			tiled(vc, p, shape, 4, FIRE_RISE, 0.21F, t * 0.032F + 0.6F, 0.75F, 0.7F, y -> 0.5F + 0.35F * y);
+			tiled(vc, p, shape, 5, FIRE_SPARKS, 0.2F, t * 0.04F, 1.0F, 1.6F, y -> 0.8F);
 		});
 	}
 
-	private static void storm(SubmitNodeCollector c, PoseStack pose, float t) {
+	private static void storm(SubmitNodeCollector c, PoseStack pose, List<CapeShapes.Run> shape, float t) {
 		// the veins crawl (a new frame every ~2.5 ticks) and every second or two a strike lights them up
 		int step = (int) (t / 2.5F);
 		Region veins = STORM_VEINS[Math.floorMod(hash(step), STORM_VEINS.length)];
@@ -130,33 +146,38 @@ public final class CapeRenderer {
 		float strike = since >= 0.0F && since < 5.0F ? 1.0F - since / 5.0F : 0.0F;
 		float a = Math.min(1.0F, 0.42F + 0.15F * noise(t * 0.8F) + strike);
 		c.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(STORM), (p, vc) -> {
-			face(vc, p, 1, under, y -> 0.25F + 0.5F * strike);
-			face(vc, p, 2, veins, y -> a);
-			tiled(vc, p, 3, STORM_STATIC, t * 0.02F, t * 0.033F, 1.0F, 1.6F, y -> 0.22F + 0.3F * strike);
+			face(vc, p, shape, 1, under, y -> 0.25F + 0.5F * strike);
+			face(vc, p, shape, 2, veins, y -> a);
+			tiled(vc, p, shape, 3, STORM_STATIC, t * 0.02F, t * 0.033F, 1.0F, 1.6F, y -> 0.22F + 0.3F * strike);
 		});
 	}
 
-	private static void darkMatter(SubmitNodeCollector c, PoseStack pose, float t) {
+	private static void darkMatter(SubmitNodeCollector c, PoseStack pose, List<CapeShapes.Run> shape, float t) {
 		if (VOID_PORTAL && !SoftLayer.shaderPack()) {
 			// the End's starfield (screen-space, so the cape looks like a window into space)
 			c.submitCustomGeometry(pose, RenderTypes.endPortal(), (p, vc) -> {
 				float z = FACE_Z - LAYER_GAP * 0.5F;
 				// end_portal culls back faces: vanilla's north-face winding
-				vc.addVertex(p, -5.0F / 16, 0.0F, z);
-				vc.addVertex(p, -5.0F / 16, 1.0F, z);
-				vc.addVertex(p, 5.0F / 16, 1.0F, z);
-				vc.addVertex(p, 5.0F / 16, 0.0F, z);
+				for (CapeShapes.Run run : shape) {
+					for (int i = 0; i + 1 < run.x().length; i += 2) {
+						float x0 = (10.0F * run.x()[i] - 5.0F) / 16.0F, x1 = (10.0F * run.x()[i + 1] - 5.0F) / 16.0F;
+						vc.addVertex(p, x0, run.y0(), z);
+						vc.addVertex(p, x0, run.y1(), z);
+						vc.addVertex(p, x1, run.y1(), z);
+						vc.addVertex(p, x1, run.y0(), z);
+					}
+				}
 			});
 		}
 		float nebula = VOID_PORTAL ? 0.62F : 0.9F;
 		float twinkle = 0.55F + 0.45F * Mth.sin(t * 0.13F), twinkle2 = 0.55F + 0.45F * Mth.sin(t * 0.13F + 2.1F);
 		float rim = 0.7F + 0.3F * Mth.sin(t * 0.05F);
 		c.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(VOID), (p, vc) -> {
-			tiled(vc, p, 1, VOID_NEBULA, t * 0.0025F, -t * 0.004F, 1.0F, 1.6F, y -> nebula);
-			tiled(vc, p, 2, VOID_NEBULA, 0.3F - t * 0.0035F, t * 0.0025F + 0.2F, 0.6F, 1.0F, y -> nebula * 0.55F);
-			tiled(vc, p, 3, VOID_STARS, t * 0.001F, -t * 0.0015F, 1.0F, 1.6F, y -> twinkle);
-			tiled(vc, p, 4, VOID_STARS, 0.5F + t * 0.0018F, 0.25F, 0.7F, 1.1F, y -> twinkle2);
-			face(vc, p, 5, VOID_RIM, y -> rim);
+			tiled(vc, p, shape, 1, VOID_NEBULA, t * 0.0025F, -t * 0.004F, 1.0F, 1.6F, y -> nebula);
+			tiled(vc, p, shape, 2, VOID_NEBULA, 0.3F - t * 0.0035F, t * 0.0025F + 0.2F, 0.6F, 1.0F, y -> nebula * 0.55F);
+			tiled(vc, p, shape, 3, VOID_STARS, t * 0.001F, -t * 0.0015F, 1.0F, 1.6F, y -> twinkle);
+			tiled(vc, p, shape, 4, VOID_STARS, 0.5F + t * 0.0018F, 0.25F, 0.7F, 1.1F, y -> twinkle2);
+			face(vc, p, shape, 5, VOID_RIM, y -> rim);
 		});
 	}
 
@@ -166,43 +187,58 @@ public final class CapeRenderer {
 	}
 
 	/** A layer mapped once onto the whole outer face. */
-	private static void face(VertexConsumer vc, PoseStack.Pose p, int layer, Region r, Fade fade) {
-		tiled(vc, p, layer, r, 0.0F, 0.0F, 1.0F, 1.0F, fade);
+	private static void face(VertexConsumer vc, PoseStack.Pose p, List<CapeShapes.Run> shape, int layer, Region r, Fade fade) {
+		tiled(vc, p, shape, layer, r, 0.0F, 0.0F, 1.0F, 1.0F, fade);
 	}
 
 	/**
 	 * A layer tiled over the outer face, uTiles × vTiles copies of the region, shifted by (u0, v0) tiles (growing v0
-	 * moves the picture up the cape). Textures clamp, so the face is cut into pieces at tile edges, and into rows so
-	 * the fade can bend.
+	 * moves the picture up the cape), drawn only where the cape has cloth: band by band of its outline, each run of cloth
+	 * its own rectangle. Textures clamp, so the rectangles are cut into pieces at tile edges.
 	 */
-	private static void tiled(VertexConsumer vc, PoseStack.Pose p, int layer, Region r, float u0, float v0, float uTiles, float vTiles, Fade fade) {
+	private static void tiled(VertexConsumer vc, PoseStack.Pose p, List<CapeShapes.Run> shape, int layer, Region r, float u0, float v0, float uTiles,
+			float vTiles, Fade fade) {
 		float z = FACE_Z - LAYER_GAP * layer;
 		u0 = u0 - Mth.floor(u0);
 		v0 = v0 - Mth.floor(v0);
-		float uEnd = u0 + uTiles, vEnd = v0 + vTiles;
-		float rowStep = vTiles / 4.0F;
-		for (float va = v0; va < vEnd - 1.0E-4F;) {
-			float vb = Math.min(Math.min(vEnd, Mth.floor(va) + 1.0F), va + rowStep);
-			for (float ua = u0; ua < uEnd - 1.0E-4F;) {
-				float ub = Math.min(uEnd, Mth.floor(ua) + 1.0F);
-				float tu = Mth.floor(ua), tv = Mth.floor(va);
-				// face position (0..1 across, 0..1 down) of this piece
-				float x0 = (ua - u0) / uTiles, x1 = (ub - u0) / uTiles, y0 = (va - v0) / vTiles, y1 = (vb - v0) / vTiles;
-				float su0 = r.u(ua - tu), su1 = r.u(ub - tu), sv0 = r.v(va - tv), sv1 = r.v(vb - tv);
-				int c0 = alpha(fade.at(y0)), c1 = alpha(fade.at(y1));
-				// vanilla's north-face winding (front side away from the wearer)
-				vertex(vc, p, x0, y0, z, su0, sv0, c0);
-				vertex(vc, p, x0, y1, z, su0, sv1, c1);
-				vertex(vc, p, x1, y1, z, su1, sv1, c1);
-				vertex(vc, p, x1, y0, z, su1, sv0, c0);
-				ua = ub;
-			}
-			va = vb;
+		for (CapeShapes.Run run : shape) {
+			float[] x = run.x();
+			for (int i = 0; i + 1 < x.length; i += 2) rect(vc, p, z, r, u0, v0, uTiles, vTiles, fade, x[i], x[i + 1], run.y0(), run.y1());
 		}
 	}
 
+	/** The part of a tiled layer over the face rectangle x0..x1 × y0..y1. */
+	private static void rect(VertexConsumer vc, PoseStack.Pose p, float z, Region r, float u0, float v0, float uTiles, float vTiles, Fade fade,
+			float x0, float x1, float y0, float y1) {
+		float ua = u0 + x0 * uTiles, ub = u0 + x1 * uTiles, vb = v0 + y1 * vTiles;
+		for (float va = v0 + y0 * vTiles; va < vb - 1.0E-5F;) {
+			float ve = Math.min(vb, Mth.floor(va) + 1.0F);
+			float tv = Mth.floor(va), ya = (va - v0) / vTiles, ye = (ve - v0) / vTiles;
+			float sv0 = r.v(va - tv), sv1 = r.v(ve - tv);
+			int c0 = alpha(fade.at(ya)), c1 = alpha(fade.at(ye));
+			for (float uc = ua; uc < ub - 1.0E-5F;) {
+				float ue = Math.min(ub, Mth.floor(uc) + 1.0F);
+				float tu = Mth.floor(uc), xa = (uc - u0) / uTiles, xe = (ue - u0) / uTiles;
+				float su0 = r.u(uc - tu), su1 = r.u(ue - tu);
+				// vanilla's north-face winding (front side away from the wearer)
+				vertex(vc, p, xa, ya, z, su0, sv0, c0);
+				vertex(vc, p, xa, ye, z, su0, sv1, c1);
+				vertex(vc, p, xe, ye, z, su1, sv1, c1);
+				vertex(vc, p, xe, ya, z, su1, sv0, c0);
+				uc = ue;
+			}
+			va = ve;
+		}
+	}
+
+	/** Colour the layers being drawn are tinted (render thread only; set and reset inside one layer's geometry). */
+	private static int tint = 0xFFFFFF;
+	/** Frostmantle's glow and mist under a shader pack: tinted ice blue, at this share of their alpha. */
+	private static final int FROST_SHADER_TINT = 0x8CC8FF;
+	private static final float FROST_SHADER_ALPHA = 0.65F, FROST_SHADER_WASH = 0.42F;
+
 	private static int alpha(float a) {
-		return (Mth.clamp((int) (a * 255.0F), 0, 255) << 24) | 0xFFFFFF;
+		return (Mth.clamp((int) (a * 255.0F), 0, 255) << 24) | tint;
 	}
 
 	/**

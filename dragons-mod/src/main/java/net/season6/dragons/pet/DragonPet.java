@@ -389,8 +389,8 @@ public class DragonPet extends TamableAnimal {
 		return false;
 	}
 
-	/** The owner standing this long (on the ground, within 1.5 blocks of one spot): the dragon lands beside them. */
-	static final int SETTLE_TICKS = 100;
+	/** The owner standing this long (on the ground, within 1.5 blocks of one spot): the dragon lands beside them (1.15.0: 100). */
+	static final int SETTLE_TICKS = 60;
 	/** Free blocks it needs over its owner's feet to fly round them; with less (tunnels, low caves) it walks. */
 	static final int ROOM = 4;
 	/** It flies to a target farther than this (lands to fight it within {@link #LAND_NEAR}). */
@@ -994,6 +994,8 @@ public class DragonPet extends TamableAnimal {
 		/** Size of its loops round its owner (blocks), how fast it circles one standing still, and how much faster than a
 		 *  moving owner it flies its loops (blocks a tick). */
 		static final double LOOP = 4.8, CIRCLE_PACE = 0.24, ESCORT_PACE = 0.2;
+		/** Speed modifier it flies to its landing spot at once its owner has stood still (1.15.0: 0.7). */
+		static final double LAND_PACE = 0.9;
 
 		private final DragonPet pet;
 		private LivingEntity owner;
@@ -1094,7 +1096,7 @@ public class DragonPet extends TamableAnimal {
 			PetFlight f = pet.flight();
 			Vec3 land = pet.settled() ? pet.landSpot : null;
 			if (land != null) {
-				f.toward(land.add(0.0, 0.2, 0.0), f.cruise(0.7), true, Vec3.ZERO, true);
+				f.toward(land.add(0.0, 0.2, 0.0), f.cruise(LAND_PACE), true, Vec3.ZERO, true);
 				f.face(owner.position());
 				pet.getLookControl().setLookAt(owner, 10.0F, pet.getMaxHeadXRot());
 				return;

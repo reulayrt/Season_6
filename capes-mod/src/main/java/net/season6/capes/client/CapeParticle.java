@@ -52,7 +52,7 @@ public class CapeParticle extends SingleQuadParticle {
 	 * @param spin roll per tick (random sign, up to this)
 	 */
 	public record Look(float size0, float size1, int life0, int life1, int rgb0, int rgb1, float alpha, float fadeIn, float rise, float friction,
-			boolean glow, boolean twinkle, float spin) {
+			boolean glow, boolean twinkle, float spin, boolean upright) {
 	}
 
 	private final Look look;
@@ -70,7 +70,7 @@ public class CapeParticle extends SingleQuadParticle {
 		this.lifetime = look.life0() + (look.life1() > look.life0() ? random.nextInt(look.life1() - look.life0() + 1) : 0);
 		this.sizeJitter = 0.8F + random.nextFloat() * 0.4F;
 		this.spin = (random.nextFloat() * 2.0F - 1.0F) * look.spin();
-		this.roll = this.oRoll = random.nextFloat() * Mth.TWO_PI;
+		this.roll = this.oRoll = look.upright() ? 0.0F : random.nextFloat() * Mth.TWO_PI;
 		update();
 	}
 

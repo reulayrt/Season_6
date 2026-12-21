@@ -6,13 +6,13 @@ package net.season6.capes;
  */
 public enum CapeTheme {
 	NONE,
-	/** Glacius: icy mist rising off the cape, a misty trail with glints. */
+	/** Glacius: pale ice blue with icicles, a cold glow, icy mist rolling off it and pouring from the icicles, a misty trail. */
 	FROST,
-	/** Vorgrath: smouldering cracks, flames licking up from the hem, a trail of fire and embers. */
+	/** Vorgrath: a hem of flame tongues, the whole cape ablaze over its glowing cracks, fire coming off it, a trail of fire. */
 	FIRE,
-	/** Mythrax: flickering yellow lightning veins, sparks, an electric streak. */
+	/** Mythrax: a jagged hem, flickering yellow lightning veins, sparks, a crackling bolt of lightning as its trail. */
 	STORM,
-	/** The Ender Dragon: dark matter, a drifting nebula with stars, a purple trail. */
+	/** The Ender Dragon: tendrils of void, a drifting nebula with stars, a ribbon of open space as its trail. */
 	VOID;
 
 	public boolean animated() {
