@@ -261,5 +261,7 @@
   "subtitles.dragons.young_mythrax.hurt": "Young Mythrax hurts",
   "subtitles.dragons.young_mythrax.death": "Young Mythrax dies",
   "subtitles.dragons.young_mythrax.roar": "Young Mythrax roars",
-  "subtitles.dragons.young_mythrax.bite": "Young Mythrax snaps"
+  "subtitles.dragons.young_mythrax.bite": "Young Mythrax snaps",
+  "dragons.victory.cape": "Its mantle is yours: %s.",
+  "dragons.victory.dark_matter": "The Ender Dragon's power settles into a cape: %s."
 }

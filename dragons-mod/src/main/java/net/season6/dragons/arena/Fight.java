@@ -36,6 +36,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
+import net.season6.dragons.CapeRewards;
 import net.season6.dragons.DragonKind;
 import net.season6.dragons.Dragons;
 import net.season6.dragons.pet.PetRewards;
@@ -432,6 +433,8 @@ public class Fight {
 			}
 			// an egg each (a drake, or by luck the boss's legendary), plus the guaranteed legendary once every boss is beaten
 			PetRewards.bossKill(p, kind);
+			// and the boss's cape (capes mod)
+			CapeRewards.bossKill(p, kind);
 			arena.playSound(null, p.blockPosition(), SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.PLAYERS, 1.0F, 1.0F);
 		}
 		downed.clear();

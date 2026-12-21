@@ -65,6 +65,7 @@ final class DragonsCommand {
 							DragonKind k = kind(ctx);
 							if (k == null) return 0;
 							PetRewards.bossKill(ctx.getSource().getPlayerOrException(), k);
+							CapeRewards.bossKill(ctx.getSource().getPlayerOrException(), k);
 							return 1;
 						}))))
 				.then(Commands.literal("fights").executes(DragonsCommand::fights))
