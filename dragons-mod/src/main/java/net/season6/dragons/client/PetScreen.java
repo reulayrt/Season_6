@@ -25,14 +25,15 @@ import net.season6.dragons.pet.PetKind;
 import net.season6.dragons.pet.PetSkills;
 
 /**
- * A dragon's skill tree (sneak + right-click your dragon): its level, XP, stats and genes on the left, the three
- * branches on the right (Body, Fang and Wing, its element), five rows each, unlocked by level and by the node above.
+ * A dragon's skill tree (sneak + right-click your dragon): its level, XP, stats and genes on the left, the four
+ * branches on the right (Body, Fang and Wing, its element, Breath), five rows each, unlocked by level and by the node
+ * above (Breath's first row by the element's breath).
  * Clicking a node learns one rank (the server checks and sends the dragon back); Reset gives every point back for a
  * Nether Star (click twice).
  */
 public class PetScreen extends Screen {
-	private static final int W = 350, H = 222, TREE_X = 132, COL_W = 62, ROW_H = 36, NODE = 22, TREE_Y = 46;
-	private static final int[] BRANCH_COLOR = { 0xFFE05A5A, 0xFFE0C060, 0 };
+	private static final int W = 412, H = 222, TREE_X = 132, COL_W = 62, ROW_H = 36, NODE = 22, TREE_Y = 46;
+	private static final int[] BRANCH_COLOR = { 0xFFE05A5A, 0xFFE0C060, 0, 0 };
 
 	private PetScreenPayload data;
 	private int left, top;
@@ -166,15 +167,15 @@ public class PetScreen extends Screen {
 		// ---- the tree --------------------------------------------------------------------------------------
 		int tx = left + TREE_X;
 		g.fill(tx - 6, top + 6, tx - 5, top + H - 6, 0xFF3A3A44);
-		for (int b = 0; b < 3; b++) {
+		for (int b = 0; b < PetSkills.BRANCHES; b++) {
 			int cx = tx + b * COL_W + COL_W / 2;
-			int color = b == PetSkills.ELEMENT ? 0xFF000000 | elementColor(kind) : BRANCH_COLOR[b];
+			int color = b == PetSkills.ELEMENT ? 0xFF000000 | elementColor(kind) : b == PetSkills.BREATH ? 0xFF000000 | breathColor(kind) : BRANCH_COLOR[b];
 			g.centeredText(font, Component.translatable(branchKey(kind, b)), cx, top + 10, color);
 		}
 		for (int r = 0; r < PetSkills.ROWS; r++) {
 			int ry = top + TREE_Y + r * ROW_H - 18;
 			boolean reached = lv >= PetSkills.ROW_LEVEL[r];
-			g.text(font, "Lv " + PetSkills.ROW_LEVEL[r], tx + 3 * COL_W - 2, ry + 7, reached ? 0xFF8A8A96 : 0xFF5A3A3A, false);
+			g.text(font, "Lv " + PetSkills.ROW_LEVEL[r], tx + PetSkills.BRANCHES * COL_W - 2, ry + 7, reached ? 0xFF8A8A96 : 0xFF5A3A3A, false);
 		}
 		Map<String, Integer> ranks = data.skills();
 		PetSkills.Node hover = null;
@@ -271,6 +272,7 @@ public class PetScreen extends Screen {
 	private static String branchKey(PetKind kind, int b) {
 		if (b == PetSkills.BODY) return "dragons.pet.screen.branch.body";
 		if (b == PetSkills.FANG) return "dragons.pet.screen.branch.fang";
+		if (b == PetSkills.BREATH) return "dragons.pet.screen.branch.breath";
 		return "dragons.pet.screen.branch." + switch (kind) {
 			case GLACIUS -> "frost";
 			case MYTHRAX -> "storm";
@@ -286,6 +288,13 @@ public class PetScreen extends Screen {
 			case VORGRATH -> 0xFF8A3A;
 			default -> 0xFF9A50;
 		};
+	}
+
+	/** Breath's header: the element's colour, paler. */
+	private static int breathColor(PetKind kind) {
+		int c = elementColor(kind);
+		int r = (c >> 16 & 0xFF) + 255 >> 1, g = (c >> 8 & 0xFF) + 255 >> 1, b = (c & 0xFF) + 255 >> 1;
+		return r << 16 | g << 8 | b;
 	}
 
 	@Override

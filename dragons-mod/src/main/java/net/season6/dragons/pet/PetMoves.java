@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -40,11 +41,14 @@ import net.season6.dragons.net.ShotPayload;
  * active moves, each a short timed sequence ({@link Running}) the dragon plays instead of biting, with its own
  * cooldown and a short gap after every move. Effects reuse the bosses' particles, fireballs ({@link ShotPayload}) and
  * lightning ({@link BoltPayload}); all of it only hurts enemies ({@link #isEnemy}): never its owner, the owner's pets or
- * other players (unless a player is its target).
+ * other players (unless a player is its target). Its breath is the centre of it: used most, also from the air (hovering
+ * over the target), in strafing runs and the element's sky siege ({@link Strafe}), and made stronger by the Breath
+ * branch (Deep Breath: longer and sooner, Lingering Breath: ground that keeps burning, rimed or charged ({@link Patch}),
+ * Fierce Breath: harder and more of its element).
  */
 public final class PetMoves {
 	/** Ticks between two moves (it bites in between). */
-	private static final int GAP = 40;
+	private static final int GAP = 30;
 
 	private PetMoves() {
 	}
@@ -138,6 +142,161 @@ public final class PetMoves {
 		DragonBoss.throwNow(e);
 	}
 
+	/** Free blocks straight up from c (at most 8). */
+	private static int headroom(ServerLevel level, Vec3 c) {
+		BlockPos p = BlockPos.containing(c);
+		int n = 0;
+		while (n < 8 && level.getBlockState(p.above(n)).getCollisionShape(level, p.above(n)).isEmpty()) n++;
+		return n;
+	}
+
+	/** Horizontal unit vector from a to b (or the way pet faces when they're on top of each other). */
+	private static Vec3 flat(DragonPet pet, Vec3 a, Vec3 b) {
+		Vec3 d = new Vec3(b.x - a.x, 0.0, b.z - a.z);
+		return d.lengthSqr() > 0.25 ? d.normalize() : Vec3.directionFromRotation(0.0F, pet.getYRot());
+	}
+
+	private static Vec3 turn(Vec3 d, double rad) {
+		double c = Math.cos(rad), s = Math.sin(rad);
+		return new Vec3(d.x * c - d.z * s, 0.0, d.x * s + d.z * c);
+	}
+
+	/** Points the dragon (body, head and travel) along d. */
+	private static void face(DragonPet pet, Vec3 d) {
+		float yaw = (float) (Mth.atan2(d.z, d.x) * Mth.RAD_TO_DEG) - 90.0F;
+		pet.setYRot(yaw);
+		pet.yBodyRot = yaw;
+		pet.setYHeadRot(yaw);
+	}
+
+	/** Moves it toward to at up to max blocks a tick (flying: no gravity). */
+	private static void flyTo(DragonPet pet, Vec3 to, double max, double ease) {
+		Vec3 d = to.subtract(pet.position());
+		double len = d.length();
+		if (len < 1.0E-3) {
+			pet.setDeltaMovement(Vec3.ZERO);
+			return;
+		}
+		pet.setDeltaMovement(d.scale(Math.min(max, len * ease + 0.05) / len));
+	}
+
+	// ---- breath upgrades (the Breath branch) ---------------------------------------------------------------------
+
+	/** How far its breath reaches: the element breath's own length, +1.5 a rank of Deep Breath, +2 breathing down from the air. */
+	static double breathLen(DragonPet pet, String id, boolean air) {
+		double base = id.equals("lightning_breath") ? 8.0 + 2.0 * pet.rank(id) : 5.0 + pet.rank(id);
+		return base + 1.5 * pet.rank("deep_breath") + (air ? 2.0 : 0.0);
+	}
+
+	/** Fierce Breath: +25% breath damage a rank. */
+	static double fierce(DragonPet pet) {
+		return 1.0 + 0.25 * pet.rank("fierce_breath");
+	}
+
+	/** A hit of its breath: the damage and its element (fire burns, frost slows and freezes, lightning sparks; Fierce
+	 *  Breath burns longer, slows harder and arcs on to other enemies). */
+	static void breathHit(DragonPet pet, ServerLevel level, LivingEntity e, float amount, int rank) {
+		int f = pet.rank("fierce_breath");
+		pet.hit(level, e, amount);
+		switch (pet.kind.element) {
+			case FIRE -> burn(e, 3 + rank + 2 * f);
+			case FROST -> chill(e, 50 + 25 * f, 50 + 20 * f, Math.min(2, (rank >= 3 ? 1 : 0) + f));
+			case STORM -> {
+				p(level, Dragons.SPARK, mid(e), 4, 0.3, 0.15);
+				if (f > 0) arcOn(pet, level, e, amount * 0.5F, f);
+			}
+		}
+	}
+
+	/** Lightning jumps from e to up to n other enemies within 4 blocks. */
+	private static void arcOn(DragonPet pet, ServerLevel level, LivingEntity e, float amount, int n) {
+		List<LivingEntity> near = enemies(pet, level, mid(e), 4.0);
+		near.remove(e);
+		near.sort((a, b) -> Double.compare(a.distanceToSqr(e), b.distanceToSqr(e)));
+		for (int i = 0; i < Math.min(n, near.size()); i++) {
+			LivingEntity o = near.get(i);
+			bolt(level, mid(e), mid(o), 0.05F, 4, BoltPayload.ARC);
+			pet.hit(level, o, amount);
+		}
+	}
+
+	/** Where its breath meets the ground (or ends) from m along dir, len blocks out. */
+	private static Vec3 landing(ServerLevel level, DragonPet pet, Vec3 m, Vec3 dir, double len) {
+		Vec3 end = m.add(dir.scale(len));
+		var hit = level.clip(new ClipContext(m, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, pet));
+		return hit.getType() == HitResult.Type.MISS ? end : hit.getLocation();
+	}
+
+	/** Ground its breath leaves burning, rimed or charged for a while (Lingering Breath; 3 s, rank 2: 5 s). */
+	static final class Patch {
+		final Vec3 at;
+		final int until;
+
+		Patch(Vec3 at, int until) {
+			this.at = at;
+			this.until = until;
+		}
+	}
+
+	static final double PATCH_R = 1.6;
+
+	/** Leaves a patch where its breath lands, if it has Lingering Breath and none is right there already. */
+	static void leave(DragonPet pet, ServerLevel level, Vec3 at) {
+		int r = pet.rank("lingering_breath");
+		if (r <= 0) return;
+		for (Patch q : pet.patches) if (q.at.distanceToSqr(at) < 1.4 * 1.4) return;
+		int life = r >= 2 ? 100 : 60;
+		if (pet.patches.size() >= 16) pet.patches.remove(0);
+		pet.patches.add(new Patch(at, pet.tickCount + life));
+		switch (pet.kind.element) {
+			case FIRE -> DragonFireBlock.igniteDisc(level, at, 1.2, life, level.getRandom());
+			case FROST -> p(level, Dragons.FROST_GLINT, at.add(0, 0.2, 0), 6, 0.6, 0.02);
+			case STORM -> p(level, Dragons.SPARK, at.add(0, 0.2, 0), 8, 0.6, 0.1);
+		}
+	}
+
+	/** Patches hurt the enemies on them every half second and keep showing their element. */
+	static void tickPatches(DragonPet pet, ServerLevel level) {
+		var rnd = level.getRandom();
+		boolean pulse = pet.tickCount % 10 == 0;
+		Set<LivingEntity> done = new HashSet<>();
+		for (Iterator<Patch> it = pet.patches.iterator(); it.hasNext(); ) {
+			Patch q = it.next();
+			if (pet.tickCount >= q.until) {
+				it.remove();
+				continue;
+			}
+			Vec3 c = q.at;
+			switch (pet.kind.element) {
+				case FIRE -> {
+					if (pet.tickCount % 4 == 0) p(level, Dragons.EMBER, c.add(0, 0.4, 0), 1, 0.7, 0.03);
+				}
+				case FROST -> {
+					if (pet.tickCount % 3 == 0) p(level, Dragons.FROST_MIST, c.add(0, 0.25, 0), 1, 0.8, 0.004);
+					if (pet.tickCount % 5 == 0) p(level, Dragons.FROST_GLINT, c.add(0, 0.3, 0), 1, 0.9, 0.01);
+				}
+				case STORM -> {
+					if (pet.tickCount % 3 == 0) p(level, Dragons.SPARK, c.add(0, 0.2, 0), 2, 0.8, 0.06);
+					if (pet.tickCount % 8 == 0) {
+						Vec3 a = c.add(rnd.nextGaussian() * 0.7, 0.15, rnd.nextGaussian() * 0.7), b = c.add(rnd.nextGaussian() * 0.7, 0.15, rnd.nextGaussian() * 0.7);
+						bolt(level, a, b, 0.04F, 3, BoltPayload.ARC);
+					}
+				}
+			}
+			if (!pulse) continue;
+			for (LivingEntity e : enemies(pet, level, c.add(0, 0.5, 0), PATCH_R + 1.0)) {
+				if (Math.abs(e.getY() - c.y) > 1.5 || Mth.square(e.getX() - c.x) + Mth.square(e.getZ() - c.z) > PATCH_R * PATCH_R || !done.add(e)) continue;
+				float amount = dmg(pet, 0.15 * fierce(pet));
+				pet.hit(level, e, amount);
+				switch (pet.kind.element) {
+					case FIRE -> burn(e, 3);
+					case FROST -> chill(e, 40, 30, 1);
+					case STORM -> bolt(level, c.add(0, 0.1, 0), mid(e), 0.05F, 3, BoltPayload.ARC);
+				}
+			}
+		}
+	}
+
 	// ---- passives ----------------------------------------------------------------------------------------------
 
 	/** After each bite that lands. */
@@ -225,12 +384,23 @@ public final class PetMoves {
 				pet.running = null;
 				return;
 			}
-			if (target.isAlive() && t < length) pet.getLookControl().setLookAt(target, 30.0F, 30.0F);
+			// its target is gone (dead, despawned, another dimension): the move ends, so it doesn't breathe at nothing
+			// (and, flying, drift off with nobody steering)
+			if (!target.isAlive() || target.isRemoved() || target.level() != pet.level()) {
+				pet.running = null;
+				return;
+			}
+			if (t < length) pet.getLookControl().setLookAt(target, 30.0F, 30.0F);
 			step(level, t);
 			if (++t >= length) pet.running = null;
 		}
 
 		abstract void step(ServerLevel level, int t);
+
+		/** Ends the move after this tick. */
+		void end() {
+			t = length - 1;
+		}
 
 		Vec3 aim() {
 			return mid(target);
@@ -281,7 +451,10 @@ public final class PetMoves {
 
 	/** Every move id a tree can teach that the dragon plays itself (for {@code /dragons pet move}). */
 	static final List<String> MOVES = List.of("tail_sweep", "dive", "fire_breath", "frost_breath", "lightning_breath", "fireball", "magma_bomb",
-			"ice_shards", "thunder_step", "inferno", "eruption", "frost_nova", "storm_call");
+			"ice_shards", "thunder_step", "inferno", "eruption", "frost_nova", "storm_call", "strafe", "sky_siege", "frost_tempest", "skyrend");
+	private static final String[] ULTIMATES = { "inferno", "eruption", "frost_nova", "storm_call", "sky_siege", "frost_tempest", "skyrend" };
+	private static final String[] BREATHS = { "fire_breath", "frost_breath", "lightning_breath" };
+	private static final String[] SPITS = { "fireball", "magma_bomb", "ice_shards" };
 
 	/** Plays a move now (at its learned rank, at least 1), whatever its cooldown: for testing. */
 	static boolean force(DragonPet pet, String id, LivingEntity t) {
@@ -291,29 +464,48 @@ public final class PetMoves {
 		return true;
 	}
 
-	/** Which move to play now against t, or null. Ultimates first (when they're worth it), then a random ready one. */
+	/**
+	 * Which move to play now against t, or null. Ultimates first (when they're worth it: a group or a big foe), then a
+	 * random ready one, the breath and the strafing run counted twice (the breath is its main weapon). In the air it
+	 * picks what it can do from there (strafing run, dive, breath from above, spits) when it can.
+	 */
 	static Running pick(DragonPet pet, ServerLevel level, LivingEntity t) {
 		double d = pet.distanceTo(t);
+		boolean air = pet.isFlying();
 		int around = enemies(pet, level, pet.position(), 7.0).size();
 		boolean big = around >= 2 || t.getMaxHealth() >= 40.0F;
-		String[] ultimates = { "inferno", "eruption", "frost_nova", "storm_call" };
-		for (String u : ultimates) {
+		for (String u : ULTIMATES) {
 			int r = pet.rank(u);
-			if (r > 0 && pet.ready(u) && big && d < (u.equals("storm_call") ? 14.0 : 6.0)) return start(pet, u, r, t);
+			double reach = switch (u) {
+				case "storm_call" -> 14.0;
+				case "sky_siege", "frost_tempest", "skyrend" -> 18.0;
+				default -> 6.0;
+			};
+			if (r > 0 && pet.ready(u) && big && d < reach) return start(pet, u, r, t);
 		}
-		List<String> ok = new ArrayList<>();
-		if (pet.rank("tail_sweep") > 0 && pet.ready("tail_sweep") && d < 4.0) ok.add("tail_sweep");
-		if (pet.rank("dive") > 0 && pet.ready("dive") && d > 3.0 && d < 16.0) ok.add("dive");
-		for (String b : new String[] { "fire_breath", "frost_breath" })
-			if (pet.rank(b) > 0 && pet.ready(b) && d > 1.5 && d < 5.0 + pet.rank(b)) ok.add(b);
-		if (pet.rank("lightning_breath") > 0 && pet.ready("lightning_breath") && d > 1.5 && d < 8.0 + 2 * pet.rank("lightning_breath"))
-			ok.add("lightning_breath");
-		for (String s : new String[] { "fireball", "magma_bomb", "ice_shards" })
-			if (pet.rank(s) > 0 && pet.ready(s) && d > 3.0 && d < 24.0) ok.add(s);
-		if (pet.rank("thunder_step") > 0 && pet.ready("thunder_step") && d > 3.0 && d < 12.0) ok.add("thunder_step");
-		if (ok.isEmpty()) return null;
-		String id = ok.get(level.getRandom().nextInt(ok.size()));
+		List<String> ok = new ArrayList<>(), up = new ArrayList<>();
+		// both swing out or climb first, so they work from right next to the target too
+		if (has(pet, "strafe") && d < 20.0) add(ok, up, "strafe", 2);
+		if (has(pet, "dive") && d > 1.0 && d < 16.0) add(ok, up, "dive", 1);
+		for (String b : BREATHS) if (has(pet, b) && d > 1.5 && d < breathLen(pet, b, air) + 0.5) add(ok, up, b, 2);
+		for (String s : SPITS) if (has(pet, s) && d > 3.0 && d < 24.0) add(ok, up, s, 1);
+		if (has(pet, "tail_sweep") && d < 4.0) add(ok, null, "tail_sweep", 1);
+		if (has(pet, "thunder_step") && d > 3.0 && d < 12.0) add(ok, null, "thunder_step", 1);
+		List<String> from = air && !up.isEmpty() ? up : ok;
+		if (from.isEmpty()) return null;
+		String id = from.get(level.getRandom().nextInt(from.size()));
 		return start(pet, id, pet.rank(id), t);
+	}
+
+	private static boolean has(DragonPet pet, String id) {
+		return pet.rank(id) > 0 && pet.ready(id);
+	}
+
+	private static void add(List<String> ok, List<String> air, String id, int weight) {
+		for (int i = 0; i < weight; i++) {
+			ok.add(id);
+			if (air != null) air.add(id);
+		}
 	}
 
 	private static Running start(DragonPet pet, String id, int r, LivingEntity t) {
@@ -331,19 +523,24 @@ public final class PetMoves {
 			case "eruption" -> new Eruption(pet, t);
 			case "frost_nova" -> new FrostNova(pet, t);
 			case "storm_call" -> new StormCall(pet, t);
+			case "strafe" -> new Strafe(pet, t, r, false);
+			case "sky_siege", "frost_tempest", "skyrend" -> new Strafe(pet, t, Math.max(1, pet.rank("strafe")), true);
 			default -> null;
 		};
 		if (m == null) return null;
-		pet.cooldown(id, cooldown(id));
+		pet.cooldown(id, cooldown(pet, id, r));
 		return m;
 	}
 
-	private static int cooldown(String id) {
+	/** Ticks before a move can be used again; Deep Breath brings the breath and the strafing run back sooner. */
+	private static int cooldown(DragonPet pet, String id, int r) {
+		int deep = pet.rank("deep_breath");
 		return switch (id) {
 			case "tail_sweep" -> 160;
 			case "dive" -> 280;
-			case "fire_breath", "frost_breath" -> 240;
-			case "lightning_breath" -> 220;
+			case "fire_breath", "frost_breath" -> 150 - 15 * deep;
+			case "lightning_breath" -> 140 - 15 * deep;
+			case "strafe" -> 240 - 25 * (r - 1) - 10 * deep;
 			case "fireball", "ice_shards" -> 140;
 			case "magma_bomb" -> 160;
 			case "thunder_step" -> 180;
@@ -414,89 +611,336 @@ public final class PetMoves {
 		}
 	}
 
-	/** A cone of fire (or frost) from its mouth, swept a little across the target. */
+	/**
+	 * Holds a breathing dragon that's in the air where it breathes from: it rises to a spot over the target (4.5 blocks
+	 * out on its side, 3.5 up, under the ceiling) while it draws breath, then hangs there, drifting after the target.
+	 */
+	private static void hover(DragonPet pet, LivingEntity target, int t, int charge) {
+		Vec3 c = target.position();
+		Vec3 out = flat(pet, c, pet.position());
+		double up = Mth.clamp(headroom((ServerLevel) pet.level(), c) - pet.getBbHeight() - 0.4, 1.5, 3.5);
+		Vec3 spot = c.add(out.scale(4.5)).add(0, up, 0);
+		if (!pet.level().noCollision(pet, pet.getDimensions(pet.getPose()).makeBoundingBox(spot))) spot = pet.position();
+		if (t < charge) flyTo(pet, spot, 0.5, 0.3);
+		else flyTo(pet, spot, 0.12, 0.08);
+	}
+
+	/**
+	 * A cone of fire (or frost) from its mouth, swept a little across the target. On the ground it rears and breathes;
+	 * in the air it hangs over the target and breathes down on it (2 blocks farther). Deep Breath: longer, farther;
+	 * Fierce Breath: harder; Lingering Breath: the ground it lands on keeps burning or rimed.
+	 */
 	static final class Breath extends Running {
-		private final boolean frost;
+		private static final int CHARGE = 8;
+		private final boolean frost, airborne;
+		private final double len;
 
 		Breath(DragonPet pet, LivingEntity t, int r, boolean frost) {
-			super(pet, t, r, 34);
+			super(pet, t, r, 34 + 6 * pet.rank("deep_breath"));
 			this.frost = frost;
-			pet.animate(DragonPet.ACT_BREATH);
+			this.airborne = pet.isFlying();
+			this.len = breathLen(pet, frost ? "frost_breath" : "fire_breath", airborne);
+			pet.animate(airborne ? DragonPet.ACT_SOAR : DragonPet.ACT_BREATH);
+		}
+
+		@Override
+		boolean flies() {
+			return airborne;
 		}
 
 		@Override
 		void step(ServerLevel level, int t) {
+			if (airborne) hover(pet, target, t, CHARGE);
 			Vec3 m = mouth(pet);
 			if (t == 2) sound(level, m, frost ? Dragons.GLACIUS_BREATH_CHARGE : Dragons.VORGRATH_BREATH_CHARGE, 0.6F, 1.6F);
-			if (t < 8) {
+			if (t < CHARGE) {
 				p(level, frost ? Dragons.FROST_GLINT : Dragons.EMBER, m, 2, 0.15, 0.02);
 				return;
 			}
-			if (t > 30) return;
-			if (t == 8) sound(level, m, frost ? Dragons.GLACIUS_BREATH : Dragons.VORGRATH_BREATH, 0.8F, 1.5F);
-			double len = 5.0 + rank;
+			if (t > length - 4) return;
+			if (t == CHARGE) sound(level, m, frost ? Dragons.GLACIUS_BREATH : Dragons.VORGRATH_BREATH, 0.8F, 1.5F);
 			// a slow sweep of ±12° across the aim
 			Vec3 to = aim().subtract(m).normalize();
-			double sway = Math.sin((t - 8) * 0.3) * Math.toRadians(12);
+			double sway = Math.sin((t - CHARGE) * 0.3) * Math.toRadians(12);
 			Vec3 dir = new Vec3(to.x * Math.cos(sway) - to.z * Math.sin(sway), to.y, to.x * Math.sin(sway) + to.z * Math.cos(sway)).normalize();
 			var rnd = level.getRandom();
 			for (int i = 0; i < 4; i++) {
-				Vec3 v = dir.add(rnd.nextGaussian() * 0.08, rnd.nextGaussian() * 0.08, rnd.nextGaussian() * 0.08).normalize().scale(0.55 + rnd.nextDouble() * 0.25);
+				Vec3 v = dir.add(rnd.nextGaussian() * 0.08, rnd.nextGaussian() * 0.08, rnd.nextGaussian() * 0.08).normalize().scale(0.55 + rnd.nextDouble() * 0.25 + len * 0.02);
 				shoot(level, frost ? Dragons.FROST_BLAST : Dragons.FIRE_BLAST, m, v);
 			}
 			if (t % 2 == 0) shoot(level, frost ? Dragons.ICE_SHARD : Dragons.EMBER, m, dir.scale(0.7));
+			Vec3 land = landing(level, pet, m, dir, len);
+			if (t % 8 == 0) leave(pet, level, land);
 			if (t % 4 != 0) return;
 			double cos = Math.cos(Math.toRadians(25));
 			for (LivingEntity e : enemies(pet, level, m, len + 1.0)) {
 				Vec3 to2 = mid(e).subtract(m);
 				double dist = to2.length();
 				if (dist > len + 0.5 || dist > 0.5 && to2.normalize().dot(dir) < cos) continue;
-				pet.hit(level, e, dmg(pet, 0.3 + 0.1 * rank));
-				if (frost) chill(e, 50, 50, rank >= 3 ? 1 : 0);
-				else burn(e, 3 + rank);
+				breathHit(pet, level, e, dmg(pet, (0.3 + 0.1 * rank) * fierce(pet)), rank);
 			}
 			// where it lands
-			Vec3 end = m.add(dir.scale(len));
-			var hit = level.clip(new ClipContext(m, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, pet));
-			Vec3 land = hit.getType() == HitResult.Type.MISS ? end : hit.getLocation();
 			if (frost) p(level, Dragons.FROST_MIST, land, 2, 0.6, 0.01);
 			else if (t % 8 == 0) DragonFireBlock.igniteDisc(level, land, 0.9, 50, rnd);
 		}
 	}
 
-	/** Mythrax's line: a crackling beam from its mouth, short sparks of lightning along it. */
+	/** Mythrax's line: a crackling beam from its mouth, short sparks of lightning along it (from the air: aimed down). */
 	static final class Beam extends Running {
+		private static final int CHARGE = 8;
+		private final boolean airborne;
+		private final double len;
+
 		Beam(DragonPet pet, LivingEntity t, int r) {
-			super(pet, t, r, 30);
-			pet.animate(DragonPet.ACT_BREATH);
+			super(pet, t, r, 30 + 6 * pet.rank("deep_breath"));
+			this.airborne = pet.isFlying();
+			this.len = breathLen(pet, "lightning_breath", airborne);
+			pet.animate(airborne ? DragonPet.ACT_SOAR : DragonPet.ACT_BREATH);
+		}
+
+		@Override
+		boolean flies() {
+			return airborne;
 		}
 
 		@Override
 		void step(ServerLevel level, int t) {
+			if (airborne) hover(pet, target, t, CHARGE);
 			Vec3 m = mouth(pet);
 			if (t == 0) sound(level, m, Dragons.MYTHRAX_CHARGE, 0.5F, 1.6F);
-			if (t < 8) {
+			if (t < CHARGE) {
 				p(level, Dragons.SPARK, m, 3, 0.15, 0.1);
 				return;
 			}
-			if (t > 26) return;
-			if (t == 8) sound(level, m, Dragons.MYTHRAX_BLAST, 0.6F, 1.5F);
+			if (t > length - 4) return;
+			if (t == CHARGE) sound(level, m, Dragons.MYTHRAX_BLAST, 0.6F, 1.5F);
 			if (t % 3 != 2) return;
-			double len = 8.0 + 2 * rank;
 			Vec3 dir = aim().subtract(m).normalize();
-			Vec3 end = m.add(dir.scale(len));
-			var hit = level.clip(new ClipContext(m, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, pet));
-			if (hit.getType() != HitResult.Type.MISS) end = hit.getLocation();
+			Vec3 end = landing(level, pet, m, dir, len);
 			bolt(level, m, end, 0.1F, 4, BoltPayload.ARC);
 			p(level, Dragons.SPARK, end, 6, 0.3, 0.2);
 			if (t % 6 == 2) sound(level, end, Dragons.MYTHRAX_ZAP, 0.4F, 1.6F);
+			if (t % 9 == 2) leave(pet, level, end);
 			Vec3 seg = end.subtract(m);
 			double segLen = seg.length();
 			for (LivingEntity e : enemies(pet, level, m.add(seg.scale(0.5)), segLen / 2 + 1.5)) {
 				Vec3 c = mid(e);
 				double k = Mth.clamp(c.subtract(m).dot(seg) / (segLen * segLen), 0.0, 1.0);
-				if (c.distanceTo(m.add(seg.scale(k))) < 1.3 + e.getBbWidth() / 2) pet.hit(level, e, dmg(pet, 0.35 + 0.1 * rank));
+				if (c.distanceTo(m.add(seg.scale(k))) < 1.3 + e.getBbWidth() / 2) breathHit(pet, level, e, dmg(pet, (0.35 + 0.1 * rank) * fierce(pet)), rank);
 			}
+		}
+	}
+
+	/**
+	 * The strafing run, the bosses' breath pass made small: it takes off and swings out behind its side of the target,
+	 * sweeps low over it breathing its element down ahead of it (frost and fire as a blast that rakes the ground,
+	 * Mythrax's young a beam with strikes following its path) and pulls up past it, so its next move often starts in the
+	 * air (breath from above, a dive) before it comes down to bite. The element's sky siege (fire:
+	 * Sky Siege, frost: Frost Tempest, lightning: Skyrend) roars, makes three passes from different sides, crossing over
+	 * the target, and ends plunging onto it.
+	 */
+	static final class Strafe extends Running {
+		private static final int ROAR = 14, APPROACH = 24, PASS = 30, OUT = 10, CLIMB = 12, PLUNGE = 18;
+		private static final int S_ROAR = 0, S_APPROACH = 1, S_PASS = 2, S_OUT = 3, S_CLIMB = 4, S_PLUNGE = 5;
+		private final boolean siege;
+		private final PetKind.Element element;
+		private int passes, stage, stageAt, side = 1;
+		private Vec3 from, to, dir;
+		private final List<Vec3> strikes = new ArrayList<>();
+
+		Strafe(DragonPet pet, LivingEntity t, int r, boolean siege) {
+			super(pet, t, r, 600);
+			this.siege = siege;
+			this.element = pet.kind.element;
+			this.passes = siege ? 3 : 1;
+			if (siege) {
+				stage = S_ROAR;
+				pet.animate(DragonPet.ACT_ROAR);
+				pet.playSound(PetSounds.roar(pet.kind), 1.2F, 1.1F);
+			} else approach((ServerLevel) pet.level(), flat(pet, pet.position(), t.position()), 0);
+		}
+
+		@Override
+		boolean flies() {
+			return stage != S_ROAR || pet.isFlying();
+		}
+
+		private void to(int st, int t) {
+			stage = st;
+			stageAt = t;
+		}
+
+		/** Plans the next pass (in from 8 blocks behind the target along d, 4.5 up under the ceiling, out 7 past it) and flies to its start. */
+		private void approach(ServerLevel level, Vec3 d, int t) {
+			Vec3 c = target.position();
+			double hi = Mth.clamp(headroom(level, c) - pet.getBbHeight() - 0.4, 1.6, 4.5);
+			dir = d;
+			from = c.subtract(d.scale(8.0)).add(0, hi, 0);
+			for (int i = 0; i < 3 && !open(from); i++) from = from.add(0, 1, 0);
+			if (!open(from)) from = c.subtract(d.scale(4.0)).add(0, hi, 0);
+			to = c.add(d.scale(7.0)).add(0, Math.min(hi, 2.2), 0);
+			to(S_APPROACH, t);
+			sound(level, pet.position(), Dragons.GLACIUS_WINGS, 0.7F, 1.7F);
+		}
+
+		private boolean open(Vec3 at) {
+			return pet.level().noCollision(pet, pet.getDimensions(pet.getPose()).makeBoundingBox(at));
+		}
+
+		@Override
+		void step(ServerLevel level, int t) {
+			int k = t - stageAt;
+			if (!strikes.isEmpty() && stage != S_PASS && k % 3 == 0) strike(level, strikes.remove(0));
+			switch (stage) {
+				case S_ROAR -> {
+					if (pet.isFlying()) pet.setDeltaMovement(pet.getDeltaMovement().scale(0.5));
+					if (k == 4) p(level, element == PetKind.Element.FROST ? Dragons.FROST_GLINT : element == PetKind.Element.STORM ? Dragons.SPARK : Dragons.EMBER,
+							mouth(pet), 12, 0.4, 0.1);
+					if (k >= ROAR) approach(level, flat(pet, pet.position(), target.position()), t);
+				}
+				case S_APPROACH -> {
+					Vec3 d = from.subtract(pet.position());
+					flyTo(pet, from, 0.75, 0.35);
+					// turning into the pass for the last stretch
+					face(pet, d.length() < 3.0 ? dir : new Vec3(d.x, 0, d.z));
+					if (d.length() < 1.2 || k >= APPROACH) {
+						to(S_PASS, t);
+						pet.animate(DragonPet.ACT_SOAR);
+						sound(level, mouth(pet), switch (element) {
+							case FROST -> Dragons.GLACIUS_BREATH;
+							case STORM -> Dragons.MYTHRAX_BLAST;
+							default -> Dragons.VORGRATH_BREATH;
+						}, 0.8F, 1.5F);
+					}
+				}
+				case S_PASS -> pass(level, k, t);
+				case S_OUT -> {
+					// pulls up past the target
+					Vec3 out = to.add(dir.scale(4.0));
+					out = new Vec3(out.x, target.getY() + Mth.clamp(headroom(level, out) - pet.getBbHeight() - 0.4, 1.0, 3.5), out.z);
+					flyTo(pet, out, 0.5, 0.3);
+					face(pet, dir);
+					if (k >= OUT) {
+						if (strikes.isEmpty()) end();
+						else if (k >= OUT + 30) end();
+					}
+				}
+				case S_CLIMB -> {
+					Vec3 up = target.position().add(0, Math.min(6.0, headroom(level, target.position()) - pet.getBbHeight() - 0.4), 0);
+					flyTo(pet, up, 0.7, 0.25);
+					if (k >= CLIMB) {
+						to(S_PLUNGE, t);
+						sound(level, pet.position(), Dragons.GLACIUS_WINGS, 0.9F, 1.4F);
+					}
+				}
+				case S_PLUNGE -> {
+					Vec3 d = target.position().add(0, 0.5, 0).subtract(pet.position());
+					pet.setDeltaMovement(d.normalize().scale(1.25));
+					face(pet, new Vec3(d.x, 0, d.z));
+					if (k % 2 == 0) p(level, ParticleTypes.CLOUD, pet.position().add(0, 0.5, 0), 2, 0.2, 0.01);
+					if (d.length() < 2.0 || pet.onGround() || k >= PLUNGE) impact(level);
+				}
+				default -> end();
+			}
+		}
+
+		/** One tick of the pass: along the line, breathing down ahead of it. */
+		private void pass(ServerLevel level, int k, int t) {
+			double u = Math.min(1.0, (k + 1) / (double) PASS);
+			Vec3 at = from.add(to.subtract(from).scale(u));
+			Vec3 d = at.subtract(pet.position());
+			pet.setDeltaMovement(d.length() > 1.2 ? d.normalize().scale(1.2) : d);
+			face(pet, dir);
+			if (k >= 2 && k < PASS - 2) {
+				Vec3 m = mouth(pet);
+				Vec3 aim = new Vec3(dir.x * 0.64, -0.77, dir.z * 0.64);
+				Vec3 land = landing(level, pet, m, aim, 9.0);
+				pet.getLookControl().setLookAt(land);
+				var rnd = level.getRandom();
+				switch (element) {
+					case FROST -> {
+						for (int i = 0; i < 3; i++) shoot(level, Dragons.FROST_BLAST, m, jitter(rnd, aim, 0.07).scale(0.6 + rnd.nextDouble() * 0.25));
+						if (k % 2 == 0) shoot(level, Dragons.ICE_SHARD, m, aim.scale(0.75));
+						p(level, Dragons.FROST_MIST, land, 2, 0.6, 0.01);
+						if (k % 3 == 0) p(level, Dragons.FROST_GLINT, land.add(0, 0.3, 0), 3, 0.5, 0.03);
+					}
+					case STORM -> {
+						if (k % 2 == 0) bolt(level, m, land, 0.1F, 3, BoltPayload.ARC);
+						p(level, Dragons.SPARK, land, 4, 0.3, 0.15);
+						if (k % 6 == 2) sound(level, land, Dragons.MYTHRAX_ZAP, 0.45F, 1.6F);
+						if (k % 7 == 3) strikes.add(land);
+					}
+					default -> {
+						for (int i = 0; i < 3; i++) shoot(level, Dragons.FIRE_BLAST, m, jitter(rnd, aim, 0.07).scale(0.6 + rnd.nextDouble() * 0.25));
+						if (k % 2 == 0) shoot(level, Dragons.EMBER, m, aim.scale(0.75));
+						p(level, Dragons.FLAME, land.add(0, 0.2, 0), 2, 0.4, 0.02);
+						if (k % 5 == 0) DragonFireBlock.igniteDisc(level, land, 0.9, 40, rnd);
+					}
+				}
+				if (k % 6 == 0) leave(pet, level, land);
+				if (k % 3 == 0) {
+					double r = 2.0 + 0.3 * rank;
+					float amount = dmg(pet, (0.35 + 0.1 * rank) * fierce(pet) * (siege ? 1.2 : 1.0));
+					for (LivingEntity e : enemies(pet, level, land.add(0, 0.5, 0), r + 1.5)) {
+						if (Mth.square(e.getX() - land.x) + Mth.square(e.getZ() - land.z) > r * r || Math.abs(e.getY() - land.y) > 2.5) continue;
+						breathHit(pet, level, e, amount, rank);
+					}
+				}
+			}
+			if (k + 1 >= PASS) {
+				if (--passes > 0 && target.isAlive()) {
+					approach(level, turn(dir, side * Math.toRadians(110 + level.getRandom().nextInt(30))), t + 1);
+					side = -side;
+				} else if (siege && target.isAlive()) {
+					to(S_CLIMB, t + 1);
+					pet.animate(DragonPet.ACT_DIVE);
+				} else to(S_OUT, t + 1);
+			}
+		}
+
+		private static Vec3 jitter(net.minecraft.util.RandomSource rnd, Vec3 v, double k) {
+			return v.add(rnd.nextGaussian() * k, rnd.nextGaussian() * k, rnd.nextGaussian() * k).normalize();
+		}
+
+		/** Mythrax's young: a bolt from the sky on a spot its beam raked. */
+		private void strike(ServerLevel level, Vec3 c) {
+			var rnd = level.getRandom();
+			bolt(level, c.add(rnd.nextGaussian() * 1.5, 18, rnd.nextGaussian() * 1.5), c, 0.12F, 6, BoltPayload.STRIKE);
+			p(level, Dragons.SPARK, c.add(0, 0.3, 0), 10, 0.4, 0.25);
+			sound(level, c, Dragons.MYTHRAX_STRIKE, 0.5F, 1.6F);
+			for (LivingEntity e : enemies(pet, level, c.add(0, 0.6, 0), 1.8)) pet.hit(level, e, dmg(pet, 0.6 * fierce(pet)));
+		}
+
+		/** The sky siege's end: it lands on the target, its element bursting round it. */
+		private void impact(ServerLevel level) {
+			Vec3 c = pet.position();
+			var rnd = level.getRandom();
+			for (LivingEntity e : enemies(pet, level, c.add(0, 0.6, 0), 3.2)) {
+				breathHit(pet, level, e, dmg(pet, 1.8 * fierce(pet)), 3);
+				push(e, c, 0.7, 0.5);
+			}
+			switch (element) {
+				case FROST -> {
+					radial(level, Dragons.ICE_SHARD, c.add(0, 0.3, 0), 18, 0.45, 0.15);
+					p(level, Dragons.FROST_MIST, c.add(0, 0.3, 0), 10, 1.5, 0.02);
+					sound(level, c, SoundEvents.GLASS_BREAK, 1.0F, 0.8F);
+				}
+				case STORM -> {
+					bolt(level, c.add(0, 22, 0), c, 0.18F, 7, BoltPayload.STRIKE);
+					radial(level, Dragons.SPARK, c.add(0, 0.3, 0), 18, 0.5, 0.1);
+					sound(level, c, Dragons.MYTHRAX_STRIKE, 0.8F, 1.3F);
+				}
+				default -> {
+					column(level, c, 4.0);
+					radial(level, Dragons.FIRE_BLAST, c.add(0, 0.3, 0), 14, 0.4, 0.05);
+					DragonFireBlock.igniteDisc(level, c, 2.2, 80, rnd);
+				}
+			}
+			radial(level, ParticleTypes.CLOUD, c.add(0, 0.2, 0), 14, 0.35, 0.05);
+			sound(level, c, SoundEvents.GENERIC_EXPLODE.value(), 0.6F, 1.4F);
+			leave(pet, level, c);
+			pet.setDeltaMovement(Vec3.ZERO);
+			end();
 		}
 	}
 

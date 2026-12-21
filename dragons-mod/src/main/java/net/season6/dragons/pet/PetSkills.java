@@ -9,15 +9,16 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
 /**
- * The skill trees. Every dragon has three branches: Body (health, armor, healing), Fang and Wing (bite, speed, the tail
- * sweep and the sky dive) and its element (moves of what it is: fire for drakes, Vorgrath's own fire, Glacius' frost,
- * Mythrax's lightning). A branch is a chain: each node needs the one above it learned once and the dragon at that row's
- * level. A dragon gets one skill point a level ({@link DragonPet#MAX_LEVEL} in all); learning everything would take
+ * The skill trees. Every dragon has four branches: Body (health, armor, healing), Fang and Wing (bite, speed, the tail
+ * sweep and the sky dive), its element (moves of what it is: fire for drakes, Vorgrath's own fire, Glacius' frost,
+ * Mythrax's lightning) and Breath (the strafing run, breath upgrades and the element's sky siege; it opens once the
+ * element's breath is learned). A branch is a chain: each node needs the one above it learned once and the dragon at
+ * that row's level. A dragon gets one skill point a level ({@link DragonPet#MAX_LEVEL} in all); learning everything would take
  * {@link #fullCost} points, so a dragon is built one way or another. Resetting gives every point back for a Nether Star.
  * Active moves ({@link Node#active}) are used by the dragon itself in a fight; the rest are passive.
  */
 public final class PetSkills {
-	public static final int BODY = 0, FANG = 1, ELEMENT = 2, ROWS = 5;
+	public static final int BODY = 0, FANG = 1, ELEMENT = 2, BREATH = 3, BRANCHES = 4, ROWS = 5;
 	/** Level a dragon needs for each row of the tree. */
 	public static final int[] ROW_LEVEL = { 0, 3, 6, 10, 15 };
 
@@ -65,6 +66,20 @@ public final class PetSkills {
 			new Node("storm_charge", ELEMENT, 3, 2, 1, false, Items.ECHO_SHARD),
 			new Node("storm_call", ELEMENT, 4, 1, 3, true, Items.TRIDENT));
 
+	/** Breath: its first row needs the element's breath (row 2 of the element branch), see {@link #parent}. */
+	private static List<Node> breathNodes(Item trail, String siege, Item siegeIcon) {
+		return List.of(
+				new Node("strafe", BREATH, 0, 3, 1, true, Items.ELYTRA),
+				new Node("deep_breath", BREATH, 1, 3, 1, false, Items.DRAGON_BREATH),
+				new Node("lingering_breath", BREATH, 2, 2, 1, false, trail),
+				new Node("fierce_breath", BREATH, 3, 2, 1, false, Items.DRAGON_HEAD),
+				new Node(siege, BREATH, 4, 1, 3, true, siegeIcon));
+	}
+
+	private static final List<Node> FIRE_BREATH = breathNodes(Items.CAMPFIRE, "sky_siege", Items.FIREWORK_ROCKET);
+	private static final List<Node> FROST_BREATH = breathNodes(Items.SNOW_BLOCK, "frost_tempest", Items.ICE);
+	private static final List<Node> STORM_BREATH = breathNodes(Items.LIGHTNING_ROD.asList().get(0), "skyrend", Items.HEART_OF_THE_SEA);
+
 	private static final Map<PetKind, List<Node>> TREES = new HashMap<>();
 
 	static {
@@ -76,6 +91,11 @@ public final class PetSkills {
 				case GLACIUS -> FROST_NODES;
 				case MYTHRAX -> STORM_NODES;
 				default -> FIRE_NODES;
+			});
+			all.addAll(switch (k.element) {
+				case FROST -> FROST_BREATH;
+				case STORM -> STORM_BREATH;
+				default -> FIRE_BREATH;
 			});
 			TREES.put(k, List.copyOf(all));
 		}
@@ -92,10 +112,16 @@ public final class PetSkills {
 		return null;
 	}
 
-	/** The node above this one in its branch (null for the first row). */
+	/** The node above this one in its branch; for Breath's first row the element's breath; else null for a first row. */
 	public static Node parent(PetKind kind, Node n) {
-		if (n.row == 0) return null;
+		if (n.row == 0) return n.branch == BREATH ? breath(kind) : null;
 		for (Node o : tree(kind)) if (o.branch == n.branch && o.row == n.row - 1) return o;
+		return null;
+	}
+
+	/** The element's breath (fire, frost or lightning breath). */
+	public static Node breath(PetKind kind) {
+		for (Node o : tree(kind)) if (o.branch == ELEMENT && o.row == 1) return o;
 		return null;
 	}
 

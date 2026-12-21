@@ -33,7 +33,7 @@ public class PetRenderer extends MobRenderer<DragonPet, PetRenderState, PetModel
 	/** Model units are 1/16 block; the boss skeleton drawn at this scale is ~1.3 blocks to the head. */
 	public static final float SCALE = 0.4F;
 	/** How long each pet move lasts (seconds): the boss animation is sped up to fit. */
-	private static final float[] MOVE_SECONDS = { 0, 0.8F, 1.7F, 0.8F, 0.9F, 1.6F, 0.7F, 2.0F, 1.9F, 1.7F, 2.2F };
+	private static final float[] MOVE_SECONDS = { 0, 0.8F, 1.7F, 0.8F, 0.9F, 1.6F, 0.7F, 2.0F, 1.9F, 1.7F, 2.2F, 1.8F };
 
 	private final PetKind kind;
 	private final Map<String, Float> lengths = new HashMap<>();
@@ -49,11 +49,11 @@ public class PetRenderer extends MobRenderer<DragonPet, PetRenderState, PetModel
 		super(ctx, new PetModel(Geo.model(ctx.getResourceManager(), Dragons.id("geo/" + (kind.legendary() ? kind.boss.id : "fire_drake") + ".json")), defs), 0.7F);
 		this.kind = kind;
 		defs.forEach((name, def) -> lengths.put(name, def.lengthInSeconds()));
-		// ACT_*: none, bite, breath, spit, sweep, roar, dash, hatch, nova, dive, slam
+		// ACT_*: none, bite, breath, spit, sweep, roar, dash, hatch, nova, dive, slam, soar (breathing down in flight: strafing runs, breath from the air)
 		animFor = switch (kind) {
-			case GLACIUS -> new String[] { null, "bite", "breath", "bite", "tail", "roar", "leap", "wake", "nova", "dive", "stomp" };
-			case MYTHRAX -> new String[] { null, "bite", "breath", "bite", "tail", "call", "dash", "wake", "discharge", "dive", "claw" };
-			default -> new String[] { null, "bite", "breath", "bombs", "tail", "roar", "charge", "wake", "roar", "meteor", "eruption" };
+			case GLACIUS -> new String[] { null, "bite", "breath", "bite", "tail", "roar", "leap", "wake", "nova", "dive", "stomp", "soar" };
+			case MYTHRAX -> new String[] { null, "bite", "breath", "bite", "tail", "call", "dash", "wake", "discharge", "dive", "claw", "soar" };
+			default -> new String[] { null, "bite", "breath", "bombs", "tail", "roar", "charge", "wake", "roar", "meteor", "eruption", "soar" };
 		};
 		if (kind.legendary()) {
 			String base = "textures/entity/" + kind.boss.id + "/" + kind.boss.id;

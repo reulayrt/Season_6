@@ -9,6 +9,7 @@ import com.mojang.serialization.Codec;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -33,6 +34,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -50,18 +52,22 @@ import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.OwnerHurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.OwnerHurtTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.TargetGoal;
 import net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.season6.dragons.Dragons;
 
@@ -93,8 +99,8 @@ public class DragonPet extends TamableAnimal {
 
 	/** Synced move animations: each plays one of its boss's animations, sped up ({@code client.PetRenderer}; drakes use Vorgrath's). */
 	public static final int ACT_NONE = 0, ACT_BITE = 1, ACT_BREATH = 2, ACT_SPIT = 3, ACT_SWEEP = 4, ACT_ROAR = 5, ACT_DASH = 6, ACT_HATCH = 7,
-			ACT_NOVA = 8, ACT_DIVE = 9, ACT_SLAM = 10;
-	private static final String[] ACTION_NAMES = { null, "bite", "breath", "spit", "sweep", "roar", "dash", "hatch", "nova", "dive", "slam" };
+			ACT_NOVA = 8, ACT_DIVE = 9, ACT_SLAM = 10, ACT_SOAR = 11;
+	private static final String[] ACTION_NAMES = { null, "bite", "breath", "spit", "sweep", "roar", "dash", "hatch", "nova", "dive", "slam", "soar" };
 
 	public final PetKind kind;
 	private Genes genes;
@@ -106,8 +112,14 @@ public class DragonPet extends TamableAnimal {
 	PetMoves.Running running;
 	/** What it has spat that is still flying (hits are worked out on the server). */
 	final java.util.List<PetMoves.Shot> shots = new java.util.ArrayList<>();
+	/** Where its breath left fire, rime or static on the ground (Lingering Breath; not saved). */
+	final java.util.List<PetMoves.Patch> patches = new java.util.ArrayList<>();
 	private int hitCount, nextHurtCry, secondWindAt, lastHurtTick = -1000, flightCheck;
 	private boolean statsDirty = true;
+
+	// the owner, watched every tick (server): how they move, whether they have stood still long enough to land beside
+	private Vec3 ownerPrev, ownerVel = Vec3.ZERO, stillAnchor, landSpot;
+	private int ownerStill, landSearchAt, steeredAt = -100;
 
 	private final PathNavigation groundNav, airNav;
 	private final MoveControl groundMove, airMove;
@@ -177,6 +189,7 @@ public class DragonPet extends TamableAnimal {
 		targetSelector.addGoal(1, new OwnerHurtByTargetGoal(this));
 		targetSelector.addGoal(2, new OwnerHurtTargetGoal(this));
 		targetSelector.addGoal(3, new HurtByTargetGoal(this).setAlertOthers());
+		targetSelector.addGoal(4, new DefendGoal(this));
 	}
 
 	// ---- genes, level, skills ----------------------------------------------------------------------------------
@@ -349,7 +362,79 @@ public class DragonPet extends TamableAnimal {
 		return false;
 	}
 
-	/** Every 5 ticks: fly when the owner flies, glides, is far above or below or far away, or the target is in the air; land beside them. */
+	/** The owner standing this long (on the ground, within 1.5 blocks of one spot): the dragon lands beside them. */
+	static final int SETTLE_TICKS = 100;
+	/** Free blocks it needs over its owner's feet to fly round them; with less (tunnels, low caves) it walks. */
+	static final int ROOM = 4;
+	/** It flies to a target farther than this (lands to fight it within {@link #LAND_NEAR}). */
+	static final double FLY_FAR = 10.0, LAND_NEAR = 7.0;
+	/** Something hitting it takes over as its target when its current one is farther than this. */
+	static final double RETARGET = 6.0;
+
+	/** Every tick (server): how its owner moves, and how long they have stood still. */
+	private void trackOwner() {
+		LivingEntity owner = getOwner();
+		if (owner == null || owner.level() != level()) {
+			ownerPrev = stillAnchor = landSpot = null;
+			ownerStill = 0;
+			return;
+		}
+		Vec3 op = owner.position();
+		if (ownerPrev != null) ownerVel = ownerVel.scale(0.75).add(op.subtract(ownerPrev).scale(0.25));
+		ownerPrev = op;
+		if (stillAnchor == null || ownerAirborne(owner) || Mth.square(op.x - stillAnchor.x) + Mth.square(op.z - stillAnchor.z) > 1.5 * 1.5
+				|| Math.abs(op.y - stillAnchor.y) > 1.2) {
+			stillAnchor = op;
+			ownerStill = 0;
+			landSpot = null;
+		} else ownerStill++;
+	}
+
+	static boolean ownerAirborne(LivingEntity owner) {
+		return owner.isFallFlying() || owner instanceof Player p && p.getAbilities().flying || !groundUnder(owner, 3);
+	}
+
+	/** Whether its owner has stood still long enough (and there is somewhere to land): it comes down beside them. */
+	boolean settled() {
+		return ownerStill >= SETTLE_TICKS && landSpot() != null;
+	}
+
+	/** Where it lands beside its still owner: open ground 2-3.5 blocks from them, on its own side first; or null. */
+	Vec3 landSpot() {
+		if (ownerStill < SETTLE_TICKS || stillAnchor == null) return null;
+		if (landSpot != null || tickCount < landSearchAt) return landSpot;
+		landSearchAt = tickCount + 20;
+		Vec3 o = stillAnchor;
+		double base = Math.atan2(getZ() - o.z, getX() - o.x);
+		for (int i = 0; i < 16; i++) {
+			double a = base + (i % 2 == 0 ? 1 : -1) * (i / 2) * 0.45, r = 2.2 + (i % 3) * 0.6;
+			double x = o.x + Math.cos(a) * r, z = o.z + Math.sin(a) * r;
+			BlockPos top = BlockPos.containing(x, o.y + 2.0, z);
+			for (int dy = 0; dy <= 5; dy++) {
+				BlockPos p = top.below(dy);
+				if (!level().getBlockState(p.below()).isFaceSturdy(level(), p.below(), Direction.UP)) continue;
+				Vec3 at = new Vec3(x, p.getY(), z);
+				if (level().getFluidState(p).isEmpty() && level().noCollision(this, getDimensions(getPose()).makeBoundingBox(at))) landSpot = at;
+				break;
+			}
+			if (landSpot != null) return landSpot;
+		}
+		return null;
+	}
+
+	/** Free blocks straight up from e's feet (at most 6). */
+	static int roomAbove(Entity e) {
+		BlockPos p = e.blockPosition();
+		int n = 0;
+		while (n < 6 && e.level().getBlockState(p.above(n)).getCollisionShape(e.level(), p.above(n)).isEmpty()) n++;
+		return n;
+	}
+
+	/**
+	 * Every 5 ticks: in a fight, fly for moves that fly or a target in the air, land otherwise; following, fly round the
+	 * owner like a bird (also when they fly, glide or are far above, below or away), come down beside them once they have
+	 * stood still a while, and walk where there's no room to fly.
+	 */
 	private void updateFlight() {
 		if (--flightCheck > 0) return;
 		flightCheck = 5;
@@ -362,13 +447,15 @@ public class DragonPet extends TamableAnimal {
 		LivingEntity owner = getOwner();
 		if (running != null && running.flies()) want = true;
 		else if (target != null && target.isAlive()) {
-			want = !groundUnder(target, 3) || isFlying() && !groundUnder(this, 2);
+			double d = distanceTo(target);
+			want = !groundUnder(target, 3) || d > (isFlying() ? LAND_NEAR : FLY_FAR) || isFlying() && !groundUnder(this, 2);
 		} else if (owner != null && owner.level() == level()) {
 			double dy = owner.getY() - getY();
 			double dh = Math.sqrt(Mth.square(owner.getX() - getX()) + Mth.square(owner.getZ() - getZ()));
-			boolean ownerAir = owner.isFallFlying() || owner instanceof Player p && p.getAbilities().flying || !groundUnder(owner, 3);
-			want = ownerAir || dy > 4.0 || dy < -6.0 || dh > 16.0;
-			if (isFlying() && !want) want = dh > 6.0 || Math.abs(dy) > 3.0 || !groundUnder(this, 8);
+			if (ownerAirborne(owner) || dy > 4.0 || dy < -6.0 || dh > 16.0) want = true;
+			else if (settled() && dh < 10.0) want = isFlying() && !groundUnder(this, 1);
+			else if (roomAbove(owner) >= ROOM) want = true;
+			else want = isFlying() && (dh > 6.0 || Math.abs(dy) > 3.0 || !groundUnder(this, 8));
 		} else {
 			want = isFlying() && !groundUnder(this, 3);
 		}
@@ -397,9 +484,11 @@ public class DragonPet extends TamableAnimal {
 		super.aiStep();
 		if (!(level() instanceof ServerLevel level)) return;
 		if (statsDirty) refreshStats();
+		trackOwner();
 		updateFlight();
 		if (running != null) running.tick(level);
 		if (!shots.isEmpty()) PetMoves.tickShots(this, level);
+		if (!patches.isEmpty()) PetMoves.tickPatches(this, level);
 		// healing: Regeneration from the tree; otherwise slowly when nothing has hurt it for 10 s
 		int regen = rank("regen");
 		int every = regen >= 2 ? 30 : regen == 1 ? 60 : tickCount - lastHurtTick > 200 ? 200 : 0;
@@ -411,7 +500,7 @@ public class DragonPet extends TamableAnimal {
 	@Override
 	public void tick() {
 		super.tick();
-		if (isFlying() && !level().isClientSide() && getNavigation().isDone() && getTarget() == null) {
+		if (isFlying() && !level().isClientSide() && getNavigation().isDone() && getTarget() == null && running == null && tickCount - steeredAt > 2) {
 			// hover gently instead of drifting
 			Vec3 d = getDeltaMovement();
 			setDeltaMovement(d.x * 0.9, d.y * 0.6 + Math.sin(tickCount * 0.15) * 0.008, d.z * 0.9);
@@ -554,6 +643,11 @@ public class DragonPet extends TamableAnimal {
 		if (hurt) {
 			lastHurtTick = tickCount;
 			if (src.getDirectEntity() instanceof LivingEntity attacker && attacker != this) PetMoves.onHurtBy(this, level, attacker);
+			// a mob biting it turns it round when what it was after is farther off (vanilla keeps chasing the first target
+			// while the second one knocks it about)
+			LivingEntity t = getTarget();
+			if (src.getEntity() instanceof Mob m && m != t && m.isAlive() && !isOrderedToSit() && PetMoves.isEnemy(this, m)
+					&& (t == null || !t.isAlive() || distanceToSqr(t) > RETARGET * RETARGET)) setTarget(m);
 			if (isAlive() && rank("second_wind") > 0 && getHealth() < getMaxHealth() * 0.3F && tickCount >= secondWindAt) {
 				secondWindAt = tickCount + SECOND_WIND_COOLDOWN;
 				setHealth(getMaxHealth() * 0.6F);
@@ -730,7 +824,6 @@ public class DragonPet extends TamableAnimal {
 		return 45;
 	}
 
-	/** Like the vanilla follow-owner goal, but with whichever navigation the dragon uses now (it swaps on take-off and landing). */
 	/** How fast it runs after its owner (the follow goal's x{@value FollowGoal#HURRY}), blocks a second. A mob's speed
 	 *  attribute is also how hard it pushes, so on the ground it settles where v = s² / (1 - 0.546) a tick (a zombie at
 	 *  0.23 walks 2.3 b/s). */
@@ -759,40 +852,96 @@ public class DragonPet extends TamableAnimal {
 	/** Flying, this far behind an owner with no ground near them, the dragon comes in through the air. */
 	static final double AIR_TELEPORT = 20.0;
 
+	/**
+	 * With nothing to fight, takes on the nearest mob within {@link #RANGE} that is going for its owner, itself or the
+	 * owner's other dragons: after a kill it turns to the next one at once (vanilla's owner goals wait for the next hit),
+	 * and an owner nothing can hurt (creative, Resistance V) is still defended. Creepers are left alone, like wolves do.
+	 */
+	static final class DefendGoal extends TargetGoal {
+		static final double RANGE = 16.0;
+		private final DragonPet pet;
+		private LivingEntity found;
+		private int nextScan;
+
+		DefendGoal(DragonPet pet) {
+			super(pet, false);
+			this.pet = pet;
+			setFlags(EnumSet.of(Flag.TARGET));
+		}
+
+		@Override
+		public boolean canUse() {
+			if (!pet.isTame() || pet.isOrderedToSit() || pet.getTarget() != null || pet.tickCount < nextScan) return false;
+			nextScan = pet.tickCount + 10;
+			LivingEntity owner = pet.getOwner();
+			if (owner == null || owner.level() != pet.level()) return false;
+			found = null;
+			double best = RANGE * RANGE;
+			for (Mob m : pet.level().getEntitiesOfClass(Mob.class, pet.getBoundingBox().inflate(RANGE), m -> m.isAlive() && !(m instanceof Creeper))) {
+				LivingEntity t = m.getTarget();
+				boolean ours = t != null && (t == owner || t == pet || t instanceof DragonPet d && d.isTame() && d.getOwner() == owner);
+				if (!ours || !pet.wantsToAttack(m, owner) || !pet.canAttack(m)) continue;
+				double d = m.distanceToSqr(pet);
+				if (d < best) {
+					best = d;
+					found = m;
+				}
+			}
+			return found != null;
+		}
+
+		@Override
+		public void start() {
+			pet.setTarget(found);
+			targetMob = found;
+			super.start();
+		}
+	}
+
+	/**
+	 * Follows its owner like a bird: flying, it circles loosely over them while they stand, keeps alongside and a little
+	 * ahead while they move, and comes down beside them once they have stood still a while ({@link #settled}); farther
+	 * than {@link #NEAR} it flies straight back. On foot (no room to fly) it runs after them like a dog. It teleports when
+	 * left far behind (into the air beside an owner with no ground near them).
+	 */
 	static final class FollowGoal extends Goal {
 		/** Speed modifier when it flies or has fallen behind. */
 		static final double HURRY = 1.4;
+		/** Closer than this, a flying dragon circles its owner. */
+		static final double NEAR = 14.0;
 
 		private final DragonPet pet;
 		private LivingEntity owner;
-		private int recalc;
+		private int recalc, turn = 1;
+		private double angle;
 
 		FollowGoal(DragonPet pet) {
 			this.pet = pet;
 			setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
 		}
 
+		private boolean valid(LivingEntity o) {
+			return o != null && !o.isSpectator() && !pet.unableToMoveToOwner() && o.level() == pet.level() && !pet.isInLove();
+		}
+
 		@Override
 		public boolean canUse() {
 			LivingEntity o = pet.getOwner();
-			if (o == null || o.isSpectator() || pet.unableToMoveToOwner() || o.level() != pet.level()) return false;
-			if (pet.distanceToSqr(o) < startDist() * startDist()) return false;
+			if (!valid(o)) return false;
+			if (!pet.isFlying() && pet.distanceToSqr(o) < 8.0 * 8.0) return false;
 			owner = o;
 			return true;
 		}
 
-		private double startDist() {
-			return pet.isFlying() ? 5.0 : 8.0;
-		}
-
 		@Override
 		public boolean canContinueToUse() {
-			return owner != null && !pet.unableToMoveToOwner() && owner.level() == pet.level() && pet.distanceToSqr(owner) > 3.0 * 3.0;
+			return valid(owner) && owner == pet.getOwner() && (pet.isFlying() || pet.distanceToSqr(owner) > 3.0 * 3.0);
 		}
 
 		@Override
 		public void start() {
 			recalc = 0;
+			angle = Math.atan2(pet.getZ() - owner.getZ(), pet.getX() - owner.getX());
 		}
 
 		@Override
@@ -802,7 +951,16 @@ public class DragonPet extends TamableAnimal {
 		}
 
 		@Override
+		public boolean requiresUpdateEveryTick() {
+			return true;
+		}
+
+		@Override
 		public void tick() {
+			if (pet.isFlying() && pet.distanceTo(owner) < NEAR) {
+				glide();
+				return;
+			}
 			pet.getLookControl().setLookAt(owner, 10.0F, pet.getMaxHeadXRot());
 			if (--recalc > 0) return;
 			recalc = adjustedTickDelay(10);
@@ -816,9 +974,59 @@ public class DragonPet extends TamableAnimal {
 			double speed = pet.isFlying() || pet.distanceToSqr(owner) > 12 * 12 ? HURRY : 1.1;
 			if (pet.isFlying()) {
 				// past the pathfinder's reach, fly straight at them
-				if (!pet.getNavigation().moveTo(owner.getX(), owner.getY() + 2.0, owner.getZ(), speed))
-					pet.getMoveControl().setWantedPosition(owner.getX(), owner.getY() + 2.0, owner.getZ(), speed);
+				if (!pet.getNavigation().moveTo(owner.getX(), owner.getY() + 2.5, owner.getZ(), speed))
+					pet.getMoveControl().setWantedPosition(owner.getX(), owner.getY() + 2.5, owner.getZ(), speed);
 			} else pet.getNavigation().moveTo(owner, speed);
+		}
+
+		/** Steers toward its spot by the owner: straight there through open air, by a path round what's in the way. */
+		private void glide() {
+			Vec3 spot = wingSpot();
+			Vec3 at = pet.position();
+			double d = spot.distanceTo(at);
+			double speed = d > 6.0 ? HURRY : Mth.clampedLerp(0.3, HURRY, d / 6.0);
+			pet.steeredAt = pet.tickCount;
+			Vec3 lift = new Vec3(0, pet.getBbHeight() * 0.5, 0);
+			if (pet.level().clip(new ClipContext(at.add(lift), spot.add(lift), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, pet)).getType() == HitResult.Type.MISS) {
+				if (!pet.getNavigation().isDone()) pet.getNavigation().stop();
+				pet.getMoveControl().setWantedPosition(spot.x, spot.y, spot.z, speed);
+				recalc = 0;
+			} else if (--recalc <= 0) {
+				recalc = 10;
+				if (!pet.getNavigation().moveTo(spot.x, spot.y, spot.z, speed)) pet.getMoveControl().setWantedPosition(spot.x, spot.y, spot.z, speed);
+			}
+			if (d < 3.0 && pet.distanceTo(owner) < 8.0) pet.getLookControl().setLookAt(owner, 10.0F, pet.getMaxHeadXRot());
+			else pet.getLookControl().setLookAt(spot.x, spot.y + pet.getEyeHeight(), spot.z);
+		}
+
+		/**
+		 * Where it wants to be now: its landing spot once the owner has stood still a while; otherwise a point on a loose,
+		 * drifting circle round them (4-5.5 blocks out, 2-4 up while they stand; tighter, lower and a little ahead of them
+		 * while they move), kept under whatever is over their head.
+		 */
+		private Vec3 wingSpot() {
+			Vec3 land = pet.settled() ? pet.landSpot : null;
+			if (land != null) return land.add(0.0, 0.3, 0.0);
+			Vec3 o = owner.position(), v = pet.ownerVel;
+			double sp = Math.sqrt(v.x * v.x + v.z * v.z), move = Mth.clamp(sp / 0.2, 0.0, 1.0);
+			int t = pet.tickCount;
+			if (pet.getRandom().nextInt(600) == 0) turn = -turn;
+			angle += turn * Mth.lerp(move, 0.03 + 0.012 * Math.sin(t * 0.011), 0.012);
+			double r = Mth.lerp(move, 4.6 + 1.0 * Math.sin(t * 0.013), 2.8);
+			double h = Mth.lerp(move, 3.0 + 0.9 * Math.sin(t * 0.021), 2.3 + 0.3 * Math.sin(t * 0.05));
+			h = Mth.clamp(h, 1.2, Math.max(1.2, roomAbove(owner) - pet.getBbHeight() - 0.3));
+			Vec3 lead = new Vec3(v.x, 0.0, v.z).scale(10.0);
+			if (lead.length() > 4.0) lead = lead.normalize().scale(4.0);
+			Vec3 c = o.add(lead);
+			Vec3 spot = c.add(Math.cos(angle) * r, h, Math.sin(angle) * r);
+			for (int i = 0; i < 3 && !free(spot); i++) spot = spot.add(0.0, 1.0, 0.0);
+			if (!free(spot)) spot = c.add(Math.cos(angle) * r * 0.5, h, Math.sin(angle) * r * 0.5);
+			if (!free(spot)) spot = o.add(0.0, h, 0.0);
+			return spot;
+		}
+
+		private boolean free(Vec3 at) {
+			return pet.level().noCollision(pet, pet.getDimensions(pet.getPose()).makeBoundingBox(at));
 		}
 
 		/** An open spot in the air near the owner (2-4 blocks to the side, up to 3 above): the dragon catches up. */
