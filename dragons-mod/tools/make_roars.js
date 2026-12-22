@@ -72,8 +72,10 @@ const fire = (o) => ({ ...FIRE, ...o });
 // echoes. (1.10.0 put an electric buzz on him: bit-crushed, chopped, frequency-shifted copies; it sounded robotic.)
 const STORM = { room: 'storm', wet: 0.55, grit: 1.4, echo: [[380, 0.36, 2600], [820, 0.26, 1700], [1350, 0.18, 1200], [2000, 0.12, 900], [2700, 0.07, 700]] };
 const storm = (o) => ({ ...STORM, ...o });
+const tempest = (o) => ({ ...STORM, room: 'tempest', ...o }); // his roars (1.18.0)
 const SCREECH = { hp: 500, lp: 7000, fadeOut: 0.12 }; // a slowed eagle scream: rain and rumble cut
 const BOOM = { hp: 30, lp: 420, fadeIn: 0.04, fadeOut: 0.9 }; // thunder: the boom and roll, not the rain
+const DRAKE_WAIL = { hp: 250, lp: 5000, fadeOut: 0.3 }; // Mythrax (1.18.0): a bugle slowed into a brassy, hoarse wail, no shimmer
 // growls and hurt sounds come often: the same chamber, less of it, fewer echoes
 const short = (preset, o) => ({ ...preset, echo: preset.echo.slice(0, 2), ...o });
 
@@ -125,13 +127,17 @@ const SOUNDS = {
 	'vorgrath/hurt3': short(FIRE, { wet: 0.4, tail: 1.5, fadeLast: 1.2, layers: [L('snarlC', { rate: 0.66, sub: 0.35 })] }),
 	'vorgrath/hurt4': short(FIRE, { wet: 0.4, tail: 1.5, fadeLast: 1.2, layers: [L('lionBark2', { rate: 0.6, sub: 0.35 })] }),
 	// roar(): the roar leading, the screech riding on it, thunder answering
-	'mythrax/roar1': storm({ tail: 3.0, layers: [L('roarA', { rate: 0.82, tempo: 1.25, sub: 0.3 }), L('screech1', { ...SCREECH, rate: 0.34, gain: 0.45, at: 0.25 }), L('boomA', { ...BOOM, rate: 0.9, gain: 0.8, at: 0.6 })] }),
-	'mythrax/roar2': storm({ tail: 3.0, layers: [L('roarB1', { rate: 0.84, sub: 0.3 }), L('lion2', { rate: 0.82, gain: 0.45, at: 0.2, lp: 8000 }), L('screech2', { ...SCREECH, rate: 0.34, gain: 0.45, at: 0.15 }), L('boomB', { ...BOOM, rate: 0.9, gain: 0.8, at: 0.5 })] }),
-	'mythrax/roar3': storm({ tail: 3.0, layers: [L('lion1', { rate: 0.74, sub: 0.3 }), L('roarA2', { rate: 0.86, gain: 0.5, at: 0.3 }), L('screech3', { ...SCREECH, rate: 0.32, gain: 0.45, at: 0.1 }), L('rollA', { ...BOOM, rate: 0.9, gain: 0.75, at: 0.6 })] }),
-	'mythrax/roar4': storm({ tail: 3.0, layers: [L('roarC', { rate: 0.82, sub: 0.3 }), L('lionBark', { rate: 0.78, gain: 0.5, at: 0.05 }), L('screech4', { ...SCREECH, rate: 0.36, gain: 0.4, at: 0.3 }), L('boomC', { ...BOOM, rate: 0.9, gain: 0.8, at: 0.5 })] }),
-	// roar(): the sky answering: thunder rolling round the island
-	'mythrax/roar_deep1': storm({ wet: 0.75, tail: 3.0, grit: 0, layers: [L('rollB', { ...BOOM, rate: 0.85, fadeIn: 0.3 }), L('boomA', { ...BOOM, rate: 0.8, gain: 0.7, at: 0.3 })] }),
-	'mythrax/roar_deep2': storm({ wet: 0.75, tail: 3.0, grit: 0, layers: [L('rollC', { ...BOOM, rate: 0.85, fadeIn: 0.3 }), L('boomB', { ...BOOM, rate: 0.8, gain: 0.7, at: 0.2 })] }),
+	// 1.18.0 (Logan: more authentic and dragon-like, a little higher, between Glacius and Vorgrath): the voice leads now, a
+	// grizzly / lion roar slowed between hers (0.9) and his (0.66), a bugle slowed into a brassy wail (400-900 Hz) in it, an
+	// alligator's grit under it; thunder only a low bed (1.11.0's roars were 66-91% thunder under 150 Hz, the eagle screech
+	// on top read as a bird). Centre ~250-400 Hz: Glacius ~550-900, Vorgrath ~100-150.
+	'mythrax/roar1': tempest({ tail: 3.4, grit: 1.7, layers: [L('roarA', { rate: 0.84, tempo: 1.2, hp: 160 }), L('wailA', { ...DRAKE_WAIL, rate: 0.42, gain: 0.5, at: 0.2 }), L('gator1', { rate: 0.85, hp: 160, lp: 900, gain: 0.25 }), L('boomA', { ...BOOM, rate: 0.9, gain: 0.15, at: 0.7 })] }),
+	'mythrax/roar2': tempest({ tail: 3.4, grit: 1.7, layers: [L('roarB1', { rate: 0.8, sub: 0.12, hp: 140 }), L('lion2', { rate: 0.78, gain: 0.5, at: 0.15, hp: 140, lp: 8000 }), L('wailB', { ...DRAKE_WAIL, rate: 0.42, gain: 0.45, at: 0.25 }), L('boomB', { ...BOOM, rate: 0.9, gain: 0.22, at: 0.6 })] }),
+	'mythrax/roar3': tempest({ tail: 3.4, grit: 1.7, layers: [L('lion1', { rate: 0.74, sub: 0.12, hp: 140 }), L('roarA2', { rate: 0.8, gain: 0.5, at: 0.3, hp: 140 }), L('bugle', { ...DRAKE_WAIL, rate: 0.46, gain: 0.45, at: 0.1 }), L('rollA', { ...BOOM, rate: 0.9, gain: 0.2, at: 0.7 })] }),
+	'mythrax/roar4': tempest({ tail: 3.4, grit: 1.7, layers: [L('roarC', { rate: 0.84, hp: 160 }), L('lionBark', { rate: 0.76, gain: 0.5, at: 0.05, hp: 140 }), L('bugle2', { ...DRAKE_WAIL, rate: 0.45, tempo: 1.1, gain: 0.45, at: 0.2 }), L('gator2', { rate: 0.85, hp: 160, lp: 900, gain: 0.22, at: 0.1 }), L('boomC', { ...BOOM, rate: 0.9, gain: 0.15, at: 0.6 })] }),
+	// roar(): under it, an alligator's bellow slowed into a rolling growl over a low bed of thunder
+	'mythrax/roar_deep1': tempest({ wet: 0.7, tail: 3.0, grit: 1.2, layers: [L('gator3', { rate: 0.66, tempo: 1.2, hp: 60, lp: 700, sub: 0.2, fadeIn: 0.2 }), L('rollB', { ...BOOM, rate: 0.85, gain: 0.35, fadeIn: 0.3 })] }),
+	'mythrax/roar_deep2': tempest({ wet: 0.7, tail: 3.0, grit: 1.2, layers: [L('gator2', { rate: 0.66, tempo: 1.2, hp: 60, lp: 700, sub: 0.2, fadeIn: 0.2 }), L('rollC', { ...BOOM, rate: 0.85, gain: 0.35, fadeIn: 0.3 })] }),
 	'mythrax/growl1': short(STORM, { wet: 0.45, tail: 2.0, layers: [L('growl1', { rate: 0.88, sub: 0.2 })] }),
 	'mythrax/growl2': short(STORM, { wet: 0.45, tail: 2.0, layers: [L('growl2', { rate: 0.88, sub: 0.2 })] }),
 	'mythrax/growl3': short(STORM, { wet: 0.45, tail: 2.0, layers: [L('growl3', { rate: 0.86, sub: 0.2 })] }),

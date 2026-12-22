@@ -16,7 +16,7 @@ import net.season6.dragons.Dragons;
 import net.season6.dragons.world.LairMaps;
 
 /**
- * Bartering: about 1 in 470 trades ({@link LairMaps#BARTER_CHANCE}) gives a map to the nearest Vorgrath lair instead
+ * Bartering: about 1 in 40 trades ({@link LairMaps#BARTER_CHANCE}) gives a map to the nearest Vorgrath lair instead
  * of the rolled loot, if the piglin can find one from where it stands (so only in the Nether).
  */
 @Mixin(PiglinAi.class)

@@ -49,6 +49,7 @@ final class DragonsCommand {
 				.then(Commands.literal("enter").then(kindArg().executes(DragonsCommand::enter)))
 				.then(Commands.literal("map").then(kindArg().executes(DragonsCommand::map)))
 				.then(Commands.literal("endgate").executes(DragonsCommand::endGate))
+				.then(Commands.literal("lairs").executes(DragonsCommand::lairs))
 				.then(Commands.literal("act").then(Commands.argument("move", StringArgumentType.word())
 						.suggests((ctx, b) -> {
 							DragonBoss boss = nearest(ctx.getSource());
@@ -226,6 +227,22 @@ final class DragonsCommand {
 	}
 
 	/** Raises the Ender Dragon Ascendant's gate on the End's main island now (as if the vanilla dragon had died). */
+	/** Each elemental dragon's lair direction and start distance in this world (world.LairZones). */
+	private static int lairs(CommandContext<CommandSourceStack> ctx) {
+		long seed = ctx.getSource().getServer().overworld().getSeed();
+		for (DragonKind k : new DragonKind[] { DragonKind.GLACIUS, DragonKind.VORGRATH, DragonKind.MYTHRAX }) {
+			double a = net.season6.dragons.world.LairZones.angle(k, seed);
+			int d = net.season6.dragons.world.LairZones.startDist(k, seed);
+			String where = k == DragonKind.VORGRATH
+					? String.format(java.util.Locale.ROOT, "%,d+ Nether blocks (%,d+ Overworld)", d / 8, d) : String.format(java.util.Locale.ROOT, "%,d+ blocks", d);
+			int deg = (int) Math.round(Math.toDegrees(Math.IEEEremainder(a, Math.PI * 2.0)));
+			int x = (int) Math.round(Math.cos(a) * (k == DragonKind.VORGRATH ? d / 8 : d)), z = (int) Math.round(Math.sin(a) * (k == DragonKind.VORGRATH ? d / 8 : d));
+			ctx.getSource().sendSuccess(() -> Component.literal(k.id + ": " + net.season6.dragons.world.LairZones.compass(a) + " (" + deg + "°, ±45°), from " + where
+					+ ", wedge starts around " + x + ", " + z), false);
+		}
+		return 1;
+	}
+
 	private static int endGate(CommandContext<CommandSourceStack> ctx) {
 		net.minecraft.server.level.ServerLevel end = ctx.getSource().getServer().getLevel(net.minecraft.world.level.Level.END);
 		if (end == null) {

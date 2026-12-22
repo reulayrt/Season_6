@@ -21,8 +21,8 @@ import net.season6.dragons.Dragons;
  * {@code exploration_map}: the nearest lair in a chunk not generated yet, red X, named "Map to the … Lair".
  */
 public final class LairMaps {
-	/** A piglin barter gives a Vorgrath lair map instead of its normal loot this often (about one weight-1 entry of the 469-weight table). */
-	public static final float BARTER_CHANCE = 1.0F / 470.0F;
+	/** A piglin barter gives a Vorgrath lair map instead of its normal loot this often (1.18.0: 1 in 40, was 1 in 470: Logan, far too long). */
+	public static final float BARTER_CHANCE = 1.0F / 40.0F;
 	private static final int SEARCH_RADIUS = 50;
 
 	private LairMaps() {}

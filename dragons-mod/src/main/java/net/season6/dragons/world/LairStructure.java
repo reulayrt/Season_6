@@ -35,6 +35,7 @@ public class LairStructure extends Structure {
 	protected Optional<GenerationStub> findGenerationPoint(GenerationContext ctx) {
 		ChunkPos chunk = ctx.chunkPos();
 		int cx = chunk.getMiddleBlockX(), cz = chunk.getMiddleBlockZ();
+		if (!LairZones.allowed(dragon, ctx.seed(), cx, cz)) return Optional.empty(); // its own direction, far out
 		return switch (dragon) {
 			case GLACIUS -> surface(ctx, cx, cz).map(y -> {
 				long seed = ctx.random().nextLong();

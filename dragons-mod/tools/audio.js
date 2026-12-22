@@ -66,6 +66,11 @@ const ROOMS = {
 	storm: { seconds: 6.0, rt60: 3.6, bright: 0.55, darken: 0.7, floor: 0.08, gain: 0.3,
 		early: [[61, 0.3], [133, -0.26], [227, 0.2], [349, -0.15]],
 		ring: [[62, 16, 5.0, 0.06], [93, 20, 4.5, 0.04]] },
+	// tempest: the same open sky for Mythrax's roars (1.18.0): a little longer and brighter, its ringing bands at 330 /
+	// 495 Hz (between the ice chamber's whistle and the crater's moan; storm's 62 / 93 Hz bands outweighed his voice)
+	tempest: { seconds: 6.0, rt60: 4.0, bright: 0.65, darken: 0.55, floor: 0.08, gain: 0.3,
+		early: [[61, 0.3], [133, -0.26], [227, 0.2], [349, -0.15]],
+		ring: [[330, 30, 4.0, 0.035], [495, 40, 3.5, 0.025]] },
 	// near: a little space round a pet (dragons 1.12.0): a few close reflections and a short, soft tail, no ringing
 	near: { seconds: 1.0, rt60: 0.45, bright: 0.6, darken: 1.5, floor: 0.1, gain: 0.3,
 		early: [[9, 0.3], [17, -0.24], [29, 0.18], [43, -0.12]] },

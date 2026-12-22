@@ -1146,6 +1146,33 @@
       }
     ]
   },
+  "entity.mythrax.riff_kick": {
+    "subtitle": "subtitles.dragons.mythrax.riff_kick",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/riff_kick",
+        "attenuation_distance": 160
+      }
+    ]
+  },
+  "entity.mythrax.riff_snare": {
+    "subtitle": "subtitles.dragons.mythrax.riff_snare",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/riff_snare",
+        "attenuation_distance": 160
+      }
+    ]
+  },
+  "entity.mythrax.riff_crash": {
+    "subtitle": "subtitles.dragons.mythrax.riff_crash",
+    "sounds": [
+      {
+        "name": "dragons:entity/mythrax/riff_crash",
+        "attenuation_distance": 200
+      }
+    ]
+  },
   "entity.fire_drake.ambient": {
     "subtitle": "subtitles.dragons.fire_drake.ambient",
     "sounds": [

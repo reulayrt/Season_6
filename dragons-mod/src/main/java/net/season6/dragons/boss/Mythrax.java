@@ -99,12 +99,22 @@ public class Mythrax extends DragonBoss {
 	/** Blink: gone from this tick to {@link #BLINK_BACK} (clients hide the model). */
 	public static final int BLINK_GONE = 1, BLINK_BACK = 10, BLINK_TICKS = 16;
 	/**
-	 * The eye of the storm (phase change): risen by {@link #RISE}; struck by the colossal bolt at {@link #STRUCK} and gone;
-	 * seen for {@link #REVEAL_TICKS} at each of {@link #REVEALS}; the hush; strike ring locked; he comes down as a bolt
-	 * at {@link #DESCENT} (phase 2 from here); roars; ends.
+	 * The eye of the storm (phase change; 1.18.0 the riff, Logan: way more flashy, more lightning in the sky and hitting,
+	 * a crazy transition, hard-hitting, rock and roll): bolts pour into him as he rises ({@link #RISE}); three colossal
+	 * bolts take him at {@link #STRUCK} and he's gone; from {@link #RIFF} the storm plays a beat at 150 BPM
+	 * ({@link #BEAT} ticks a beat, {@link #riffHit}): kicks on 1 and 3 (a marked strike on someone lands on each, double
+	 * kicks in the third bar), snares on 2 and 4 (a ring of marked strikes), hi-hats on the eighths (lightning crawling
+	 * across the sky, drawn by each client), bolts on the sea and the stacks with every hit; he flashes into sight every
+	 * two beats ({@link #REVEALS}, struck each time). The fourth bar ({@link #FILL}) is a drum fill: every spire's rod
+	 * struck in turn round the arena, a roll of bolts round the rim, a crash across the sky. Then the hush, the strike
+	 * ring locked, and he comes down as a bolt at {@link #DESCENT} (phase 2 from here) with lightning racing outward
+	 * along the floor; roars; ends.
 	 */
-	public static final int RISE = 30, STRUCK = 36, HUSH = 172, LOCK = 194, DESCENT = 200, ROAR2 = 216, PHASE_TICKS = 260;
-	public static final int[] REVEALS = { 58, 78, 96, 112, 126, 140, 152, 162 };
+	public static final int RISE = 30, STRUCK = 36, RIFF = 44, BEAT = 8, FILL = 140, HUSH = 172, LOCK = 194, DESCENT = 200, ROAR2 = 216,
+			PHASE_TICKS = 260;
+	public static final int[] REVEALS = { 44, 60, 76, 92, 108, 124, 140, 156 };
+	/** {@link #riffHit}: nothing, a kick, a snare, a hi-hat. */
+	public static final int RIFF_NONE = 0, RIFF_KICK = 1, RIFF_SNARE = 2, RIFF_HAT = 3;
 	public static final int REVEAL_TICKS = 5;
 	/** Breath beam: mouth (forward, up) in the breath pose, pitch down, reach. */
 	public static final float MOUTH_FWD = 6.87F, MOUTH_UP = 3.0F, BEAM_PITCH = 12.0F;
@@ -243,13 +253,22 @@ public class Mythrax extends DragonBoss {
 		return start + (ccw ? -run : run);
 	}
 
-	/** Client: the storm's strength in his arena (0 calm - 1 full), from the phase change's timeline: silent in the hush. */
+	/** Client: the storm's strength in his arena (0 calm - 1 full), from the phase change's timeline: silent in the hush, back at once when he lands. */
 	public static float stormStrength(int action, float t) {
 		if (action != PHASE) return 1.0F;
-		if (t >= HUSH - 10 && t < HUSH) return 1.0F - (t - (HUSH - 10)) / 10.0F;
+		if (t >= HUSH - 4 && t < HUSH) return 1.0F - (t - (HUSH - 4)) / 4.0F;
 		if (t >= HUSH && t < DESCENT) return 0.0F;
-		if (t >= DESCENT && t < DESCENT + 20) return (t - DESCENT) / 20.0F;
 		return 1.0F;
+	}
+
+	/** The riff's drum hit on phase-change tick t (bars 1-3; the fill is {@link #FILL} on), for the server and the clients. */
+	public static int riffHit(int t) {
+		if (t < RIFF || t >= FILL) return RIFF_NONE;
+		int rel = t - RIFF, beat = rel / BEAT, sub = rel % BEAT, pos = beat % 4, bar = beat / 4;
+		boolean down = pos == 0 || pos == 2;
+		if (sub == 0) return down ? RIFF_KICK : RIFF_SNARE;
+		if (sub == BEAT / 2) return bar == 2 && down ? RIFF_KICK : RIFF_HAT;
+		return RIFF_NONE;
 	}
 
 	private void face(float yaw) {
@@ -1295,6 +1314,7 @@ public class Mythrax extends DragonBoss {
 
 	private class PhaseChange extends Move {
 		private final List<Vec3> spots = new ArrayList<>();
+		private List<BlockPos> rods = List.of(), stacks = List.of();
 		PhaseChange() { super("phase", PHASE, PHASE_TICKS, 0); }
 		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
 		@Override public boolean invulnerable() { return true; }
@@ -1308,13 +1328,56 @@ public class Mythrax extends DragonBoss {
 				double a = i * 2.4 + random.nextDouble() * 0.8, r = 16 + random.nextDouble() * 16;
 				spots.add(new Vec3(h.x + Math.cos(a) * r, floorY() + 7 + random.nextDouble() * 9, h.z + Math.sin(a) * r));
 			}
+			rods = List.of();
+			stacks = List.of();
+			if (fight != null && DragonKind.MYTHRAX.layout() instanceof StormArena arena) {
+				List<BlockPos> rs = new ArrayList<>(arena.rodTops(fight.origin()));
+				// round the arena in order, for the fill
+				rs.sort(java.util.Comparator.comparingDouble(p -> Math.atan2(p.getZ() + 0.5 - h.z, p.getX() + 0.5 - h.x)));
+				rods = rs;
+				stacks = arena.stackTops(fight.origin());
+			}
 		}
+
+		/** A bolt that hurts nobody: onto the sea, a sea stack or (rarely) a spire's rod, well away from the floor. */
+		private void seaBolt(ServerLevel level, float width) {
+			width *= 1.4F; // out at sea, 50-100 blocks off: drawn heavier to read from the floor
+			Vec3 h = home();
+			Vec3 to;
+			double roll = random.nextDouble();
+			if (roll < 0.3 && !stacks.isEmpty()) to = Vec3.atCenterOf(stacks.get(random.nextInt(stacks.size()))).add(0, 0.5, 0);
+			else if (roll < 0.4 && !rods.isEmpty()) to = Vec3.atCenterOf(rods.get(random.nextInt(rods.size()))).add(0, 0.5, 0);
+			else {
+				double a = random.nextDouble() * Mth.TWO_PI, rr = StormArena.R + 8 + random.nextDouble() * 50;
+				to = new Vec3(h.x + Math.cos(a) * rr, floorY() - StormArena.SEA_DROP, h.z + Math.sin(a) * rr);
+			}
+			bolt(level, to.add(random.nextGaussian() * 6, 55 + random.nextDouble() * 25, random.nextGaussian() * 6), to, width, 7 + random.nextInt(3), BoltPayload.STRIKE);
+		}
+
+		/** A rod struck in the fill: a heavy bolt onto it, sparks, an arc on to the next rod. */
+		private void rodHit(ServerLevel level, int i) {
+			if (rods.isEmpty()) {
+				seaBolt(level, 0.6F);
+				return;
+			}
+			BlockPos rod = rods.get(i % rods.size());
+			Vec3 tip = Vec3.atCenterOf(rod).add(0, 0.5, 0);
+			bolt(level, tip.add(random.nextGaussian() * 3, 60 + random.nextDouble() * 10, random.nextGaussian() * 3), tip, 1.0F, 10, BoltPayload.STRIKE);
+			bolt(level, tip.add(random.nextGaussian() * 14, 50 + random.nextDouble() * 10, random.nextGaussian() * 14), tip, 0.55F, 8, BoltPayload.STRIKE);
+			Vec3 next = Vec3.atCenterOf(rods.get((i + 1) % rods.size())).add(0, 0.5, 0);
+			bolt(level, tip, next, 0.3F, 7, BoltPayload.ARC);
+			p(level, Dragons.SPARK, tip, 26, 0.5, 0.4);
+			p(level, Dragons.ARC_GLOW, tip, 3, 0.3, 0.0);
+		}
+
 		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
 			Vec3 h = home();
 			Vec3 sky = new Vec3(h.x, floorY() + 24, h.z);
+			Vec3 mid = new Vec3(h.x, floorY(), h.z);
 			if (t == 4) {
 				takeoff(level);
 				noPhysics = true;
+				soundAt(level, mid.add(0, 4, 0), Dragons.MYTHRAX_HUM, 8.0F, 0.75F);
 			}
 			if (t < STRUCK) {
 				if (t > 4) {
@@ -1322,65 +1385,129 @@ public class Mythrax extends DragonBoss {
 					turnTo(target != null ? target.position() : h, 6);
 				}
 				if (t == RISE) roar(level, 7.0F);
+				// the sky pours itself into him, faster and heavier as he rises
+				int every = t < 20 ? 5 : t < 28 ? 3 : 2;
+				if (t >= 8 && t % every == 0) {
+					Vec3 c = position().add(0, 2.5, 0);
+					double a = random.nextDouble() * Mth.TWO_PI;
+					bolt(level, c.add(Math.cos(a) * 25, 45 + random.nextDouble() * 20, Math.sin(a) * 25), c, 0.2F + t * 0.008F, 5, BoltPayload.STRIKE);
+					p(level, Dragons.SPARK, c, 10, 1.5, 0.3);
+					if (t % 6 == 0) soundAt(level, c, Dragons.MYTHRAX_ZAP, 4.0F, 0.7F + t * 0.01F);
+				}
+				if (t >= 10 && t % 6 == 0) seaBolt(level, 0.4F);
 			}
 			if (t == STRUCK) {
-				// the storm takes him
+				// the storm takes him: three colossal bolts at once
 				Vec3 c = position().add(0, 2.5, 0);
 				bolt(level, c.add(0, 90, 0), c, 1.6F, 14, BoltPayload.COLOSSAL);
-				p(level, FLASH, c, 2, 0.5, 0);
-				p(level, Dragons.SPARK, c, 80, 3.0, 0.6);
-				p(level, Dragons.ARC_GLOW, c, 8, 2.5, 0.0);
+				for (int i = 0; i < 2; i++) {
+					double a = random.nextDouble() * Mth.TWO_PI;
+					bolt(level, c.add(Math.cos(a) * 30, 70, Math.sin(a) * 30), c, 1.0F, 12, BoltPayload.COLOSSAL);
+				}
+				p(level, FLASH, c, 3, 0.8, 0);
+				p(level, Dragons.SPARK, c, 120, 3.5, 0.7);
+				p(level, Dragons.ARC_GLOW, c, 10, 3.0, 0.0);
+				soundAt(level, c, Dragons.MYTHRAX_RIFF_CRASH, 12.0F, 0.9F);
 				soundAt(level, c, Dragons.MYTHRAX_THUNDER, 10.0F, 0.6F);
 				soundAt(level, c, Dragons.MYTHRAX_BLINK, 6.0F, 0.7F);
 				setPos(sky.x, sky.y + 8, sky.z);
 			}
-			if (t > STRUCK && t < DESCENT) {
-				setDeltaMovement(Vec3.ZERO);
+			if (t > STRUCK && t < DESCENT) setDeltaMovement(Vec3.ZERO);
+			// marked strikes, set so they land on the beat: one on someone on every kick, a ring on every snare
+			int ahead = riffHit(t + STRIKE_WARN);
+			if (ahead == RIFF_KICK) {
+				strikeAt(level, strikeSpot(level, target, 0.1), STRIKE_WARN, dmg(7), 2.6);
+				if (candidates(level).size() >= 3) strikeAt(level, strikeSpot(level, target, 0.1), STRIKE_WARN, dmg(7), 2.6);
+			} else if (ahead == RIFF_SNARE) {
+				int bar = (t + STRIKE_WARN - RIFF) / BEAT / 4;
+				double rr = bar == 1 ? 20 : 30, a0 = random.nextDouble() * Mth.TWO_PI;
+				for (int i = 0; i < 5; i++) {
+					double a = a0 + i * Mth.TWO_PI / 5;
+					strikeAt(level, inArena(new Vec3(h.x + Math.cos(a) * rr, floorY(), h.z + Math.sin(a) * rr), 37), STRIKE_WARN, dmg(6), 2.2);
+				}
+			}
+			if (t > STRUCK && t < HUSH) {
+				int hit = riffHit(t);
+				if (hit == RIFF_KICK) {
+					soundAt(level, mid.add(0, 6, 0), Dragons.MYTHRAX_RIFF_KICK, 10.0F, 1.0F);
+					for (int i = 0; i < 3; i++) seaBolt(level, 0.5F);
+				} else if (hit == RIFF_SNARE) {
+					soundAt(level, mid.add(0, 6, 0), Dragons.MYTHRAX_RIFF_SNARE, 9.0F, 1.0F);
+					for (int i = 0; i < 2; i++) seaBolt(level, 0.45F);
+				} else if (hit == RIFF_HAT) {
+					seaBolt(level, 0.32F);
+				}
+				// he flashes into sight, struck every time
 				for (int i = 0; i < REVEALS.length; i++) {
-					int r = REVEALS[i];
+					int rv = REVEALS[i];
 					Vec3 spot = spots.get(i);
-					if (t == r - 3) {
+					if (t == rv - 3) {
 						setPos(spot.x, spot.y, spot.z);
 						face(yawTo(target != null ? target.position() : h));
 					}
-					if (t == r) {
+					if (t == rv) {
 						Vec3 c = spot.add(0, 2.5, 0);
-						bolt(level, c.add(random.nextGaussian() * 4, 60, random.nextGaussian() * 4), c, 0.55F, 6, BoltPayload.STRIKE);
-						p(level, Dragons.SPARK, c, 30, 2.0, 0.35);
-						soundAt(level, c, Dragons.MYTHRAX_THUNDER, 7.0F, 0.9F + random.nextFloat() * 0.3F);
-						if (i % 2 == 0) sound(level, Dragons.MYTHRAX_ROAR, 4.0F, 1.1F);
-						// he points: the sky answers on someone
-						strikeAt(level, strikeSpot(level, target, 0.0), STRIKE_WARN, dmg(7), 2.3);
+						bolt(level, c.add(random.nextGaussian() * 4, 60, random.nextGaussian() * 4), c, 0.7F, 6, BoltPayload.STRIKE);
+						p(level, Dragons.SPARK, c, 40, 2.0, 0.4);
+						p(level, Dragons.ARC_GLOW, c, 3, 1.5, 0.0);
+						if (i % 2 == 0) sound(level, Dragons.MYTHRAX_ROAR, 4.0F, 1.05F);
 					}
 				}
-				if (t >= 44 && t < HUSH - 8 && (t - 44) % 14 == 0) strikeAt(level, strikeSpot(level, target, 0.2), STRIKE_WARN, dmg(7), 2.2);
+				// the fill: every rod struck in turn round the arena (toms falling), a roll of bolts round the rim, a crash across the sky
+				if (t >= FILL && t < FILL + 16 && (t - FILL) % 2 == 0) {
+					int i = (t - FILL) / 2;
+					rodHit(level, i);
+					soundAt(level, mid.add(0, 6, 0), Dragons.MYTHRAX_RIFF_SNARE, 8.0F, 1.35F - i * 0.07F);
+				}
+				if (t >= FILL + 16 && t < FILL + 28 && (t - FILL) % 2 == 0) {
+					double a = (t - FILL - 16) * 0.55 + random.nextDouble() * 0.2;
+					Vec3 rim = new Vec3(h.x + Math.cos(a) * (StormArena.R + 0.5), floorY() + 1.2, h.z + Math.sin(a) * (StormArena.R + 0.5));
+					bolt(level, rim.add(random.nextGaussian() * 4, 50 + random.nextDouble() * 15, random.nextGaussian() * 4), rim, 0.5F, 7, BoltPayload.STRIKE);
+					p(level, Dragons.SPARK, rim, 14, 0.5, 0.3);
+					soundAt(level, rim, Dragons.MYTHRAX_RIFF_KICK, 7.0F, 1.15F);
+				}
+				if (t == FILL + 28) {
+					// the crash: two bolts tearing across the whole sky
+					bolt(level, sky.add(-55, 12, -25), sky.add(55, 8, 25), 1.8F, 12, BoltPayload.COLOSSAL);
+					bolt(level, sky.add(-50, 10, 30), sky.add(50, 14, -30), 1.4F, 11, BoltPayload.COLOSSAL);
+					soundAt(level, sky, Dragons.MYTHRAX_RIFF_CRASH, 12.0F, 1.0F);
+				}
 			}
 			if (t == HUSH) {
 				soundAt(level, new Vec3(h.x, floorY() + 2, h.z), Dragons.MYTHRAX_HUM, 8.0F, 0.6F);
 				setPos(sky.x, sky.y + 30, sky.z);
 			}
 			if (t >= HUSH && t < DESCENT) {
-				Vec3 c = new Vec3(h.x, floorY(), h.z);
+				Vec3 c = mid;
 				if (t % 3 == 0) {
 					ring(level, c, 9.0, 44, t >= LOCK ? WARN_LOCKED : WARN);
 					ring(level, c, 4.5, 22, t >= LOCK ? WARN_LOCKED : WARN);
 				}
-				// static rising off everyone: hair on end
-				if (t % 2 == 0) for (LivingEntity e : candidates(level)) pv(level, Dragons.SPARK, mid(e).add(random.nextGaussian() * 0.4, 0.5, random.nextGaussian() * 0.4), new Vec3(0, 0.15, 0));
+				// static rising off everyone: hair on end (round them, not in their eyes)
+				if (t % 2 == 0) for (LivingEntity e : candidates(level)) {
+					double a = random.nextDouble() * Mth.TWO_PI, rr = 0.75 + random.nextDouble() * 0.4;
+					pv(level, Dragons.SPARK, e.position().add(Math.cos(a) * rr, 0.1 + random.nextDouble() * 1.1, Math.sin(a) * rr), new Vec3(0, 0.15, 0));
+				}
 				if (t % 4 == 0) pv(level, Dragons.SPARK, c.add(random.nextGaussian() * 3, 0.3, random.nextGaussian() * 3), new Vec3(0, 0.3, 0));
 			}
 			if (t == DESCENT) {
 				// he comes down as a bolt
-				Vec3 c = new Vec3(h.x, floorY(), h.z);
+				Vec3 c = mid;
 				setPos(c.x, c.y, c.z);
 				noPhysics = false;
 				setFlying(false);
 				enterPhase(2);
 				bolt(level, c.add(0, 100, 0), c, 2.2F, 16, BoltPayload.COLOSSAL);
+				for (int i = 0; i < 3; i++) {
+					double a = i * Mth.TWO_PI / 3 + random.nextDouble();
+					bolt(level, c.add(Math.cos(a) * 35, 80, Math.sin(a) * 35), c.add(0, 2, 0), 1.0F, 12, BoltPayload.COLOSSAL);
+				}
 				p(level, FLASH, c.add(0, 2, 0), 3, 1.0, 0);
-				radial(level, Dragons.SPARK, c.add(0, 0.5, 0), 80, 1.4, 0.3);
-				p(level, Dragons.ARC_GLOW, c.add(0, 1, 0), 10, 3.0, 0.0);
+				radial(level, Dragons.SPARK, c.add(0, 0.5, 0), 100, 1.6, 0.3);
+				p(level, Dragons.ARC_GLOW, c.add(0, 1, 0), 12, 3.0, 0.0);
 				p(level, STONE_BITS, c.add(0, 0.5, 0), 60, 4.0, 0.4);
+				soundAt(level, c, Dragons.MYTHRAX_RIFF_CRASH, 14.0F, 0.85F);
+				soundAt(level, c, Dragons.MYTHRAX_RIFF_KICK, 12.0F, 0.8F);
 				soundAt(level, c, Dragons.MYTHRAX_THUNDER, 12.0F, 0.55F);
 				soundAt(level, c, Dragons.MYTHRAX_IMPACT, 8.0F, 0.6F);
 				for (LivingEntity e : candidates(level)) {
@@ -1395,9 +1522,23 @@ public class Mythrax extends DragonBoss {
 					}
 				}
 				// the spires' rods answer
-				if (fight != null && DragonKind.MYTHRAX.layout() instanceof StormArena arena)
-					for (BlockPos rod : arena.rodTops(fight.origin())) bolt(level, c.add(0, 3, 0), Vec3.atCenterOf(rod).add(0, 0.5, 0), 0.18F, 10, BoltPayload.ARC);
+				for (BlockPos rod : rods) bolt(level, c.add(0, 3, 0), Vec3.atCenterOf(rod).add(0, 0.5, 0), 0.18F, 10, BoltPayload.ARC);
 			}
+			// the shock wave: lightning racing outward along the floor (no harm: the landing's blast is the hurt and the push)
+			if (t > DESCENT && t <= DESCENT + 10 && (t - DESCENT) % 2 == 0) {
+				int k = (t - DESCENT) / 2;
+				double r0 = 6 * (k - 1) + 1, r1 = 6 * k;
+				int n = 6 + 3 * k;
+				double a0 = random.nextDouble() * Mth.TWO_PI;
+				for (int i = 0; i < n; i++) {
+					double a = a0 + i * Mth.TWO_PI / n, a2 = a + random.nextGaussian() * 0.08;
+					Vec3 p0 = new Vec3(h.x + Math.cos(a) * r0, floorY() + 0.3, h.z + Math.sin(a) * r0);
+					Vec3 p1 = new Vec3(h.x + Math.cos(a2) * r1, floorY() + 0.3, h.z + Math.sin(a2) * r1);
+					bolt(level, p0, p1, 0.2F, 6, BoltPayload.ARC);
+				}
+				if (k % 2 == 1) soundAt(level, mid, Dragons.MYTHRAX_RIFF_SNARE, 8.0F, 0.8F + k * 0.08F);
+			}
+			if (t > DESCENT && t < DESCENT + 40 && t % 4 == 0) seaBolt(level, 0.4F);
 			if (t > DESCENT && t < DESCENT + 30 && t % 4 == 0) radial(level, Dragons.SPARK, new Vec3(getX(), floorY() + 0.3, getZ()), 12, 0.5, 0.1);
 			if (t == ROAR2) roar(level, 8.0F);
 		}

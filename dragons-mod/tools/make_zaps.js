@@ -23,6 +23,7 @@ const OUT = path.join(ROOT, 'dragons-mod', 'src', 'main', 'resources', 'assets',
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'dragons_zaps_'));
 const SR = 48000, TAU = Math.PI * 2;
 const pi = process.argv.indexOf('--preview'), PREVIEW = pi > 0 ? process.argv[pi + 1] : null; // also keep the WAVs there
+const oi = process.argv.indexOf('--only'), ONLY = oi > 0 ? process.argv[oi + 1].split(',') : null; // build only these (names starting with one of them)
 if (PREVIEW) fs.mkdirSync(PREVIEW, { recursive: true });
 
 let rnd = audio.rng(1);
@@ -187,6 +188,7 @@ function limit(s, ceiling) {
  * the samples right before its start, so the end runs on into the start.
  */
 function finish(name, x, { loop = false, n = x.length, fade = 0, warm = 0, drive = 0, rms: target = null } = {}) {
+	if (ONLY && !ONLY.some((o) => name.startsWith(o))) return;
 	let s;
 	if (loop) {
 		s = new Float32Array(n);
@@ -368,6 +370,54 @@ const ROLLS = [['thunder3', 11.30, 16.00], ['thunder3', 24.00, 27.00], ['thunder
 		put(x, clip('fire', 14.0, 16.5, { hp: 2500, lp: 14000, rate: 1.2 }), 0, 0.9, decayEnv(2.2, 0.01));
 		put(x, BOOM(...BOOMS[2], 0.7, 200), 0.05, 0.4, decayEnv(3, 0.02));
 		finish('melt', x, { drive: 2, rms: -17 });
+	}
+
+	// --- the phase change's riff (1.18.0; Logan: a crazy transition, lightning hard-hitting, rock and roll style) ---------
+	// A falling sine (a kick drum's thump, the only tone here: 20 ms of it, then a 40 Hz tail), heavy overdrive on everything
+	const thump = (seconds, f0, f1, fall, decay) => {
+		const n = Math.round(seconds * SR), x = new Float32Array(n);
+		let ph = 0;
+		for (let i = 0; i < n; i++) {
+			const t = i / SR, f = f1 + (f0 - f1) * Math.exp(-t * fall);
+			ph += TAU * f / SR;
+			x[i] = Math.sin(ph) * Math.exp(-t * decay) * Math.min(1, t / 0.0015);
+		}
+		return x;
+	};
+	// riff_kick: the downbeats: a kick drum's punch, a thunderclap right on it, the bolt's crack on top, all overdriven
+	{
+		reseed(101);
+		const x = buf(1.5);
+		put(x, thump(0.6, 160, 46, 28, 7), 0, 1.0);
+		put(x, BOOM(...BOOMS[0], 0.8, 360), 0, 1.2, (t, l) => Math.min(1, l / 0.004) * Math.exp(-l * 2.6));
+		put(x, crack(0.5, { rate0: 3500, tau: 0.05, decay: 9, trickle: 20, tear: 0.8, bright: 9000 }), 0.004, 0.55);
+		put(x, BLAZE(15.0, 17.0, 0.5, 2200), 0, 0.3, decayEnv(4, 0.003));
+		finish('riff_kick', x, { drive: 4, rms: -12 });
+	}
+	// riff_snare: the backbeats: a hard crack (the snare's crack), a burst of bright noise (its wires), a short thump, sparks
+	{
+		reseed(102);
+		const x = buf(1.1);
+		put(x, crack(0.6, { first: 1, firstW: 0.0012, rate0: 6000, tau: 0.03, decay: 10, trickle: 30, tear: 1.0, bright: 12000, low: 140 }), 0, 1.0);
+		put(x, sweep(0.5, (t) => 3800 - 1600 * t, 0.9), 0, 0.9, decayEnv(13, 0.001));
+		put(x, thump(0.25, 260, 170, 40, 18), 0, 0.5);
+		put(x, BOOM(...BOOMS[2], 1.0, 420), 0.01, 0.6, decayEnv(5, 0.004));
+		put(x, SIZZLE(5.0, 6.5, 1.6, 1500), 0.02, 0.4, decayEnv(5, 0.01));
+		finish('riff_snare', x, { drive: 3.5, rms: -12 });
+	}
+	// riff_crash: the big hits (struck, the fill's last hit, the descent): kick, crack upon crack, a long thunder roll, and a
+	// crash cymbal's wash of bright noise ringing out, overdriven
+	{
+		reseed(103);
+		const x = buf(4.0);
+		put(x, thump(0.8, 150, 40, 22, 4.5), 0, 1.0);
+		put(x, crack(1.6, { rate0: 5000, tau: 0.2, decay: 2.2, trickle: 80, tear: 1.0, bright: 12000 }), 0.003, 0.8);
+		put(x, crack(0.7, { first: 0.9, rate0: 3000, tau: 0.07, decay: 6, tear: 0.8 }), 0.06, 0.5);
+		put(x, BOOM(...BOOMS[1], 0.8, 420), 0.01, 1.1, (t, l) => Math.min(1, l / 0.006) * (l > 2.6 ? Math.max(0, (3.6 - l) / 1.0) : 1));
+		put(x, BOOM(...ROLLS[0], 0.85, 380), 0.3, 0.7, (t, l) => Math.min(1, l / 0.2) * Math.max(0, 1 - l / 3.6));
+		put(x, sweep(4.0, (t) => 6500 - 1500 * t / 4, 0.7), 0, 0.45, decayEnv(1.1, 0.002));
+		put(x, SIZZLE(2.0, 6.0, 1.5, 1300), 0.03, 0.4, decayEnv(1.2, 0.02));
+		finish('riff_crash', x, { drive: 3, rms: -12 });
 	}
 
 	fs.rmSync(TMP, { recursive: true, force: true });

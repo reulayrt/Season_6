@@ -178,7 +178,7 @@ public final class StormFx {
 		}
 	}
 
-	/** Per Mythrax, every client tick: the breath's crackle; the phase change's flashes. */
+	/** Per Mythrax, every client tick: the breath's crackle; the phase change's riff (flashes, shakes, the sky alive with lightning). */
 	public static void boss(Mythrax m) {
 		Minecraft mc = Minecraft.getInstance();
 		if (!(m.level() instanceof ClientLevel level) || mc.player == null) return;
@@ -189,10 +189,93 @@ public final class StormFx {
 			return;
 		}
 		double dist = mc.player.distanceTo(m);
-		if (lastPhaseT < Mythrax.RISE && t >= Mythrax.RISE && dist < 120) CameraShake.shake(0.35F * fade(dist, 120));
-		for (int rv : Mythrax.REVEALS) if (lastPhaseT < rv && t >= rv) flash(level, 2);
-		if (lastPhaseT < Mythrax.HUSH && t >= Mythrax.HUSH) THUNDER.clear(); // the storm falls silent
-		lastPhaseT = t;
+		// every tick since the last one (a frame drop or a lag spike skips none), but never a backlog on joining mid-way
+		int from = lastPhaseT < 0 || t - lastPhaseT > 6 ? t : lastPhaseT + 1;
+		for (int s = from; s <= t; s++) riff(mc, level, m, s, dist);
+		lastPhaseT = Math.max(lastPhaseT, t);
+	}
+
+	/**
+	 * One tick of the phase change on this client: the sky flickering faster as he rises; on the beat a flash and a
+	 * jolt of the camera (kicks hardest), lightning crawling across the sky on the hi-hats and through the fill, then
+	 * dying away after he lands. The crawlers and sea strikes here are drawn by this client alone (no packets, no
+	 * thunder: the beat is the sound).
+	 */
+	private static void riff(Minecraft mc, ClientLevel level, Mythrax m, int t, double dist) {
+		RandomSource r = level.getRandom();
+		float near = fade(dist, 120);
+		if (t >= 8 && t < Mythrax.STRUCK) {
+			int every = t < 20 ? 5 : t < 28 ? 3 : 2;
+			if (t % every == 0) {
+				flash(level, 1);
+				crawler(mc, m, r, 0.4F);
+			}
+		}
+		if (t == Mythrax.RISE && dist < 120) CameraShake.shake(0.35F * near);
+		switch (Mythrax.riffHit(t)) {
+			case Mythrax.RIFF_KICK -> {
+				flash(level, 3);
+				if (dist < 140) CameraShake.shake(0.3F * near);
+				if (!mc.options.hideLightningFlash().get() && dist < 140) CameraShake.flash(0.14F * near, 0xFFF1A0);
+				crawler(mc, m, r, 0.7F);
+				crawler(mc, m, r, 0.55F);
+			}
+			case Mythrax.RIFF_SNARE -> {
+				flash(level, 2);
+				if (dist < 140) CameraShake.shake(0.17F * near);
+				crawler(mc, m, r, 0.6F);
+				crawler(mc, m, r, 0.5F);
+				seaStrike(mc, m, r);
+			}
+			case Mythrax.RIFF_HAT -> {
+				crawler(mc, m, r, 0.45F);
+				if (r.nextFloat() < 0.5F) crawler(mc, m, r, 0.4F);
+				if (r.nextFloat() < 0.4F) seaStrike(mc, m, r);
+			}
+			default -> {}
+		}
+		for (int rv : Mythrax.REVEALS) if (t == rv) flash(level, 2);
+		// the fill: the sky goes wild
+		if (t >= Mythrax.FILL && t < Mythrax.FILL + 28) {
+			if (t % 2 == 0) {
+				crawler(mc, m, r, 0.55F);
+				flash(level, 2);
+			}
+			if (t % 4 == 0) {
+				seaStrike(mc, m, r);
+				if (dist < 140) CameraShake.shake(0.14F * near);
+			}
+		}
+		if (t == Mythrax.HUSH) THUNDER.clear(); // the storm falls silent
+		// after he lands: the sky still crawling, dying away
+		int after = t - Mythrax.DESCENT;
+		if (after >= 0 && after < 40 && r.nextFloat() < 0.6F * (1.0F - after / 40.0F)) crawler(mc, m, r, 0.45F);
+		if (after > 0 && after < 40 && after % 8 == 0) seaStrike(mc, m, r);
+	}
+
+	/** The middle of his arena (or round him, for a test boss elsewhere) and its floor height. */
+	private static Vec3 centre(Minecraft mc, Mythrax m) {
+		if (inArena(mc.level)) return new Vec3(Math.round(m.getX() / 4096.0) * 4096.0 + 0.5, 96.0, 0.5);
+		return new Vec3(m.getX(), m.getY(), m.getZ());
+	}
+
+	/** Lightning crawling across the sky over the arena, high in the storm. */
+	private static void crawler(Minecraft mc, Mythrax m, RandomSource r, float width) {
+		Vec3 c = centre(mc, m);
+		double ang = r.nextDouble() * Mth.TWO_PI, rr = r.nextDouble() * 110, y = c.y + 45 + r.nextDouble() * 30;
+		Vec3 a = new Vec3(c.x + Math.cos(ang) * rr, y, c.z + Math.sin(ang) * rr);
+		double dir = r.nextDouble() * Mth.TWO_PI, len = 30 + r.nextDouble() * 50;
+		Vec3 b = a.add(Math.cos(dir) * len, r.nextGaussian() * 7, Math.sin(dir) * len);
+		Bolts.spawn(a, b, width, 5 + r.nextInt(4), BoltPayload.ARC, r.nextLong());
+	}
+
+	/** A strike out at sea, drawn by this client only. */
+	private static void seaStrike(Minecraft mc, Mythrax m, RandomSource r) {
+		Vec3 c = centre(mc, m);
+		double ang = r.nextDouble() * Mth.TWO_PI, rr = 55 + r.nextDouble() * 85;
+		Vec3 b = new Vec3(c.x + Math.cos(ang) * rr, c.y - StormArena.SEA_DROP, c.z + Math.sin(ang) * rr);
+		Bolts.spawn(b.add(r.nextGaussian() * 8, 60 + r.nextDouble() * 25, r.nextGaussian() * 8), b, 0.5F + r.nextFloat() * 0.3F, 7 + r.nextInt(3),
+				BoltPayload.STRIKE, r.nextLong());
 	}
 
 	/** The crackle of the lightning breath: one loop per breathing dragon, at the mouth. */
