@@ -100,6 +100,8 @@ public class Ender extends DragonBoss {
 	private static final int[] TEARS = { 60, 85, 110 };
 	/** Players below the floor by this much (fallen through a void tear) are thrown back onto the island, hurt. */
 	private static final double VOID_FALL = 5.0;
+	/** Players further than this (horizontally) from the middle are off the island (out on a trial course): left alone. */
+	public static final double ISLAND_R = VoidArena.R + 12;
 	private static final float VOID_FALL_DAMAGE = 6.0F;
 
 	private static final ParticleOptions WARN = Dragons.VOID_MARK, WARN_LOCKED = Dragons.VOID_MARK_LOCKED;
@@ -113,6 +115,9 @@ public class Ender extends DragonBoss {
 	private final List<Move> phase1 = new ArrayList<>(), phase2 = new ArrayList<>();
 	private final Move wake = new Wake(), phaseChange = new PhaseChange();
 	private final Move eclipse = new EclipseStart(), hold = new EclipseHold(), plunge = new Dive("plunge", 16, true);
+	private final TrialWait trialWait = new TrialWait();
+	/** The crystal trials of its arena (1.19.0). */
+	final EnderTrials trials = new EnderTrials(this);
 	private int eclipseAt = Integer.MAX_VALUE;
 	private long nextStar;
 	/** Sunk into a rift: nothing can touch it. */
@@ -175,7 +180,7 @@ public class Ender extends DragonBoss {
 
 	@Override
 	protected List<Move> extraMoves() {
-		return List.of(eclipse, hold, plunge);
+		return List.of(eclipse, hold, plunge, trialWait);
 	}
 
 	@Override
@@ -225,11 +230,50 @@ public class Ender extends DragonBoss {
 		if (m == hold) flight.add(plunge);
 	}
 
-	/** Sunk into a rift: no damage gets through. */
+	/** Sunk into a rift, or a crystal trial running: no damage gets through. */
 	@Override
 	public boolean hurtServer(ServerLevel level, DamageSource src, float amount) {
-		if (cloaked && !src.is(net.minecraft.world.damagesource.DamageTypes.GENERIC_KILL)) return false;
+		boolean kill = src.is(net.minecraft.world.damagesource.DamageTypes.GENERIC_KILL);
+		if (!kill && trials.locked()) {
+			trials.shielded(level, src);
+			return false;
+		}
+		if (cloaked && !kill) return false;
 		return super.hurtServer(level, src, amount);
+	}
+
+	/** In its arena only the players on the island: anyone out on a trial course is left alone. */
+	@Override
+	public List<? extends LivingEntity> candidates(ServerLevel level) {
+		List<? extends LivingEntity> all = super.candidates(level);
+		if (fight == null) return all;
+		Vec3 h = home();
+		List<LivingEntity> out = new ArrayList<>(all.size());
+		for (LivingEntity e : all) {
+			double dx = e.getX() - h.x, dz = e.getZ() - h.z;
+			if (dx * dx + dz * dz < ISLAND_R * ISLAND_R) out.add(e);
+		}
+		return out;
+	}
+
+	/** Its attacks hurt the trial's mobs too: lead it into them. */
+	@Override
+	public List<? extends LivingEntity> victims(ServerLevel level) {
+		List<? extends LivingEntity> c = candidates(level);
+		List<net.minecraft.world.entity.Mob> m = trials.liveMobs();
+		if (m.isEmpty()) return c;
+		List<LivingEntity> out = new ArrayList<>(c);
+		out.addAll(m);
+		return out;
+	}
+
+	@Override
+	protected DamageSource attackSource(ServerLevel level, LivingEntity e) {
+		return e instanceof net.minecraft.world.entity.player.Player ? super.attackSource(level, e) : new DamageSource(voidType(level));
+	}
+
+	private static Holder<DamageType> voidType(ServerLevel level) {
+		return level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE).getOrThrow(Dragons.DRAGON_VOID);
 	}
 
 	/** Client: the model isn't drawn (sunk into a rift). */
@@ -262,12 +306,12 @@ public class Ender extends DragonBoss {
 
 	/** Void damage ({@code dragons:dragon_void}): armour still counts, nothing else in the game resists it. */
 	public void voidHit(ServerLevel level, LivingEntity e, float amount) {
-		Holder<DamageType> type = level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE).getOrThrow(Dragons.DRAGON_VOID);
-		e.hurtServer(level, new DamageSource(type, this), amount);
+		// mobs aren't told it was the dragon (they'd turn on it instead of the players)
+		e.hurtServer(level, e instanceof net.minecraft.world.entity.player.Player ? new DamageSource(voidType(level), this) : new DamageSource(voidType(level)), amount);
 	}
 
 	/** One void effect, played by the clients near it. */
-	private void fx(ServerLevel level, VoidPayload pl) {
+	void fx(ServerLevel level, VoidPayload pl) {
 		Vec3 at = new Vec3(pl.x(), pl.y(), pl.z());
 		for (ServerPlayer p : level.players())
 			if (p.distanceToSqr(at) < 200 * 200 && ServerPlayNetworking.canSend(p, VoidPayload.TYPE)) ServerPlayNetworking.send(p, pl);
@@ -340,7 +384,7 @@ public class Ender extends DragonBoss {
 		p(level, FLASH, h.at, 1, 0, 0);
 		p(level, ParticleTypes.REVERSE_PORTAL, h.at, 40, 1.5, 0.4);
 		soundAt(level, h.at, Dragons.ENDER_COLLAPSE, 5.0F, 1.0F + random.nextFloat() * 0.2F);
-		for (LivingEntity e : candidates(level)) {
+		for (LivingEntity e : victims(level)) {
 			double d = mid(e).distanceTo(h.at);
 			if (d > h.collapseR) continue;
 			voidHit(level, e, h.collapseDamage);
@@ -365,9 +409,25 @@ public class Ender extends DragonBoss {
 		return fight != null && fight.kind() == DragonKind.ENDER && fight.kind().layout() instanceof VoidArena v ? v : null;
 	}
 
+	/** A trial takes everyone away: nothing left falling, pulling or pooling on the island. */
+	void clearHazards() {
+		stopBreath();
+		stars.clear();
+		holes.clear();
+		patches.clear();
+	}
+
+	VoidArena voidArena() {
+		return arena();
+	}
+
+	public EnderTrials trials() {
+		return trials;
+	}
+
 	/**
 	 * Tears the floor open round each centre (radius {@code r}) from {@code delay} ticks from now, for {@code life} ticks
-	 * (Long.MAX_VALUE: until the arena closes). Marked until then. Never the rim, a spire, or under the dragon.
+	 * (Long.MAX_VALUE: until the arena closes). Marked until then. Never the rim, a pillar (or its ramp), or under the dragon.
 	 */
 	private void tear(ServerLevel level, List<Vec3> centres, double r, int delay, long life) {
 		long now = level.getGameTime();
@@ -381,7 +441,7 @@ public class Ender extends DragonBoss {
 					int x = Mth.floor(c.x) + dx, z = Mth.floor(c.z) + dz;
 					int ox = x - o.getX(), oz = z - o.getZ();
 					if (ox * ox + oz * oz > (VoidArena.R - 2.5) * (VoidArena.R - 2.5)) continue;
-					if (fight != null && !fight.kind().layout().original(o, new BlockPos(x, o.getY(), z)).isAir()) continue; // a spire
+					if (fight != null && !fight.kind().layout().original(o, new BlockPos(x, o.getY(), z)).isAir()) continue; // a pillar or its ramp
 					cols.add(new BlockPos(x, 0, z));
 				}
 			}
@@ -443,7 +503,7 @@ public class Ender extends DragonBoss {
 	}
 
 	/** A spot on solid floor with room above it, away from the rim. */
-	private Vec3 safeSpot(ServerLevel level) {
+	Vec3 safeSpot(ServerLevel level) {
 		Vec3 h = home();
 		for (int i = 0; i < 30; i++) {
 			double a = random.nextDouble() * Mth.TWO_PI, r = 6 + random.nextDouble() * 24;
@@ -553,6 +613,7 @@ public class Ender extends DragonBoss {
 		if (isRemoved()) return;
 		tickHazards(level);
 		voidFall(level);
+		trials.tick(level);
 		long now = level.getGameTime();
 		// never into the void itself (a tear opened beside it)
 		if (!isFlying() && !noPhysics && getY() < floorY() - 4) {
@@ -599,7 +660,7 @@ public class Ender extends DragonBoss {
 				continue;
 			}
 			if (now % 10 == 0 && h.coreDamage > 0)
-				for (LivingEntity e : candidates(level)) if (mid(e).distanceTo(h.at) < h.coreR) voidHit(level, e, h.coreDamage);
+				for (LivingEntity e : victims(level)) if (mid(e).distanceTo(h.at) < h.coreR) voidHit(level, e, h.coreDamage);
 			if (now % 4 == 0) p(level, ParticleTypes.REVERSE_PORTAL, h.at, 3, 1.2, 0.05);
 		}
 		for (Iterator<Patch> it = patches.iterator(); it.hasNext(); ) {
@@ -613,7 +674,7 @@ public class Ender extends DragonBoss {
 				pv(level, Dragons.VOID_MOTE, pa.at.add(random.nextGaussian() * pa.r * 0.4, 0.2, random.nextGaussian() * pa.r * 0.4), new Vec3(0, 0.04, 0));
 			}
 			if (now % 10 == 0) {
-				for (LivingEntity e : candidates(level)) {
+				for (LivingEntity e : victims(level)) {
 					double dx = e.getX() - pa.at.x, dz = e.getZ() - pa.at.z;
 					if (dx * dx + dz * dz > pa.r * pa.r || Math.abs(e.getY() - pa.at.y) > 2.0) continue;
 					voidHit(level, e, dmg(2.5F));
@@ -633,7 +694,7 @@ public class Ender extends DragonBoss {
 				if (arena() != null) openTear(level, t);
 				else t.open = true;
 				// standing on it when it opens: the void bites
-				for (LivingEntity e : candidates(level)) {
+				for (LivingEntity e : victims(level)) {
 					BlockPos at = BlockPos.containing(e.getX(), 0, e.getZ());
 					if (Math.abs(e.getY() - floorY()) < 1.5 && t.columns.contains(at)) voidHit(level, e, dmg(4));
 				}
@@ -652,7 +713,10 @@ public class Ender extends DragonBoss {
 
 	@Override
 	public void remove(RemovalReason reason) {
-		if (level() instanceof ServerLevel sl) closeAllTears(sl);
+		if (level() instanceof ServerLevel sl) {
+			closeAllTears(sl);
+			trials.remove(sl);
+		}
 		stars.clear();
 		holes.clear();
 		patches.clear();
@@ -698,7 +762,7 @@ public class Ender extends DragonBoss {
 		List<LivingEntity> out = new ArrayList<>();
 		Vec3 d = b.subtract(a);
 		double l2 = d.lengthSqr();
-		for (LivingEntity e : candidates(level)) {
+		for (LivingEntity e : victims(level)) {
 			Vec3 p = mid(e);
 			double t = l2 < 1.0E-6 ? 0.0 : Mth.clamp(p.subtract(a).dot(d) / l2, 0.0, 1.0);
 			if (a.add(d.scale(t)).distanceToSqr(p) < r * r) out.add(e);
@@ -780,7 +844,7 @@ public class Ender extends DragonBoss {
 			if (t == 16) {
 				sound(level, Dragons.ENDER_WINGS, 3.0F, 1.0F);
 				sound(level, Dragons.ENDER_BITE, 2.5F, 0.7F);
-				for (LivingEntity e : candidates(level)) {
+				for (LivingEntity e : victims(level)) {
 					if (horizontalDistance(e) > 9.5 || angleTo(e) > 75 || Math.abs(e.getY() - getY()) > 4) continue;
 					hit(level, e, dmg(10), 1.3, 0.4, position());
 				}
@@ -1267,6 +1331,62 @@ public class Ender extends DragonBoss {
 		}
 	}
 
+	// --- crystal trials: waiting while the players are away ----------------------------------------------------------
+
+	/** A Leap or Archer trial began: it breaks off whatever it was doing and rises to wait over the island. */
+	void beginTrialWait(ServerLevel level) {
+		flight.clear();
+		if (current != null) current.end(this, level);
+		play(level, trialWait, null);
+	}
+
+	/**
+	 * While everyone is out on a trial course it hangs over the middle of the island, untouchable and harmless, turning
+	 * slowly with the crystals' light on it; when they come back it glides down and the fight goes on.
+	 */
+	private class TrialWait extends Move {
+		private static final int LAND_TICKS = 30;
+		private int landAt = -1;
+		TrialWait() { super("trialwait", SOAR, 20 * 60 * 10, 0); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
+		@Override public boolean invulnerable() { return true; }
+		@Override public float turnRate(int t) { return 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			stopBreath();
+			landAt = -1;
+			if (!isFlying()) takeoff(level);
+			noPhysics = true;
+			roar(level, 5.0F);
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			Vec3 h = home();
+			if (landAt < 0) {
+				flyTo(new Vec3(h.x, floorY() + 17 + Math.sin(t * 0.06) * 0.6, h.z), 0.06, 0.7);
+				face(getYRot() + 0.6F);
+				if (t % 10 == 0) sound(level, Dragons.ENDER_WINGS, 3.0F, 0.6F);
+				if (t % 3 == 0) p(level, Dragons.VOID_MOTE, at2(0, 3.2, 0), 2, 2.5, 0.02);
+				if (!trials.waiting() && t > 2) landAt = t;
+				return;
+			}
+			int k = t - landAt;
+			Vec3 land = new Vec3(h.x, floorY(), h.z);
+			flyTo(land, 0.12, 1.1);
+			if (k >= LAND_TICKS || position().distanceTo(land) < 0.5) {
+				setPos(land.x, land.y, land.z);
+				touchdown(level, 6);
+				roar(level, 6.0F);
+				moveTick = length - 1;
+			}
+		}
+		@Override public void end(DragonBoss b, ServerLevel level) {
+			noPhysics = false;
+			setFlying(false);
+			// the eclipse and its air attacks not straight away after it lands
+			eclipseAt = Math.max(eclipseAt, tickCount + 240);
+			airReadyAt = Math.max(airReadyAt, tickCount + 100);
+		}
+	}
+
 	// --- phase change: the collapse ------------------------------------------------------------------------------
 
 	private class PhaseChange extends Move {
@@ -1337,7 +1457,7 @@ public class Ender extends DragonBoss {
 				radial(level, Dragons.VOID_STAR, chest, 60, 1.6, 0.4);
 				soundAt(level, chest, Dragons.ENDER_COLLAPSE, 10.0F, 0.5F);
 				roar(level, 9.0F);
-				for (LivingEntity e : candidates(level)) {
+				for (LivingEntity e : victims(level)) {
 					double d = horizontalDistance(e);
 					if (d < 12) voidHit(level, e, dmg(6));
 					if (d < 24) {
@@ -1391,6 +1511,7 @@ public class Ender extends DragonBoss {
 		holes.clear();
 		patches.clear();
 		closeAllTears(level);
+		trials.onDeath(level);
 		Vec3 c = at2(0.5, 3.0, 0);
 		fx(level, new VoidPayload(VoidPayload.HOLE, c.x, c.y, c.z, 2.4F, 0.0F, 0.0F, 104, random.nextInt()));
 		soundAt(level, c, Dragons.ENDER_SINGULARITY, 6.0F, 0.6F);
@@ -1398,6 +1519,7 @@ public class Ender extends DragonBoss {
 
 	@Override
 	protected void onDeathTick(ServerLevel level, int t) {
+		trials.deathTick(level);
 		Vec3 c = at2(0.5, 3.0, 0);
 		if (t % 4 == 0) {
 			p(level, ParticleTypes.REVERSE_PORTAL, c, 20, 3.0, 0.3);

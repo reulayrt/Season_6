@@ -50,6 +50,10 @@ final class DragonsCommand {
 				.then(Commands.literal("map").then(kindArg().executes(DragonsCommand::map)))
 				.then(Commands.literal("endgate").executes(DragonsCommand::endGate))
 				.then(Commands.literal("lairs").executes(DragonsCommand::lairs))
+				.then(Commands.literal("trial").then(Commands.argument("what", StringArgumentType.word())
+						.suggests((ctx, b) -> SharedSuggestionProvider.suggest(java.util.stream.Stream.concat(
+								Arrays.stream(net.season6.dragons.arena.Trial.values()).map(t -> t.id), java.util.stream.Stream.of("win", "fail")), b))
+						.executes(DragonsCommand::trial)))
 				.then(Commands.literal("act").then(Commands.argument("move", StringArgumentType.word())
 						.suggests((ctx, b) -> {
 							DragonBoss boss = nearest(ctx.getSource());
@@ -270,6 +274,46 @@ final class DragonsCommand {
 		}
 		p.getInventory().placeItemBackInInventory(map);
 		ctx.getSource().sendSuccess(() -> Component.literal("Gave a map to the nearest " + k.id + " lair"), true);
+		return 1;
+	}
+
+	/** The Ascendant's crystal trials (1.19.0): start one now ({@code /dragons trial <trial>}), or end the running one ({@code win} / {@code fail}). */
+	private static int trial(CommandContext<CommandSourceStack> ctx) {
+		String what = StringArgumentType.getString(ctx, "what");
+		Vec3 at = ctx.getSource().getPosition();
+		net.season6.dragons.boss.Ender boss = null;
+		double bd = 320 * 320;
+		for (net.season6.dragons.boss.Ender e : ctx.getSource().getLevel().getEntitiesOfClass(net.season6.dragons.boss.Ender.class, new net.minecraft.world.phys.AABB(at, at).inflate(320))) {
+			double d = e.distanceToSqr(at);
+			if (d < bd) {
+				bd = d;
+				boss = e;
+			}
+		}
+		if (boss == null) {
+			ctx.getSource().sendFailure(Component.literal("No Ascendant within 320 blocks"));
+			return 0;
+		}
+		var trials = boss.trials();
+		ServerLevel level = ctx.getSource().getLevel();
+		if (what.equals("win") || what.equals("fail")) {
+			if (!trials.forceEnd(level, what.equals("win"))) {
+				ctx.getSource().sendFailure(Component.literal("No trial is running"));
+				return 0;
+			}
+			ctx.getSource().sendSuccess(() -> Component.literal("Trial ended: " + what), true);
+			return 1;
+		}
+		net.season6.dragons.arena.Trial t = net.season6.dragons.arena.Trial.byId(what);
+		if (t == null) {
+			ctx.getSource().sendFailure(Component.literal("Unknown trial '" + what + "'"));
+			return 0;
+		}
+		if (!trials.forceStart(level, t)) {
+			ctx.getSource().sendFailure(Component.literal("Can't start the " + t.id + " trial now (its crystal is gone, a trial runs, or no arena)"));
+			return 0;
+		}
+		ctx.getSource().sendSuccess(() -> Component.literal("Started the " + t.id + " trial"), true);
 		return 1;
 	}
 

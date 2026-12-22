@@ -11,6 +11,7 @@
 		"PiglinAiMixin",
 		"PlayerListMixin",
 		"ServerExplosionMixin",
+		"TargetBlockMixin",
 		"VillagerMixin",
 		"explosives.BigExplosionMixin"
 	],

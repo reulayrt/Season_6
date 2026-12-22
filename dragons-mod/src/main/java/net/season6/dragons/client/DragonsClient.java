@@ -30,6 +30,7 @@ public final class DragonsClient implements ClientModInitializer {
 		EntityRendererRegistry.register(Dragons.VORGRATH, ctx -> new DragonRenderer(ctx, DragonKind.VORGRATH, Vorgrath::animation));
 		EntityRendererRegistry.register(Dragons.MYTHRAX, ctx -> new DragonRenderer(ctx, DragonKind.MYTHRAX, Mythrax::animation));
 		EntityRendererRegistry.register(Dragons.ENDER, ctx -> new DragonRenderer(ctx, DragonKind.ENDER, Ender::animation));
+		EntityRendererRegistry.register(Dragons.VOID_CRYSTAL, VoidCrystalRenderer::new);
 		for (PetKind k : PetKind.values()) EntityRendererRegistry.register(k.type(), ctx -> new PetRenderer(ctx, k));
 		BlockEntityRenderers.register(Pets.EGG_BE, PetEggRenderer::new);
 		ClientPlayNetworking.registerGlobalReceiver(PetScreenPayload.TYPE, (payload, context) -> PetScreen.receive(payload));

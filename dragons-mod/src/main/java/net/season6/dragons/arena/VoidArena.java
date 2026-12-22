@@ -22,10 +22,14 @@ import net.season6.dragons.block.FogGateBlock;
  * of end stone bricks laid as a galaxy: two spiral arms of obsidian and blackstone sweeping out from a crying-obsidian
  * heart, purpur rings, crying-obsidian stars scattered through the arms. A low purpur rim with an invisible wall above it
  * keeps everyone on; past it the island's underside hangs into the void, rough end stone tapering to a point
- * {@link #DEPTH} blocks down, with amethyst at its tip. Six short obsidian spires stand on the floor as cover, crowned
- * with end rods. Shards of rock drift round it out to {@link #DEBRIS_R}. A bridge with a low wall runs south over the void
- * to the golden mist. Every block is a pure function of the position, so building again resets it (the dragon's void
- * tears in the floor close).
+ * {@link #DEPTH} blocks down, with amethyst at its tip. Shards of rock drift round it out to {@link #DEBRIS_R}. A bridge
+ * with a low wall runs south over the void to the golden mist. Every block is a pure function of the position, so
+ * building again resets it (the dragon's void tears in the floor close, the pillars' bands light up again).
+ * <p>
+ * Since 1.19.0 six obsidian pillars ({@link Pillar}) ring the floor in place of 1.17.0's short spires, one per crystal
+ * trial ({@link Trial}): 18-24 blocks high, banded in the trial's colour, a spiral ramp of purpur slabs winding up round
+ * each ({@link #RISE} blocks a turn, walkable without jumping), a crying-obsidian pedestal on top for its end crystal. The
+ * parkour and target courses ({@link TrialCourses}) float far out in the void to the north.
  */
 public class VoidArena implements ArenaLayout {
 	public static final int R = 38;
@@ -43,22 +47,28 @@ public class VoidArena implements ArenaLayout {
 			AMETHYST = Blocks.AMETHYST_BLOCK.defaultBlockState(), BUDDING = Blocks.BUDDING_AMETHYST.defaultBlockState(),
 			DEEPSLATE = Blocks.DEEPSLATE_TILES.defaultBlockState();
 	private static final BlockState ROD = Blocks.END_ROD.defaultBlockState().setValue(EndRodBlock.FACING, Direction.UP);
+	private static final BlockState RAMP_SLAB = Blocks.PURPUR_SLAB.defaultBlockState();
 	private static final BlockState LIGHT = Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 12);
 
-	/** A spire on the floor (relative to the origin). */
-	public record Spire(int x, int z, int radius, int height) {}
+	/** A crystal pillar (relative to the origin): its trial, its height (top surface over the floor), where its ramp starts. */
+	public record Pillar(int x, int z, int height, Trial trial, double start) {}
+	/** Pillars: the core's radius, the ramp's ring, how far from the middle they stand; blocks the ramp climbs per turn. */
+	public static final double CORE = 2.6, RAMP_OUT = 4.5, PILLAR_DIST = 26.0;
+	public static final int RISE = 8;
+	private static final int[] HEIGHTS = { 18, 22, 20, 24, 19, 23 };
 	/** A drifting shard of rock: centre, size, its top's height over the floor. */
 	private record Shard(int x, int z, int radius, int top, int depth) {}
 
-	private final List<Spire> spires = new ArrayList<>();
+	private final List<Pillar> pillars = new ArrayList<>();
 	private final List<Shard> shards = new ArrayList<>();
 
 	public VoidArena() {
+		// six pillars 60 degrees apart, none in line with the way in from the south gate (+z: between the 60 and 120 ones)
+		Trial[] trials = Trial.values();
 		for (int i = 0; i < 6; i++) {
-			double ang = i * Math.PI * 2 / 6 + Math.PI / 6 + (hash(i, 5, 7) - 0.5) * 0.4;
-			int dist = 17 + (i % 2) * 9;
-			if (Math.abs(wrap(ang - Math.PI / 2)) < 0.5) ang += 0.6; // keep the way in from the south gate (+z) clear
-			spires.add(new Spire((int) Math.round(Math.cos(ang) * dist), (int) Math.round(Math.sin(ang) * dist), 2, 9 + (int) (hash(i, 13, 5) * 6)));
+			double ang = i * Math.PI * 2 / 6;
+			int x = (int) Math.round(Math.cos(ang) * PILLAR_DIST), z = (int) Math.round(Math.sin(ang) * PILLAR_DIST);
+			pillars.add(new Pillar(x, z, HEIGHTS[i], trials[i], Math.atan2(-z, -x))); // the ramp starts on the side facing the middle
 		}
 		for (int i = 0; i < 22; i++) {
 			double ang = i * Math.PI * 2 / 22 + (hash(i, 21, 3) - 0.5) * 0.25;
@@ -70,13 +80,46 @@ public class VoidArena implements ArenaLayout {
 		}
 	}
 
-	public List<Spire> spires() {
-		return spires;
+	public List<Pillar> pillars() {
+		return pillars;
+	}
+
+	public Pillar pillar(Trial t) {
+		for (Pillar p : pillars) if (p.trial == t) return p;
+		return null;
+	}
+
+	/** Where a pillar's crystal stands (on its pedestal). */
+	public static Vec3 crystalPos(BlockPos o, Pillar p) {
+		return new Vec3(o.getX() + p.x + 0.5, o.getY() + p.height + 1, o.getZ() + p.z + 0.5);
+	}
+
+	/** The pillar's coloured blocks (bands, crown ring): they go dark when its crystal is destroyed. */
+	public List<BlockPos> bands(BlockPos o, Pillar p) {
+		List<BlockPos> out = new ArrayList<>();
+		net.minecraft.world.level.block.Block band = p.trial.band();
+		int r = (int) Math.ceil(CORE);
+		for (int dx = -r; dx <= r; dx++)
+			for (int dz = -r; dz <= r; dz++)
+				for (int i = 1; i <= p.height; i++) {
+					BlockPos pos = new BlockPos(o.getX() + p.x + dx, o.getY() + i - 1, o.getZ() + p.z + dz);
+					if (original(o, pos).is(band)) out.add(pos);
+				}
+		return out;
+	}
+
+	/** Within a pillar's footprint (core and ramp) plus {@code margin}: no mobs spawn there. */
+	public boolean nearPillar(double dx, double dz, double margin) {
+		for (Pillar p : pillars) {
+			double ex = dx - p.x - 0.5, ez = dz - p.z - 0.5;
+			if (ex * ex + ez * ez < (RAMP_OUT + margin) * (RAMP_OUT + margin)) return true;
+		}
+		return false;
 	}
 
 	@Override
 	public int version() {
-		return 1;
+		return 2;
 	}
 
 	@Override
@@ -102,7 +145,8 @@ public class VoidArena implements ArenaLayout {
 	@Override
 	public AABB bounds(BlockPos o) {
 		int r = DEBRIS_R + 4;
-		return new AABB(o.getX() - r, o.getY() - Y_BELOW - 24, o.getZ() - r, o.getX() + r + 1, o.getY() + Y_ABOVE + 64, o.getZ() + r + 1);
+		// the island and its debris, and the trial courses far out to the north
+		return new AABB(o.getX() - r, o.getY() - Y_BELOW - 24, o.getZ() - TrialCourses.NORTH - 80, o.getX() + r + 1, o.getY() + Y_ABOVE + 64, o.getZ() + r + 1);
 	}
 
 	@Override
@@ -137,6 +181,7 @@ public class VoidArena implements ArenaLayout {
 				}
 			}
 		}
+		TrialCourses.build(level, o);
 	}
 
 	@Override
@@ -169,7 +214,7 @@ public class VoidArena implements ArenaLayout {
 		}
 		col[FLOOR_TOP] = floorBlock(dx, dz, d);
 		if (dx % 10 == 0 && dz % 10 == 0 && d < R - 4) col[FLOOR_TOP + 7] = LIGHT;
-		for (Spire s : spires) spire(s, dx, dz, col);
+		for (Pillar s : pillars) pillar(s, dx, dz, col);
 		if (d > R - 1) {
 			col[FLOOR_TOP + 1] = hash(dx, dz, 81) < 0.25 ? PILLAR : PURPUR;
 			for (int i = FLOOR_TOP + 2; i <= FLOOR_TOP + 8; i++) col[i] = BARRIER;
@@ -223,19 +268,40 @@ public class VoidArena implements ArenaLayout {
 		return (0.5 - dd) * (1.0 - Math.min(1.0, d / (R * 1.4))); // arms thin out toward the rim
 	}
 
-	/** An obsidian spire, crying obsidian near the top, an end rod on its crown. */
-	private static void spire(Spire s, int dx, int dz, BlockState[] col) {
+	/**
+	 * A crystal pillar: an obsidian core flecked with crying obsidian, banded every 4 blocks from 6 above the floor in its trial's colour, the
+	 * crown ringed with it, a crying-obsidian pedestal in the middle for the crystal. Round it a spiral ramp climbs
+	 * {@link #RISE} blocks a turn from the floor (starting on the side facing the middle) to the crown, in half-block
+	 * steps (purpur slabs on purpur): walkable without jumping on its outer half.
+	 */
+	private static void pillar(Pillar s, int dx, int dz, BlockState[] col) {
 		int px = dx - s.x, pz = dz - s.z;
 		double pd = Math.sqrt(px * px + pz * pz);
-		if (pd > s.radius + 0.5) return;
-		int h = s.height - (pd > 1.5 ? 1 + (int) (hash(dx, dz, 63) * 3) : 0);
-		for (int i = 1; i <= h; i++) {
-			BlockState b;
-			if (i >= h - 1 && pd < 1.5) b = CRYING;
-			else b = hash(dx * 7 + i, dz, 65) < 0.12 ? CRYING : OBSIDIAN;
-			col[FLOOR_TOP + i] = b;
+		if (pd > RAMP_OUT) return;
+		int h = s.height;
+		BlockState band = s.trial.band().defaultBlockState();
+		if (pd <= CORE) {
+			for (int i = 1; i <= h; i++) {
+				BlockState b = hash(dx * 7 + i, dz, 65) < 0.12 ? CRYING : OBSIDIAN;
+				if (pd > 1.5 && i % 4 == 3 && i >= 7 && i < h - 1) b = band; // the bands, on the outer shell (above the build zone: never "built", never smashed)
+				col[FLOOR_TOP + i] = b;
+			}
+			col[FLOOR_TOP + h] = pd > 1.6 ? band : pd < 0.5 ? CRYING : OBSIDIAN; // the crown
+			if (pd < 0.5) col[FLOOR_TOP + h + 1] = CRYING; // the pedestal
+			return;
 		}
-		if (pd < 0.5) col[FLOOR_TOP + h + 1] = ROD;
+		double f = (Math.atan2(pz, px) - s.start) / (Math.PI * 2);
+		f -= Math.floor(f);
+		for (int k = 0; ; k++) {
+			double level = (f + k) * RISE;
+			if (level > h + 0.01) break;
+			int half = (int) Math.round(level * 2);
+			if (half <= 0) continue;
+			int n = (half + 1) / 2; // the block the step is in: surface at n (a full block) or n - 0.5 (a bottom slab)
+			if (n > h) break;
+			col[FLOOR_TOP + n] = half % 2 == 1 ? RAMP_SLAB : PURPUR;
+			if (n >= 2) col[FLOOR_TOP + n - 1] = PURPUR;
+		}
 	}
 
 	/** The bridge south over the void: purpur on end stone, a low wall each side with an invisible wall above, the gate in an obsidian arch. */

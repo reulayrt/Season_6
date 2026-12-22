@@ -412,6 +412,11 @@ public abstract class DragonBoss extends Monster {
 		return out;
 	}
 
+	/** What its attacks hurt: the players it may attack ({@link #candidates}), plus anything else in the fight (the Ascendant's trial mobs). */
+	public List<? extends LivingEntity> victims(ServerLevel level) {
+		return candidates(level);
+	}
+
 	private LivingEntity pickTarget(ServerLevel level) {
 		List<? extends LivingEntity> c = candidates(level);
 		if (c.isEmpty()) {
@@ -508,12 +513,17 @@ public abstract class DragonBoss extends Monster {
 
 	/** Hits e (scaled by difficulty like any mob attack), pushing it away from {@code from}. */
 	public void hit(ServerLevel level, LivingEntity e, float damage, double push, double lift, Vec3 from) {
-		e.hurtServer(level, damageSources().mobAttack(this), damage);
+		e.hurtServer(level, attackSource(level, e), damage);
 		if (push > 0 || lift > 0) {
 			Vec3 d = new Vec3(e.getX() - from.x, 0, e.getZ() - from.z);
 			d = d.lengthSqr() < 1.0E-4 ? forward() : d.normalize();
 			fling(e, d.x * push, lift, d.z * push);
 		}
+	}
+
+	/** The damage source of its physical hits on {@code e}: a mob attack (the Ascendant's trial mobs get one without it as the attacker, so they don't turn on it). */
+	protected DamageSource attackSource(ServerLevel level, LivingEntity e) {
+		return damageSources().mobAttack(this);
 	}
 
 	/**
@@ -543,7 +553,7 @@ public abstract class DragonBoss extends Monster {
 
 	public List<LivingEntity> near(ServerLevel level, Vec3 c, double r) {
 		List<LivingEntity> out = new ArrayList<>();
-		for (LivingEntity e : candidates(level))
+		for (LivingEntity e : victims(level))
 			if (e.position().add(0, e.getBbHeight() / 2, 0).distanceToSqr(c) <= r * r) out.add(e);
 		return out;
 	}
@@ -553,7 +563,7 @@ public abstract class DragonBoss extends Monster {
 		List<LivingEntity> out = new ArrayList<>();
 		Vec3 nd = dir.normalize();
 		double cos = Math.cos(halfAngleDeg * Mth.DEG_TO_RAD);
-		for (LivingEntity e : candidates(level)) {
+		for (LivingEntity e : victims(level)) {
 			Vec3 to = e.position().add(0, e.getBbHeight() / 2, 0).subtract(origin);
 			double l = to.length();
 			if (l > len || l < 1.0E-3) {

@@ -11,6 +11,8 @@ import org.joml.Vector3fc;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
@@ -48,14 +50,14 @@ public final class VoidFx {
 		}
 	}
 
-	static final List<Fx> HOLES = new ArrayList<>(), RIFTS = new ArrayList<>(), STARS = new ArrayList<>(), NOVAS = new ArrayList<>();
+	static final List<Fx> HOLES = new ArrayList<>(), RIFTS = new ArrayList<>(), STARS = new ArrayList<>(), NOVAS = new ArrayList<>(), SHATTERS = new ArrayList<>();
 	private static final Map<Integer, LoopSound> BREATH = new HashMap<>();
 	private static int owner = -1, petOwner = -1;
 
 	private VoidFx() {}
 
 	public static boolean active() {
-		return !HOLES.isEmpty() || !RIFTS.isEmpty() || !STARS.isEmpty() || !NOVAS.isEmpty();
+		return !HOLES.isEmpty() || !RIFTS.isEmpty() || !STARS.isEmpty() || !NOVAS.isEmpty() || !SHATTERS.isEmpty();
 	}
 
 	/** The Ascendant whose renderer draws the void (one, so it isn't drawn twice). */
@@ -90,8 +92,31 @@ public final class VoidFx {
 					if (dist < 80) CameraShake.shake((float) Mth.clamp(1.0 - dist / 90.0, 0.25, 1.0) * (p.size() >= 40.0F ? 1.0F : 0.5F));
 				}
 			}
+			case VoidPayload.SHATTER -> {
+				SHATTERS.add(f);
+				shatter(mc, mc.level, f);
+			}
 			default -> {}
 		}
+	}
+
+	/** A trial crystal bursting: a burst of its colour, shards falling, a flash and a jolt close by. */
+	private static void shatter(Minecraft mc, ClientLevel level, Fx f) {
+		RandomSource r = level.getRandom();
+		int rgb = f.p.seed() & 0xFFFFFF;
+		DustParticleOptions dust = new DustParticleOptions(rgb, 2.6F), small = new DustParticleOptions(rgb, 1.2F);
+		for (int i = 0; i < 70; i++) {
+			Vec3 d = new Vec3(r.nextGaussian(), r.nextGaussian() * 0.7 + 0.25, r.nextGaussian()).normalize().scale(0.2 + r.nextDouble() * 0.6);
+			level.addParticle(i % 2 == 0 ? dust : small, true, true, f.at.x, f.at.y, f.at.z, d.x, d.y, d.z);
+		}
+		for (int i = 0; i < 24; i++) {
+			Vec3 d = new Vec3(r.nextGaussian(), r.nextGaussian() * 0.5 + 0.4, r.nextGaussian()).normalize().scale(0.25 + r.nextDouble() * 0.35);
+			level.addParticle(i % 3 == 0 ? Dragons.VOID_STAR : ParticleTypes.END_ROD, true, true, f.at.x, f.at.y, f.at.z, d.x, d.y, d.z);
+		}
+		if (mc.player == null) return;
+		double dist = mc.player.position().distanceTo(f.at);
+		if (dist < 60 && !mc.options.hideLightningFlash().get()) CameraShake.flash(0.35F * (float) Mth.clamp(1.0 - dist / 70.0, 0.2, 1.0), rgb);
+		if (dist < 50) CameraShake.shake((float) Mth.clamp(1.0 - dist / 55.0, 0.15, 1.0) * 0.6F);
 	}
 
 	/**
@@ -121,6 +146,7 @@ public final class VoidFx {
 			RIFTS.clear();
 			STARS.clear();
 			NOVAS.clear();
+			SHATTERS.clear();
 			owner = petOwner = -1;
 			return;
 		}
@@ -158,6 +184,18 @@ public final class VoidFx {
 			for (int i = 0; i < 2; i++)
 				level.addParticle(Dragons.VOID_STAR, true, true, at.x + r.nextGaussian() * 0.15, at.y + r.nextGaussian() * 0.15, at.z + r.nextGaussian() * 0.15, 0, 0, 0);
 			level.addParticle(Dragons.VOID_PUFF, true, true, at.x, at.y, at.z, r.nextGaussian() * 0.02, r.nextGaussian() * 0.02, r.nextGaussian() * 0.02);
+		}
+		for (Iterator<Fx> it = SHATTERS.iterator(); it.hasNext(); ) {
+			Fx f = it.next();
+			if (++f.age > f.p.life()) {
+				it.remove();
+				continue;
+			}
+			// motes of its colour rising up its pillar of light
+			if (f.age < 30 && f.age % 2 == 0) {
+				DustParticleOptions dust = new DustParticleOptions(f.p.seed() & 0xFFFFFF, 1.8F);
+				level.addParticle(dust, true, true, f.at.x + r.nextGaussian() * 0.6, f.at.y + r.nextDouble() * 20, f.at.z + r.nextGaussian() * 0.6, 0, 0.3, 0);
+			}
 		}
 		for (Iterator<Fx> it = NOVAS.iterator(); it.hasNext(); ) {
 			Fx f = it.next();

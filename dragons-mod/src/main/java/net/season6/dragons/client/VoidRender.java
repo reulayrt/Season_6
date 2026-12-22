@@ -41,10 +41,13 @@ public final class VoidRender {
 
 	record Nova(Vec3 c, float r, float alpha) {}
 
+	/** A trial crystal bursting (1.19.0): where, the dragon's chest, its colour, how far along (0..1), ticks, seed. */
+	record Shatter(Vec3 c, Vec3 to, int rgb, float k, float age) {}
+
 	/** What to draw this frame (world positions). */
-	public record Frame(List<Hole> holes, List<Rift> rifts, List<Star> stars, List<Nova> novas) {
+	public record Frame(List<Hole> holes, List<Rift> rifts, List<Star> stars, List<Nova> novas, List<Shatter> shatters) {
 		public boolean empty() {
-			return holes.isEmpty() && rifts.isEmpty() && stars.isEmpty() && novas.isEmpty();
+			return holes.isEmpty() && rifts.isEmpty() && stars.isEmpty() && novas.isEmpty() && shatters.isEmpty();
 		}
 	}
 
@@ -81,7 +84,10 @@ public final class VoidRender {
 			float ease = 1.0F - (1.0F - k) * (1.0F - k) * (1.0F - k);
 			novas.add(new Nova(f.at, f.p.size() * (0.08F + 0.92F * ease), (1.0F - k) * (1.0F - k)));
 		}
-		return new Frame(holes, rifts, stars, novas);
+		List<Shatter> shatters = new ArrayList<>();
+		for (VoidFx.Fx f : VoidFx.SHATTERS)
+			shatters.add(new Shatter(f.at, f.at.add(f.p.size(), f.p.reach(), f.p.pull()), f.p.seed() & 0xFFFFFF, f.k(partial), f.age + partial));
+		return new Frame(holes, rifts, stars, novas, shatters);
 	}
 
 	/** Everything in {@code frame}, relative to an entity at {@code base}. */
@@ -91,8 +97,9 @@ public final class VoidRender {
 		org.joml.Vector3f r = camera.orientation.transform(new org.joml.Vector3f(1.0F, 0.0F, 0.0F));
 		org.joml.Vector3f u = camera.orientation.transform(new org.joml.Vector3f(0.0F, 1.0F, 0.0F));
 		Vec3 right = new Vec3(r.x(), r.y(), r.z()), up = new Vec3(u.x(), u.y(), u.z());
-		if (!frame.holes.isEmpty() || !frame.stars.isEmpty() || !frame.novas.isEmpty()) {
+		if (!frame.holes.isEmpty() || !frame.stars.isEmpty() || !frame.novas.isEmpty() || !frame.shatters.isEmpty()) {
 			collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(FX), (p, vc) -> {
+				for (Shatter sh : frame.shatters) shatter(vc, p, sh, base, cam, right, up);
 				for (Nova n : frame.novas) nova(vc, p, n, base, cam, right, up);
 				for (Hole h : frame.holes) hole(vc, p, h, base, cam, right, up);
 				for (Star s : frame.stars) star(vc, p, s, base, cam, right, up);
@@ -178,6 +185,69 @@ public final class VoidRender {
 		billboard(vc, p, c, right, up, n.r, 0.0F, argb(0.55F * n.alpha * inside, 0x0A0414), CORE_U, CORE_V);
 		Vec3 front = c.add(cam.subtract(c).normalize().scale(Math.min(0.3, dist * 0.2)));
 		billboard(vc, p, front, right, up, n.r * 1.15F, 0.0F, argb(0.85F * n.alpha, 0xC9A2FF), RING_U, RING_V);
+	}
+
+	/**
+	 * A crystal bursting: a pillar of its colour shooting 120 blocks into the sky (white at its heart), a ring rolling
+	 * out from it, a flash, and for the first 0.8 s a jagged arc of light leaping from it into the dragon.
+	 */
+	private static void shatter(VertexConsumer vc, PoseStack.Pose p, Shatter s, Vec3 base, Vec3 cam, Vec3 right, Vec3 up) {
+		Vec3 c = s.c.subtract(base);
+		float k = s.k, fade = (1.0F - k) * (1.0F - k);
+		float rise = Mth.clamp(s.age / 5.0F, 0.0F, 1.0F);
+		// the pillar of light
+		Vec3 bottom = c.add(0, -3.0, 0), top = c.add(0, 3.0 + 117.0 * rise, 0);
+		float w = 2.6F * (1.0F - 0.55F * k);
+		strip(vc, p, bottom, top, w, cam, argb(0.8F * fade, s.rgb));
+		strip(vc, p, bottom, top, w * 0.3F, cam, argb(0.9F * fade, 0xFFFFFF));
+		// the ring, flat, rolling out
+		float e = 1.0F - (1.0F - Math.min(1.0F, k * 1.6F)) * (1.0F - Math.min(1.0F, k * 1.6F));
+		float h = 1.5F + 20.0F * e, ra = 0.9F * Math.max(0.0F, 1.0F - k * 1.6F);
+		if (ra > 0.01F) quad(vc, p, c.add(-h, 0, -h), c.add(h, 0, -h), c.add(h, 0, h), c.add(-h, 0, h), argb(ra, s.rgb), RING_U, RING_V, RING_U + 0.5F, RING_V + 0.5F);
+		// the flash
+		float fl = Math.max(0.0F, 1.0F - s.age / 8.0F);
+		if (fl > 0.0F) {
+			float near = (float) Mth.clamp((cam.distanceTo(c) - 2.0) / 4.0, 0.0, 1.0);
+			billboard(vc, p, c, right, up, 7.0F * (0.5F + 0.5F * fl), 0.0F, argb(0.9F * fl * near, s.rgb), GLOW_U, GLOW_V);
+			billboard(vc, p, c, right, up, 2.5F, 0.0F, argb(fl * near, 0xFFFFFF), GLOW_U, GLOW_V);
+		}
+		// the arc into the dragon, re-forked every 2 ticks, flickering
+		int step = (int) s.age / 2;
+		if (s.age < 16 && (s.age < 6 || step % 3 != 2)) {
+			Vec3 to = s.to.subtract(base), d = to.subtract(c);
+			double len = d.length();
+			if (len > 1.0) {
+				Vec3 dir = d.scale(1.0 / len);
+				Vec3 a1 = dir.cross(new Vec3(0, 1, 0));
+				if (a1.lengthSqr() < 1.0E-4) a1 = new Vec3(1, 0, 0);
+				a1 = a1.normalize();
+				Vec3 a2 = dir.cross(a1).normalize();
+				net.minecraft.util.RandomSource r = net.minecraft.util.RandomSource.create(s.rgb * 31L + step * 7919L);
+				int n = Math.max(6, Math.min(18, (int) (len / 2.5)));
+				double amp = 0.7 + len * 0.035;
+				float aa = s.age < 6 ? 1.0F : 0.7F;
+				Vec3 prev = c;
+				for (int i = 1; i <= n; i++) {
+					double t = i / (double) n, env = Math.sin(Math.PI * t);
+					Vec3 pt = i == n ? to : c.add(d.scale(t)).add(a1.scale(r.nextGaussian() * amp * env)).add(a2.scale(r.nextGaussian() * amp * env));
+					strip(vc, p, prev, pt, 0.9F, cam, argb(0.75F * aa, s.rgb));
+					strip(vc, p, prev, pt, 0.28F, cam, argb(0.95F * aa, 0xFFFFFF));
+					prev = pt;
+				}
+			}
+		}
+	}
+
+	/** A camera-facing strip from a to b, {@code width} wide: the glow's middle column across it (bright line, soft edges). */
+	private static void strip(VertexConsumer vc, PoseStack.Pose p, Vec3 a, Vec3 b, float width, Vec3 cam, int argb) {
+		if (argb >>> 24 == 0) return;
+		Vec3 dir = b.subtract(a);
+		double l = dir.length();
+		if (l < 1.0E-3) return;
+		dir = dir.scale(1.0 / l);
+		Vec3 sa = side(a, dir, cam, width * 0.5), sb = side(b, dir, cam, width * 0.5);
+		float uc = GLOW_U + 0.25F;
+		quad(vc, p, a.subtract(sa), b.subtract(sb), b.add(sb), a.add(sa), argb, uc, GLOW_V, uc + 0.001F, GLOW_V + 0.5F);
 	}
 
 	private static void rift(VertexConsumer vc, PoseStack.Pose p, Rift f, Vec3 base, Vec3 cam) {

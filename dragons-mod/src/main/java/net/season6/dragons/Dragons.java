@@ -86,6 +86,7 @@ public class Dragons implements ModInitializer {
 	public static EntityType<Vorgrath> VORGRATH;
 	public static EntityType<Mythrax> MYTHRAX;
 	public static EntityType<Ender> ENDER;
+	public static EntityType<net.season6.dragons.boss.VoidCrystal> VOID_CRYSTAL;
 
 	/**
 	 * Vorgrath's fire. {@code dragon_fire} is in {@code #minecraft:is_fire}; Fire Resistance halves it ({@code arena.ArenaFire}).
@@ -201,6 +202,11 @@ public class Dragons implements ModInitializer {
 		DragonKind.ENDER.type = ENDER;
 		registerSpawnEgg(DragonKind.ENDER, ENDER);
 
+		ResourceKey<EntityType<?>> crystalKey = ResourceKey.create(Registries.ENTITY_TYPE, id("void_crystal"));
+		VOID_CRYSTAL = Registry.register(BuiltInRegistries.ENTITY_TYPE, crystalKey,
+				EntityType.Builder.<net.season6.dragons.boss.VoidCrystal>of(net.season6.dragons.boss.VoidCrystal::new, MobCategory.MISC)
+						.sized(2.0F, 2.0F).fireImmune().noSummon().clientTrackingRange(16).updateInterval(Integer.MAX_VALUE).build(crystalKey));
+
 		GLACIUS_ROAR = sound("entity.glacius.roar");
 		GLACIUS_ROAR_DEEP = sound("entity.glacius.roar_deep");
 		GLACIUS_ROAR_ICE = sound("entity.glacius.roar_ice");
@@ -300,6 +306,8 @@ public class Dragons implements ModInitializer {
 				!(entity instanceof Player p && PlayerState.isDowned(p)) || src.is(DamageTypes.GENERIC_KILL));
 		AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) -> PlayerState.isDowned(player) ? InteractionResult.FAIL : InteractionResult.PASS);
 		UseItemCallback.EVENT.register((player, level, hand) -> PlayerState.isDowned(player) ? InteractionResult.FAIL : InteractionResult.PASS);
+		// out on an Ascendant trial course: no pearls, chorus fruit, rockets or wind charges
+		UseItemCallback.EVENT.register((player, level, hand) -> net.season6.dragons.boss.EnderTrials.blocksItem(player, player.getItemInHand(hand)) ? InteractionResult.FAIL : InteractionResult.PASS);
 		// no buckets in an arena (survival): no water on her fire, no scooping the cracks' lava, no lava walls
 		UseItemCallback.EVENT.register((player, level, hand) -> !player.isCreative() && !player.isSpectator() && DragonKind.isArena(level)
 				&& player.getItemInHand(hand).getItem() instanceof BucketItem ? InteractionResult.FAIL : InteractionResult.PASS);
