@@ -36,6 +36,7 @@ public class LairStructure extends Structure {
 		ChunkPos chunk = ctx.chunkPos();
 		int cx = chunk.getMiddleBlockX(), cz = chunk.getMiddleBlockZ();
 		if (!LairZones.allowed(dragon, ctx.seed(), cx, cz)) return Optional.empty(); // its own direction, far out
+		if (!LairSite.isSite(dragon, ctx, (x, z) -> baseY(ctx, x, z))) return Optional.empty(); // one lair per world (1.20.0)
 		return switch (dragon) {
 			case GLACIUS -> surface(ctx, cx, cz).map(y -> {
 				long seed = ctx.random().nextLong();
@@ -50,6 +51,16 @@ public class LairStructure extends Structure {
 				return new GenerationStub(new BlockPos(cx, y, cz), b -> b.addPiece(new StormLairPiece(cx, y, cz, seed)));
 			});
 			case ENDER -> Optional.empty(); // no lair: its gate stands in the End (world.EnderGate)
+		};
+	}
+
+	/** The lair's base y at a candidate spot, by the same terrain check its own chunk uses. */
+	private Optional<Integer> baseY(GenerationContext ctx, int x, int z) {
+		return switch (dragon) {
+			case GLACIUS -> surface(ctx, x, z);
+			case VORGRATH -> netherFloor(ctx, x, z);
+			case MYTHRAX -> ocean(ctx, x, z);
+			case ENDER -> Optional.empty();
 		};
 	}
 

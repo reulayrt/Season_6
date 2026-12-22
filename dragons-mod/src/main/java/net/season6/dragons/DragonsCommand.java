@@ -231,7 +231,7 @@ final class DragonsCommand {
 	}
 
 	/** Raises the Ender Dragon Ascendant's gate on the End's main island now (as if the vanilla dragon had died). */
-	/** Each elemental dragon's lair direction and start distance in this world (world.LairZones). */
+	/** Each elemental dragon's lair direction, start distance (world.LairZones) and its one lair (world.LairSite). */
 	private static int lairs(CommandContext<CommandSourceStack> ctx) {
 		long seed = ctx.getSource().getServer().overworld().getSeed();
 		for (DragonKind k : new DragonKind[] { DragonKind.GLACIUS, DragonKind.VORGRATH, DragonKind.MYTHRAX }) {
@@ -243,6 +243,10 @@ final class DragonsCommand {
 			int x = (int) Math.round(Math.cos(a) * (k == DragonKind.VORGRATH ? d / 8 : d)), z = (int) Math.round(Math.sin(a) * (k == DragonKind.VORGRATH ? d / 8 : d));
 			ctx.getSource().sendSuccess(() -> Component.literal(k.id + ": " + net.season6.dragons.world.LairZones.compass(a) + " (" + deg + "°, ±45°), from " + where
 					+ ", wedge starts around " + x + ", " + z), false);
+			// the one lair of this world (1.20.0): found the way maps find it
+			net.minecraft.server.level.ServerLevel lv = ctx.getSource().getServer().getLevel(k == DragonKind.VORGRATH ? net.minecraft.world.level.Level.NETHER : net.minecraft.world.level.Level.OVERWORLD);
+			net.minecraft.core.BlockPos lair = lv == null ? null : lv.findNearestMapStructure(net.season6.dragons.world.LairMaps.mapTag(k), new net.minecraft.core.BlockPos(x, 64, z), 100, false);
+			ctx.getSource().sendSuccess(() -> Component.literal("  " + k.id + " lair: " + (lair == null ? "none found" : lair.getX() + ", " + lair.getZ() + (k == DragonKind.VORGRATH ? " (Nether)" : ""))), false);
 		}
 		return 1;
 	}

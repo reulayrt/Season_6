@@ -33,7 +33,7 @@ public final class LairMaps {
 
 	/** The map, or empty if no lair can be found from here (e.g. a piglin bartering in the Overworld). */
 	public static ItemStack create(ServerLevel level, DragonKind kind, BlockPos from) {
-		BlockPos pos = level.findNearestMapStructure(mapTag(kind), from, SEARCH_RADIUS, true);
+		BlockPos pos = level.findNearestMapStructure(mapTag(kind), from, SEARCH_RADIUS, false);
 		if (pos == null) return ItemStack.EMPTY;
 		ItemStack map = MapItem.create(level, pos.getX(), pos.getZ(), (byte) 2, true, true);
 		MapItem.renderBiomePreviewMap(level, map);
