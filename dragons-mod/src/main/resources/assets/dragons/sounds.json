@@ -936,33 +936,19 @@
     "subtitle": "subtitles.dragons.mythrax.thunder",
     "sounds": [
       {
-        "name": "minecraft:ambient/weather/thunder1",
-        "pitch": 0.9,
+        "name": "dragons:entity/mythrax/thunder1",
         "attenuation_distance": 96
       },
       {
-        "name": "minecraft:ambient/weather/thunder2",
-        "pitch": 0.9,
+        "name": "dragons:entity/mythrax/thunder2",
         "attenuation_distance": 96
       },
       {
-        "name": "minecraft:ambient/weather/thunder3",
-        "pitch": 0.9,
+        "name": "dragons:entity/mythrax/thunder3",
         "attenuation_distance": 96
       },
       {
-        "name": "minecraft:ambient/weather/thunder1",
-        "pitch": 0.75,
-        "attenuation_distance": 96
-      },
-      {
-        "name": "minecraft:ambient/weather/thunder2",
-        "pitch": 0.75,
-        "attenuation_distance": 96
-      },
-      {
-        "name": "minecraft:ambient/weather/thunder3",
-        "pitch": 0.75,
+        "name": "dragons:entity/mythrax/thunder4",
         "attenuation_distance": 96
       }
     ]

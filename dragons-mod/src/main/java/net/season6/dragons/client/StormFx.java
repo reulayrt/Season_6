@@ -155,7 +155,7 @@ public final class StormFx {
 
 	private static void thunder(Vec3 at, double dist, RandomSource r) {
 		float vol = (float) Mth.clamp(14.0 - dist * 0.04, 6.0, 14.0);
-		THUNDER.add(new Thunder(at, clock + (int) (dist / SOUND_SPEED), vol, 0.75F + r.nextFloat() * 0.3F));
+		THUNDER.add(new Thunder(at, clock + (int) (dist / SOUND_SPEED), vol, 0.9F + r.nextFloat() * 0.2F)); // short bursts since 1.21.0 (was 0.75-1.05 on vanilla rolls)
 	}
 
 	private static void flash(ClientLevel level, int ticks) {

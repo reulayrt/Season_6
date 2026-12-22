@@ -1,4 +1,6 @@
-// Mythrax's lightning sounds (dragons 1.11.0; 1.10.0 synthesized them from buzzing tones, which sounded like a robotic laser).
+// Mythrax's lightning sounds (dragons 1.11.0; 1.10.0 synthesized them from buzzing tones, which sounded like a robotic laser),
+// and since 1.21.0 his thunder (short bursts) and his voice (roar, roar_deep, growl, hurt, death: built round the cry of
+// his charge, a snarl played backwards; make_roars.js built his voice up to 1.20.0 and still builds his hatchling's).
 // Run from the repo root:
 //   node dragons-mod/tools/make_zaps.js [--preview <dir>]
 // Writes mono 48 kHz Vorbis files into assets/dragons/sounds/entity/mythrax/ through Phonon's ffmpeg (phonon/tools/ffmpeg.exe,
@@ -25,6 +27,8 @@ const SR = 48000, TAU = Math.PI * 2;
 const pi = process.argv.indexOf('--preview'), PREVIEW = pi > 0 ? process.argv[pi + 1] : null; // also keep the WAVs there
 const oi = process.argv.indexOf('--only'), ONLY = oi > 0 ? process.argv[oi + 1].split(',') : null; // build only these (names starting with one of them)
 if (PREVIEW) fs.mkdirSync(PREVIEW, { recursive: true });
+/** Whether a group of sounds named `name`... is wanted under --only (expensive groups are skipped, not just their writes). */
+const want = (name) => !ONLY || ONLY.some((o) => o.startsWith(name) || name.startsWith(o));
 
 let rnd = audio.rng(1);
 const reseed = (s) => { rnd = audio.rng(s); };
@@ -236,6 +240,31 @@ function finish(name, x, { loop = false, n = x.length, fade = 0, warm = 0, drive
 	console.log(`${name.padEnd(10)} ${(end / SR).toFixed(2)} s, rms ${rms.toFixed(1)} dB, ${(fs.statSync(ogg).size / 1024).toFixed(0)} KB`);
 }
 
+let rooms = 0;
+/**
+ * Puts a dry sound into one of audio.js's rooms (convolution with its impulse response, `wet` of it), plus echoes
+ * ([ms, gain, low-pass Hz]), `tail` seconds longer. The same chain make_roars.js uses after its mix.
+ */
+function room(x, kind, wet, echoes = [], tail = 2.5) {
+	let peak = 0;
+	for (const v of x) peak = Math.max(peak, Math.abs(v));
+	const k = 0.5 / (peak || 1), dry = new Float32Array(x.length);
+	for (let i = 0; i < x.length; i++) dry[i] = x[i] * k;
+	const inp = path.join(TMP, `room${rooms++}.wav`), out = inp.replace('.wav', '_out.wav'), irf = path.join(TMP, `ir_${kind}.wav`);
+	audio.write(inp, SR, dry);
+	if (!fs.existsSync(irf)) audio.ir(irf, kind);
+	const total = (x.length / SR + tail).toFixed(3), chains = [];
+	chains.push(`[0:a]apad=pad_dur=${tail + 1},asplit=2[d][w]`, `[1:a]aresample=48000[ir]`, `[w][ir]afir=gtype=none[wt]`);
+	const mix = `[d][wt]amix=inputs=2:weights='1 ${wet}':normalize=0`, end = `asetpts=N/SR/TB,atrim=0:${total},aformat=channel_layouts=mono[o]`;
+	if (echoes.length) {
+		chains.push(`${mix},asplit=${echoes.length + 1}[e0]${echoes.map((_, j) => `[e${j + 1}]`).join('')}`);
+		echoes.forEach(([ms, g, lp], j) => chains.push(`[e${j + 1}]adelay=${ms},lowpass=f=${lp},volume=${g}[x${j + 1}]`));
+		chains.push(`[e0]${echoes.map((_, j) => `[x${j + 1}]`).join('')}amix=inputs=${echoes.length + 1}:normalize=0:duration=first,${end}`);
+	} else chains.push(`${mix},${end}`);
+	ff(['-i', inp, '-i', irf, '-filter_complex', chains.join(';'), '-map', '[o]', '-c:a', 'pcm_f32le', '-ar', '48000', out]);
+	return audio.read(out).s;
+}
+
 const buf = (seconds) => new Float32Array(Math.round(seconds * SR));
 const decayEnv = (rate, attack = 0.003) => (t, l) => Math.min(1, l / attack) * Math.exp(-l * rate);
 
@@ -418,6 +447,120 @@ const ROLLS = [['thunder3', 11.30, 16.00], ['thunder3', 24.00, 27.00], ['thunder
 		put(x, sweep(4.0, (t) => 6500 - 1500 * t / 4, 0.7), 0, 0.45, decayEnv(1.1, 0.002));
 		put(x, SIZZLE(2.0, 6.0, 1.5, 1300), 0.03, 0.4, decayEnv(1.2, 0.02));
 		finish('riff_crash', x, { drive: 3, rms: -12 });
+	}
+
+	// --- thunder (1.21.0; Logan: the thunder should sound like bursts, not a long resonating roll, so the dragon comes
+	// through): `entity.mythrax.thunder`, the storm at sea and his strikes. Up to 1.20.0 it was vanilla's thunder, 5-8 s
+	// rolls pitched down, one every few seconds, so they ran together into a constant rumble. Now a crack and a punchy
+	// thunderclap that dies away in about two seconds (four: close, close with a second branch, nearer the horizon, a far
+	// double burst)
+	for (const [k, sd, bm, crackG, bright, decay, lp, second] of [
+		[1, 111, 0, 0.6, 9000, 2.0, 420, 0], [2, 112, 1, 0.55, 9000, 2.2, 420, 0.18],
+		[3, 113, 2, 0.35, 5000, 1.8, 360, 0], [4, 114, 0, 0.22, 2600, 1.6, 300, 0.4]]) {
+		if (!want('thunder')) break;
+		reseed(sd);
+		const L = 2.4, x = buf(L);
+		const burst = (l, until = 1.7) => Math.min(1, l / 0.006) * Math.exp(-l * decay) * (l > until ? Math.max(0, (until + 0.5 - l) / 0.5) : 1);
+		put(x, crack(1.2, { rate0: 4000, tau: 0.12, decay: 3.5, trickle: 40, tear: 0.9, bright }), 0, crackG);
+		put(x, BOOM(...BOOMS[bm], 0.9, lp), 0.008, 1.1, (t, l) => burst(l));
+		if (second) {
+			put(x, crack(0.6, { first: 0.8, rate0: 2500, tau: 0.06, decay: 7, tear: 0.7, bright }), second, crackG * 0.7);
+			put(x, BOOM(...BOOMS[(bm + 2) % 3], 0.95, lp), second, 0.8, (t, l) => burst(l, 1.2));
+		}
+		finish('thunder' + k, x, { drive: 2.5, rms: -13 });
+	}
+
+	// --- his voice (1.21.0; Logan: the pitched cry he makes on his strafing runs (`charge` at pitch 1.2: a snarl played
+	// backwards, an in-breath that swells up and cuts off, a whoosh rising with it, sparks gathering) fits him best: the
+	// whole dragon should sound like that, and the deep sound under his roars should follow it). Up to 1.20.0 his voice was
+	// a slowed roar with a bellow and thunder under it, ~90% of its energy under 1.5 kHz; the cry has ~60% above it.
+	// Every roar: a backwards snarl swelling to the break (BREAK s in), then the forward scream, a slowed eagle screech
+	// riding it, a little crack on the break. roar_deep (played with every roar) is his storm answering on the same
+	// timing: the charge's rising whoosh and sparks up to the break, then a crackling discharge and a short thunderclap.
+	const BREAK = 0.8;
+	const GRIZZLY = { roarA: [9.10, 14.20], roarA1: [9.10, 12.15], roarB: [25.55, 31.92], roarB1: [25.55, 28.26], roarC: [47.70, 50.42],
+		snarlA: [10.48, 11.20], snarlB: [25.70, 26.55], snarlC: [49.84, 50.42] };
+	const LION = { lion1: [0.44, 2.20], lion2: [4.88, 6.46], lionBark: [4.88, 5.62], lionBark2: [0.44, 1.20] };
+	const GROWLS = { growl1: [42.70, 44.62], growl2: [44.55, 46.80], growl3: [66.40, 68.95], growl4: [69.35, 72.30] };
+	const SCREECHES = { screech1: [4.36, 4.90], screech2: [5.10, 5.62], screech3: [25.40, 25.94], screech4: [26.08, 26.62] };
+	const cut = (name, o) => {
+		const [src, r] = name in GRIZZLY ? ['grizzly', GRIZZLY] : name in LION ? ['lion', LION] : name in GROWLS ? ['growls', GROWLS] : ['eagle', SCREECHES];
+		return clip(src, r[name][0], r[name][1], o);
+	};
+	const VOICE = { hp: 160, lp: 7500 };
+	const SCREECH = { hp: 500, lp: 7000 };
+	const ECHOES = [[380, 0.28, 2600], [820, 0.18, 1700], [1350, 0.1, 1200]];
+	/** A backwards cut ending exactly at `at` s (cut off sharp there, like the charge), faded in over its first `fade` s. */
+	const swell = (x, s, at, gain, fade = 0.25) => {
+		const start = at - s.length / SR;
+		put(x, s, start, gain, (t) => Math.min(1, Math.max(0, t - Math.max(0, start)) / fade) * (t > at ? Math.max(0, (at + 0.03 - t) / 0.03) : 1));
+	};
+	/** A forward cut from `at`, held `hold` s, then faded out over `rel` s. */
+	const voice = (x, s, at, gain, hold, rel) => put(x, s, at, gain, (t, l) => Math.min(1, l / 0.01) * (l > hold ? Math.max(0, (hold + rel - l) / rel) : 1));
+
+	// roar1-4: [the backwards cry, the scream, its rate, the screech]
+	for (const [k, sd, cry, scream, rate, screech] of [
+		[1, 121, 'snarlA', 'roarA1', 1.02, 'screech1'], [2, 122, 'snarlB', 'roarB1', 1.0, 'screech3'],
+		[3, 123, 'lionBark', 'lion1', 0.98, 'screech4'], [4, 124, 'snarlC', 'roarC', 1.04, 'screech2']]) {
+		if (!want('roar')) break;
+		reseed(sd);
+		const x = buf(BREAK + 2.1);
+		swell(x, cut(cry, { ...VOICE, rate: 1.0, reverse: true }), BREAK, 0.75, 0.2);
+		swell(x, cut(scream, { ...VOICE, rate: 1.05, reverse: true }), BREAK, 0.35, 0.5); // the scream's own swell, under the cry
+		voice(x, cut(scream, { ...VOICE, hp: 200, rate }), BREAK - 0.02, 0.85, 1.4, 0.55);
+		voice(x, cut(screech, { ...SCREECH, rate: 0.62 }), BREAK + 0.05, 0.4, 0.7, 0.2);
+		put(x, crack(0.35, { first: 0.8, rate0: 1500, tau: 0.04, decay: 12, tear: 0.6 }), BREAK, 0.22);
+		finish('roar' + k, room(x, 'tempest', 0.45, ECHOES, 2.2), { drive: 1.3, rms: -14 });
+	}
+	// roar_deep1-2: his storm answering the roar
+	for (const [k, sd, bm, sz] of [[1, 131, 0, 2.0], [2, 132, 1, 5.0]]) {
+		if (!want('roar_deep')) break;
+		reseed(sd);
+		const L = BREAK + 2.2, x = buf(L);
+		const up = (p) => (t) => (t < BREAK ? Math.pow(t / BREAK, p) : Math.exp(-(t - BREAK) * 2.4));
+		put(x, sweep(L, (t) => (t < BREAK ? 350 + 2700 * Math.pow(t / BREAK, 2) : 1100 + 1950 * Math.exp(-(t - BREAK) * 2.5)), 1.4), 0, 0.4, up(2));
+		put(x, SIZZLE(sz, sz + 3.2, 1.5, 1400), 0, 0.6, (t) => (t < BREAK ? Math.pow(t / BREAK, 2) : Math.exp(-(t - BREAK) * 1.6)));
+		put(x, snaps(L, (t) => (t < BREAK ? 4 + 40 * Math.pow(t / BREAK, 2) : 6 + 30 * Math.exp(-(t - BREAK) * 2)), 1), 0, 0.15);
+		put(x, crack(1.0, { rate0: 3500, tau: 0.1, decay: 4, trickle: 30, tear: 0.8 }), BREAK, 0.5);
+		put(x, BOOM(...BOOMS[bm], 0.95, 400), BREAK, 0.55, decayEnv(2.6, 0.005));
+		put(x, jet(L - BREAK, 1100, 0.6, 6), BREAK, 0.25, decayEnv(1.8, 0.01));
+		finish('roar_deep' + k, room(x, 'tempest', 0.35, ECHOES.slice(0, 2), 1.8), { drive: 1.6, rms: -15 });
+	}
+	// growl1-4 (his idle voice and the tells before a bite, a claw, a tail swing): a short backwards snarl into a growl
+	for (const [k, sd, cry, growl, sz] of [[1, 141, 'snarlA', 'growl1', 3.0], [2, 142, 'snarlB', 'growl2', 6.0], [3, 143, 'snarlC', 'growl3', 9.0], [4, 144, 'lionBark2', 'growl4', 4.5]]) {
+		if (!want('growl')) break;
+		reseed(sd);
+		const at = 0.45, x = buf(1.6);
+		swell(x, cut(cry, { ...VOICE, rate: 1.05, reverse: true }), at, 0.7, 0.15);
+		voice(x, cut(growl, { ...VOICE, hp: 180, rate: 1.05 }), at - 0.03, 0.6, 0.75, 0.3);
+		put(x, SIZZLE(sz, sz + 1.6, 1.6, 1500), 0, 0.22, (t) => (t < at ? Math.pow(t / at, 2) : Math.exp(-(t - at) * 3)));
+		finish('growl' + k, room(x, 'tempest', 0.35, ECHOES.slice(0, 1), 1.2), { drive: 1.4, rms: -15 });
+	}
+	// hurt1-4: a yelp: a flick of the backwards snarl, then a sharp snarl, a spark (short, little room: at most one every 4-6 s)
+	for (const [k, sd, a, b] of [[1, 151, 'snarlA', 'snarlB'], [2, 152, 'snarlB', 'snarlC'], [3, 153, 'snarlC', 'snarlA'], [4, 154, 'lionBark2', 'lionBark']]) {
+		if (!want('hurt')) break;
+		reseed(sd);
+		const at = 0.22, x = buf(1.0);
+		swell(x, cut(a, { ...VOICE, rate: 1.12, reverse: true }), at, 0.6, 0.12);
+		voice(x, cut(b, { ...VOICE, hp: 200, rate: 1.08 }), at - 0.02, 0.85, 0.42, 0.2);
+		put(x, crack(0.25, { first: 0.7, rate0: 1200, tau: 0.03, decay: 16, tear: 0.6 }), at, 0.15);
+		finish('hurt' + k, room(x, 'tempest', 0.25, ECHOES.slice(0, 1), 0.7), { drive: 1.5, rms: -14 });
+	}
+	// death: the longest cry, swelling for 2.6 s, breaking into a last scream that fails into a falling screech, the storm
+	// discharging out of him and fizzling away
+	if (want('death')) {
+		reseed(161);
+		const B = 2.6, L = B + 4.6, x = buf(L);
+		swell(x, cut('roarB', { ...VOICE, rate: 0.95, reverse: true }), B, 0.75, 0.8);
+		put(x, sweep(B, (t) => 350 + 2700 * Math.pow(t / B, 2), 1.4), 0, 0.25, (t) => Math.pow(t / B, 2));
+		voice(x, cut('roarA', { ...VOICE, hp: 200, rate: 0.95 }), B - 0.02, 0.8, 2.6, 1.6);
+		voice(x, cut('screech1', { ...SCREECH, rate: 0.48 }), B + 0.4, 0.4, 0.8, 0.4);
+		voice(x, cut('screech3', { ...SCREECH, rate: 0.4 }), B + 1.4, 0.3, 0.9, 0.6);
+		put(x, crack(1.2, { rate0: 3500, tau: 0.14, decay: 3.5, trickle: 40, tear: 0.8 }), B, 0.45);
+		put(x, BOOM(...BOOMS[1], 0.9, 400), B, 0.6, decayEnv(1.6, 0.005));
+		put(x, sweep(L - B, (t) => 3000 * Math.exp(-t * 0.9) + 250, 1.2), B, 0.3, decayEnv(0.7, 0.02));
+		put(x, SIZZLE(2.0, 7.0, 1.4, 1300), B, 0.4, decayEnv(0.6, 0.02));
+		finish('death', room(x, 'tempest', 0.6, ECHOES, 3.2), { drive: 1.3, rms: -14 });
 	}
 
 	fs.rmSync(TMP, { recursive: true, force: true });
