@@ -105,7 +105,7 @@ final class DragonsCommand {
 		ServerPlayer p = ctx.getSource().getPlayerOrException();
 		EggData d = EggData.fresh(k, null, p.getRandom());
 		p.getInventory().placeItemBackInInventory(PetEggItem.stack(d));
-		ctx.getSource().sendSuccess(() -> Component.literal("Gave a " + k.eggId + " (" + Genes.grade(d.genes().overall()) + ")"), true);
+		ctx.getSource().sendSuccess(() -> Component.literal("Gave ").append(PetEggItem.stack(d).getHoverName()).append(" (" + Genes.grade(d.genes().overall()) + ")"), true);
 		return 1;
 	}
 
@@ -117,7 +117,7 @@ final class DragonsCommand {
 		Vec3 at = p.position().add(p.getLookAngle().multiply(1, 0, 1).normalize().scale(3));
 		DragonPet pet = DragonPet.hatch(p.level(), BlockPos.containing(at.x, p.getY(), at.z), EggData.fresh(k, null, p.getRandom()), p.getUUID());
 		if (pet == null) return 0;
-		ctx.getSource().sendSuccess(() -> Component.literal("Hatched a " + k.id + " (" + Genes.grade(pet.genes().overall()) + ")"), true);
+		ctx.getSource().sendSuccess(() -> Component.literal("Hatched a ").append(pet.getDisplayName()).append(" (" + Genes.grade(pet.genes().overall()) + ")"), true);
 		return 1;
 	}
 
@@ -139,7 +139,7 @@ final class DragonsCommand {
 		DragonPet pet = nearestPet(ctx.getSource().getPlayerOrException());
 		if (pet == null) return 0;
 		pet.addXp(IntegerArgumentType.getInteger(ctx, "amount"));
-		ctx.getSource().sendSuccess(() -> Component.literal(pet.kind.id + " now level " + pet.petLevel() + " (" + pet.xp() + " xp)"), true);
+		ctx.getSource().sendSuccess(() -> Component.empty().append(pet.getDisplayName()).append(" now level " + pet.petLevel() + " (" + pet.xp() + " xp)"), true);
 		return 1;
 	}
 
