@@ -109,7 +109,8 @@ public class Dragons implements ModInitializer {
 			MYTHRAX_BLAST, MYTHRAX_ZAP, MYTHRAX_STRIKE, MYTHRAX_THUNDER, MYTHRAX_IMPACT, MYTHRAX_WINGS, MYTHRAX_STEP, MYTHRAX_BITE, MYTHRAX_DASH,
 			MYTHRAX_BLINK, MYTHRAX_HUM, MYTHRAX_ORB, MYTHRAX_MELT, MYTHRAX_RIFF_KICK, MYTHRAX_RIFF_SNARE, MYTHRAX_RIFF_CRASH;
 	public static SoundEvent ENDER_ROAR, ENDER_ROAR_DEEP, ENDER_GROWL, ENDER_HURT, ENDER_DEATH, ENDER_WINGS, ENDER_STEP, ENDER_BITE, ENDER_IMPACT,
-			ENDER_CHARGE, ENDER_BLAST, ENDER_BREATH, ENDER_RIFT, ENDER_SINGULARITY, ENDER_HUM, ENDER_COLLAPSE, ENDER_STAR, ENDER_CHIME, ENDER_TEAR;
+			ENDER_CHARGE, ENDER_BLAST, ENDER_BREATH, ENDER_RIFT, ENDER_SINGULARITY, ENDER_HUM, ENDER_COLLAPSE, ENDER_STAR, ENDER_CHIME, ENDER_TEAR,
+			ENDER_DRONE, ENDER_SWELL, ENDER_PORTAL_OPEN, ENDER_PORTAL_ZOOM, ENDER_PORTAL_CLOSE, ENDER_GUST_WARN, ENDER_GUST, ENDER_SKY_TEAR;
 
 	/**
 	 * Frost effects (client particles in {@code client.FrostParticles}): breath / burst puffs, ice splinters, sparkles,
@@ -285,6 +286,14 @@ public class Dragons implements ModInitializer {
 		ENDER_STAR = sound("entity.ender.star");
 		ENDER_CHIME = sound("entity.ender.chime");
 		ENDER_TEAR = sound("entity.ender.tear");
+		ENDER_DRONE = sound("entity.ender.drone");
+		ENDER_SWELL = sound("entity.ender.swell");
+		ENDER_PORTAL_OPEN = sound("entity.ender.portal_open");
+		ENDER_PORTAL_ZOOM = sound("entity.ender.portal_zoom");
+		ENDER_PORTAL_CLOSE = sound("entity.ender.portal_close");
+		ENDER_GUST_WARN = sound("entity.ender.gust_warn");
+		ENDER_GUST = sound("entity.ender.gust");
+		ENDER_SKY_TEAR = sound("entity.ender.sky_tear");
 
 		// dragon pets: hatchlings, eggs, the skill tree; the boss eggs are their legendary eggs
 		Pets.init();

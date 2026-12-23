@@ -463,8 +463,8 @@ public class Fight {
 
 	static void title(ServerPlayer p, Component title, Component sub, int in, int stay, int out) {
 		p.connection.send(new ClientboundSetTitlesAnimationPacket(in, stay, out));
-		p.connection.send(new ClientboundSetSubtitleTextPacket(sub));
-		p.connection.send(new ClientboundSetTitleTextPacket(title));
+		p.connection.send(new ClientboundSetSubtitleTextPacket(net.season6.dragons.Banner.mark(sub)));
+		p.connection.send(new ClientboundSetTitleTextPacket(net.season6.dragons.Banner.mark(title)));
 	}
 
 	public static void init() {

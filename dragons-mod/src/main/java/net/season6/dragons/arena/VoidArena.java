@@ -119,7 +119,7 @@ public class VoidArena implements ArenaLayout {
 
 	@Override
 	public int version() {
-		return 2;
+		return 3;
 	}
 
 	@Override
@@ -146,7 +146,7 @@ public class VoidArena implements ArenaLayout {
 	public AABB bounds(BlockPos o) {
 		int r = DEBRIS_R + 4;
 		// the island and its debris, and the trial courses far out to the north
-		return new AABB(o.getX() - r, o.getY() - Y_BELOW - 24, o.getZ() - TrialCourses.NORTH - 80, o.getX() + r + 1, o.getY() + Y_ABOVE + 64, o.getZ() + r + 1);
+		return new AABB(o.getX() - r, o.getY() - Y_BELOW - 24, o.getZ() - TrialCourses.reachNorth(), o.getX() + r + 1, o.getY() + Y_ABOVE + 64, o.getZ() + r + 1);
 	}
 
 	@Override

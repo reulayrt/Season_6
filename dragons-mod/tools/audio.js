@@ -71,6 +71,11 @@ const ROOMS = {
 	tempest: { seconds: 6.0, rt60: 4.0, bright: 0.65, darken: 0.55, floor: 0.08, gain: 0.3,
 		early: [[61, 0.3], [133, -0.26], [227, 0.2], [349, -0.15]],
 		ring: [[330, 30, 4.0, 0.035], [495, 40, 3.5, 0.025]] },
+	// void: the Ascendant's emptiness (1.22.0): almost no early reflections, a long dark tail, ringing at 411 / 487 Hz (the
+	// shimmer of the end portal's chord, pitched down: its theme)
+	void: { seconds: 7.5, rt60: 6.0, bright: 0.5, darken: 0.6, floor: 0.06, gain: 0.3,
+		early: [[83, 0.22], [191, -0.18], [317, 0.14]],
+		ring: [[411, 22, 6.0, 0.05], [487, 26, 5.5, 0.04], [92, 14, 6.5, 0.04]] },
 	// near: a little space round a pet (dragons 1.12.0): a few close reflections and a short, soft tail, no ringing
 	near: { seconds: 1.0, rt60: 0.45, bright: 0.6, darken: 1.5, floor: 0.1, gain: 0.3,
 		early: [[9, 0.3], [17, -0.24], [29, 0.18], [43, -0.12]] },

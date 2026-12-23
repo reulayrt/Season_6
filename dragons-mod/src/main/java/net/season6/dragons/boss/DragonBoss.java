@@ -191,6 +191,21 @@ public abstract class DragonBoss extends Monster {
 		return phase() >= 2 ? 10 + random.nextInt(14) : 22 + random.nextInt(22);
 	}
 
+	/** Where it walks between moves: straight at its target (the Ascendant goes round its pillars, 1.22.0). */
+	protected Vec3 approachPoint(ServerLevel level, LivingEntity target) {
+		return target.position();
+	}
+
+	/** Whether it walks on between moves (toward {@link #approachPoint}). */
+	protected boolean wantsWalk(LivingEntity target, double dist, Vec3 goal) {
+		return dist > approachRange();
+	}
+
+	/** Ticks after an air attack before the next one may start. */
+	protected int airGap() {
+		return phase() >= 2 ? AIR_GAP_2 : AIR_GAP;
+	}
+
 	/** Distance the dragon walks up to before it stops and attacks. */
 	protected double approachRange() {
 		return 7.0;
@@ -344,9 +359,10 @@ public abstract class DragonBoss extends Monster {
 		if (tgt == null) return;
 
 		double dist = horizontalDistance(tgt);
-		turnTo(tgt.position(), turnSpeed() * (float) slow());
-		float off = Math.abs(Mth.wrapDegrees(yawTo(tgt.position()) - getYRot()));
-		if (dist > approachRange() && off < 50) walk(phase() >= 2 ? 1.25F : 1.0F);
+		Vec3 goal = approachPoint(level, tgt);
+		turnTo(goal, turnSpeed() * (float) slow());
+		float off = Math.abs(Mth.wrapDegrees(yawTo(goal) - getYRot()));
+		if (wantsWalk(tgt, dist, goal) && off < 50) walk(phase() >= 2 ? 1.25F : 1.0F);
 		if (--recover <= 0) {
 			Move m = scheduled(level, tgt);
 			if (m == null) m = pick(level, tgt, dist);
@@ -688,7 +704,7 @@ public abstract class DragonBoss extends Monster {
 		@Override public void end(DragonBoss b, ServerLevel level) {
 			setFlying(false);
 			stopBreath();
-			airReadyAt = tickCount + (phase() >= 2 ? AIR_GAP_2 : AIR_GAP);
+			airReadyAt = tickCount + airGap();
 		}
 	}
 

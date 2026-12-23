@@ -1,11 +1,9 @@
 package net.season6.dragons.boss;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -17,6 +15,9 @@ import net.minecraft.core.particles.ColorParticleOption;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -41,6 +42,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.season6.dragons.DragonKind;
 import net.season6.dragons.Dragons;
+import net.season6.dragons.arena.TrialCourses;
 import net.season6.dragons.arena.VoidArena;
 import net.season6.dragons.net.VoidPayload;
 
@@ -112,16 +114,40 @@ public class Ender extends DragonBoss {
 	/** Client effects (the pull of its singularities, the breath's hum, the light drawn in), set by the client entrypoint. */
 	public static Consumer<Ender> clientFx = e -> {};
 
+	/** Gone through a portal or into a rift (1.22.0): not drawn, nothing touches it. */
+	public static final EntityDataAccessor<Boolean> CLOAKED = SynchedEntityData.defineId(Ender.class, EntityDataSerializers.BOOLEAN);
+	/**
+	 * Pillars (1.22.0): how far from a pillar's middle its body keeps on the ground (ramp 4.5 + half its width 2.2 + room)
+	 * and in the air (wings); stuck: moved less than {@link #STUCK_MOVE} blocks in {@link #STUCK_TICKS} while walking.
+	 */
+	public static final double KEEP_GROUND = 7.9, KEEP_AIR = 9.5, STUCK_MOVE = 0.8;
+	private static final int STUCK_TICKS = 40;
+
 	private final List<Move> phase1 = new ArrayList<>(), phase2 = new ArrayList<>();
 	private final Move wake = new Wake(), phaseChange = new PhaseChange();
+	private final Wormhole wormhole = new Wormhole();
+	private final Coil coil = new Coil();
 	private final Move eclipse = new EclipseStart(), hold = new EclipseHold(), plunge = new Dive("plunge", 16, true);
 	private final TrialWait trialWait = new TrialWait();
 	/** The crystal trials of its arena (1.19.0). */
 	final EnderTrials trials = new EnderTrials(this);
 	private int eclipseAt = Integer.MAX_VALUE;
 	private long nextStar;
-	/** Sunk into a rift: nothing can touch it. */
+	/** Sunk into a rift or gone through a portal: nothing can touch it. */
 	private boolean cloaked;
+	/** The pillars of its arena (middle, top), worked out once. */
+	private record Col(double x, double z, double top) {}
+	private List<Col> cols;
+	/** Walking round a pillar this tick ({@link #approachPoint}). */
+	private boolean detouring;
+	private Vec3 stuckFrom;
+	private int stuckCheck;
+	private boolean stuck;
+
+	/** Moves during which it is gone (inside the void). */
+	interface Cloaking {
+		boolean gone(int t);
+	}
 
 	/** A star falling on a marked spot, from the sky ({@code from} null) or spat from its mouth (a comet). */
 	private static final class Star {
@@ -153,9 +179,20 @@ public class Ender extends DragonBoss {
 	public Ender(EntityType<? extends DragonBoss> type, Level level) {
 		super(type, level);
 		Move bite = new Bite(false), claw = new Claw(), tail = new Tail(), breath = new Breath(), rift = new Rift(false), sing = new Singularity(),
-				starfall = new Starfall(), strafe = new Strafe(), dive = new Dive(), comets = new Comets();
-		phase1.addAll(List.of(bite, claw, tail, breath, rift, sing, starfall, strafe, dive, comets));
-		phase2.addAll(List.of(new Bite(true), claw, tail, breath, new Rift(true), sing, starfall, strafe, dive, comets, new TearMove()));
+				starfall = new Starfall(), strafe = new Strafe(), dive = new Dive(), comets = new Comets(), barrage = new PortalBarrage();
+		phase1.addAll(List.of(bite, claw, tail, breath, rift, sing, starfall, strafe, dive, comets, wormhole, coil, new PortalRun(2), barrage));
+		phase2.addAll(List.of(new Bite(true), claw, tail, breath, new Rift(true), sing, starfall, strafe, dive, comets, new TearMove(), wormhole, coil, new PortalRun(3), barrage));
+	}
+
+	@Override
+	protected void defineSynchedData(SynchedEntityData.Builder b) {
+		super.defineSynchedData(b);
+		b.define(CLOAKED, false);
+	}
+
+	/** Gone through a portal or into a rift: not drawn (the renderer asks). */
+	public boolean isCloaked() {
+		return entityData.get(CLOAKED);
 	}
 
 	/** Heavier than Mythrax (0.4), lighter on its feet than Glacius and Vorgrath (0.3). */
@@ -221,7 +258,198 @@ public class Ender extends DragonBoss {
 	@Override
 	protected Move scheduled(ServerLevel level, LivingEntity target) {
 		if (eclipseAt == Integer.MAX_VALUE) eclipseAt = tickCount + eclipseGap();
-		return tickCount >= eclipseAt ? eclipse : null;
+		if (tickCount >= eclipseAt) return eclipse;
+		if (stuck) {
+			// walked into a pillar (or a fort) and got nowhere: through a portal instead
+			stuck = false;
+			return wormhole;
+		}
+		return null;
+	}
+
+	/** More of the fight in the air than the others (1.22.0: 6 s between air attacks, phase 2 4.5 s; the others 8 / 6). */
+	@Override
+	protected int airGap() {
+		return phase() >= 2 ? 90 : 120;
+	}
+
+	// --- pillars (1.22.0): going round them, never into them --------------------------------------------------------
+
+	private List<Col> cols() {
+		if (cols == null) {
+			VoidArena a = arena();
+			if (a == null) return List.of();
+			BlockPos o = fight.origin();
+			List<Col> out = new ArrayList<>();
+			for (VoidArena.Pillar p : a.pillars()) out.add(new Col(o.getX() + p.x() + 0.5, o.getZ() + p.z() + 0.5, o.getY() + p.height() + 2.0));
+			cols = out;
+		}
+		return cols;
+	}
+
+	/** The pillar e stands on or climbs (on its ramp, above the floor), or null. */
+	private Col pillarUnder(LivingEntity e) {
+		if (e.getY() < floorY() + 2.5) return null;
+		for (Col c : cols()) {
+			double dx = e.getX() - c.x, dz = e.getZ() - c.z;
+			if (dx * dx + dz * dz < (VoidArena.RAMP_OUT + 1.5) * (VoidArena.RAMP_OUT + 1.5)) return c;
+		}
+		return null;
+	}
+
+	boolean onPillar(LivingEntity e) {
+		return e != null && pillarUnder(e) != null;
+	}
+
+	/** Whether a pillar stands within {@code r} of the line from a to b (horizontally, below its top). */
+	private boolean pillarBetween(Vec3 a, Vec3 b, double r) {
+		double lx = b.x - a.x, lz = b.z - a.z, l2 = lx * lx + lz * lz;
+		for (Col c : cols()) {
+			if (Math.min(a.y, b.y) > c.top) continue;
+			double t = l2 < 1.0E-6 ? 0.0 : Mth.clamp(((c.x - a.x) * lx + (c.z - a.z) * lz) / l2, 0.0, 1.0);
+			double px = a.x + lx * t - c.x, pz = a.z + lz * t - c.z;
+			if (px * px + pz * pz < r * r) return true;
+		}
+		return false;
+	}
+
+	/** Can it bite or claw e: on the floor, no pillar between. */
+	private boolean reachable(LivingEntity e) {
+		return e != null && !onPillar(e) && !pillarBetween(position(), e.position(), VoidArena.RAMP_OUT + 0.5);
+	}
+
+	private boolean clearOfPillars(Vec3 p, double keep) {
+		for (Col c : cols()) {
+			double dx = p.x - c.x, dz = p.z - c.z;
+			if (dx * dx + dz * dz < keep * keep) return false;
+		}
+		return true;
+	}
+
+	/** {@code p} kept in the arena and out of every pillar's way (the nearest clear spot round it). */
+	Vec3 spotAt(Vec3 p, double maxR) {
+		Vec3 q = inArena(p, maxR);
+		if (clearOfPillars(q, KEEP_GROUND + 0.1)) return q;
+		for (int ring = 1; ring <= 6; ring++) {
+			Vec3 best = null;
+			double bd = Double.MAX_VALUE;
+			for (int k = 0; k < 16; k++) {
+				double a = k * Mth.TWO_PI / 16;
+				Vec3 t = inArena(q.add(Math.cos(a) * ring * 2.0, 0, Math.sin(a) * ring * 2.0), maxR);
+				if (!clearOfPillars(t, KEEP_GROUND + 0.1)) continue;
+				double d = t.distanceToSqr(q);
+				if (d < bd) {
+					bd = d;
+					best = t;
+				}
+			}
+			if (best != null) return best;
+		}
+		return q;
+	}
+
+	/** Walking: to its target, round the first pillar in the way; to a pillar's foot when its target is up it. */
+	@Override
+	protected Vec3 approachPoint(ServerLevel level, LivingEntity target) {
+		detouring = false;
+		Vec3 to = target.position();
+		Col on = pillarUnder(target);
+		if (on != null) {
+			Vec3 d = new Vec3(getX() - on.x, 0, getZ() - on.z);
+			d = d.lengthSqr() < 1.0E-4 ? new Vec3(1, 0, 0) : d.normalize();
+			to = new Vec3(on.x + d.x * (KEEP_GROUND + 1.0), floorY(), on.z + d.z * (KEEP_GROUND + 1.0));
+			detouring = true;
+		}
+		Vec3 via = detour(position(), to);
+		if (via != to) detouring = true;
+		return via;
+	}
+
+	@Override
+	protected boolean wantsWalk(LivingEntity target, double dist, Vec3 goal) {
+		if (onPillar(target)) return Math.hypot(goal.x - getX(), goal.z - getZ()) > 1.5;
+		return detouring || dist > approachRange();
+	}
+
+	/** The way from {@code from} to {@code to}: past the first pillar in the way, on the side the line already passes it. */
+	private Vec3 detour(Vec3 from, Vec3 to) {
+		double lx = to.x - from.x, lz = to.z - from.z, len = Math.sqrt(lx * lx + lz * lz);
+		if (len < 1.0) return to;
+		double ux = lx / len, uz = lz / len;
+		Col best = null;
+		double bestT = Double.MAX_VALUE;
+		for (Col c : cols()) {
+			double cx = c.x - from.x, cz = c.z - from.z;
+			double tp = cx * ux + cz * uz;
+			if (tp <= -1.0 || tp > len + KEEP_GROUND) continue;
+			if (Math.abs(cx * uz - cz * ux) >= KEEP_GROUND + 0.5) continue;
+			if (tp < bestT) {
+				bestT = tp;
+				best = c;
+			}
+		}
+		if (best == null) return to;
+		double leftX = -uz, leftZ = ux;
+		double s = (best.x - from.x) * leftX + (best.z - from.z) * leftZ;
+		double side = s > 0 ? -1.0 : 1.0, r = KEEP_GROUND + 2.0;
+		return new Vec3(best.x + leftX * side * r + ux * 2.0, to.y, best.z + leftZ * side * r + uz * 2.0);
+	}
+
+	/**
+	 * In flight (and in its scripted swoops, which pass through blocks): its heading bends away from any pillar ahead
+	 * (looking ahead by its speed), and if it is already too close it eases out. Above a pillar's top it flies on.
+	 */
+	private void steer() {
+		if (cols().isEmpty() || isDeadOrDying() || isCloaked() || current == coil) return;
+		Vec3 v = getDeltaMovement();
+		boolean air = isFlying() || noPhysics;
+		if (!air && v.horizontalDistanceSqr() < 1.0E-4) return;
+		double keep = air ? KEEP_AIR : KEEP_GROUND;
+		double nx = v.x, nz = v.z, sp = Math.sqrt(nx * nx + nz * nz);
+		for (Col c : cols()) {
+			if (getY() > c.top + 1.0) continue;
+			double dx = getX() - c.x, dz = getZ() - c.z, d = Math.sqrt(dx * dx + dz * dz);
+			if (d < keep - 0.4 && d > 1.0E-3) {
+				double out = Math.min(0.5, (keep - d) * 0.3);
+				nx += dx / d * out;
+				nz += dz / d * out;
+			}
+			if (sp < 0.05) continue;
+			double ux = nx / Math.max(1.0E-6, Math.hypot(nx, nz)), uz = nz / Math.max(1.0E-6, Math.hypot(nx, nz));
+			double look = Math.max(6.0, sp * 14.0);
+			double tp = -dx * ux - dz * uz;
+			if (tp <= 0 || tp > look) continue;
+			double cross = -dx * uz + dz * ux, perp = Math.abs(cross);
+			if (perp >= keep) continue;
+			// bend toward the side it already passes on
+			double wx = -uz, wz = ux;
+			if (wx * -dx + wz * -dz > 0) {
+				wx = -wx;
+				wz = -wz;
+			}
+			double k = (keep - perp) / keep * (1.0 - 0.5 * tp / look) * 1.6;
+			double bx = ux + wx * k, bz = uz + wz * k, bl = Math.hypot(bx, bz);
+			double speed = Math.hypot(nx, nz);
+			nx = bx / bl * speed;
+			nz = bz / bl * speed;
+		}
+		if (nx != v.x || nz != v.z) setDeltaMovement(nx, v.y, nz);
+	}
+
+	/** Walking and getting nowhere for {@link #STUCK_TICKS}: the next pick is a wormhole. */
+	private void watchStuck() {
+		if (current != null || isFlying()) {
+			stuckFrom = null;
+			return;
+		}
+		if (stuckFrom == null || --stuckCheck <= 0) {
+			if (stuckFrom != null && position().distanceTo(stuckFrom) < STUCK_MOVE) {
+				LivingEntity t = currentTarget();
+				if (t != null && (horizontalDistance(t) > approachRange() + 2.0 || onPillar(t))) stuck = true;
+			}
+			stuckFrom = position();
+			stuckCheck = STUCK_TICKS;
+		}
 	}
 
 	/** {@code /dragons act hold}: it dives afterwards. */
@@ -328,6 +556,29 @@ public class Ender extends DragonBoss {
 	private void rift(ServerLevel level, Vec3 foot, float height, float yaw, int life) {
 		fx(level, new VoidPayload(VoidPayload.RIFT, foot.x, foot.y, foot.z, height, yaw, 0.0F, life, random.nextInt()));
 		soundAt(level, foot.add(0, height * 0.5, 0), Dragons.ENDER_RIFT, 4.0F, 0.9F + random.nextFloat() * 0.2F);
+	}
+
+	/**
+	 * Opens a portal at {@code c} (1.22.0): {@code r} its rim's radius, facing {@code yaw} (the way it points), tipped
+	 * {@code pitch} degrees up (90: lying flat, facing the sky), open for {@code life} ticks on the clients.
+	 */
+	void portal(ServerLevel level, Vec3 c, float r, float yaw, float pitch, int life) {
+		fx(level, new VoidPayload(VoidPayload.PORTAL, c.x, c.y, c.z, r * 2.0F, yaw, pitch, life, random.nextInt()));
+		soundAt(level, c, Dragons.ENDER_PORTAL_OPEN, 4.0F, 0.85F + random.nextFloat() * 0.3F);
+	}
+
+	/** It hurtles through a portal at {@code at}: the zoom, a burst of void, a flash. */
+	void zoom(ServerLevel level, Vec3 at) {
+		soundAt(level, at, Dragons.ENDER_PORTAL_ZOOM, 6.0F, 0.9F + random.nextFloat() * 0.2F);
+		p(level, ParticleTypes.REVERSE_PORTAL, at, 50, 1.8, 0.5);
+		p(level, Dragons.VOID_PUFF, at, 12, 1.5, 0.05);
+		p(level, FLASH, at, 1, 0, 0);
+	}
+
+	/** The end-portal chord: the void's own voice, under its biggest moments (1.22.0). */
+	private void chord(ServerLevel level, Vec3 at, float volume) {
+		soundAt(level, at, Dragons.ENDER_SINGULARITY, volume, 0.6F);
+		soundAt(level, at, Dragons.ENDER_SWELL, volume * 0.8F, 1.0F);
 	}
 
 	/** A star from the sky onto {@code at} (marked for {@code warn} ticks). */
@@ -563,7 +814,7 @@ public class Ender extends DragonBoss {
 
 	/** Void drifting off it (more in phase 2), starlight off its wings in flight, the breath's splash. */
 	private void clientMotes() {
-		if (hidden(clientAction, actionTicks())) return;
+		if (hidden(clientAction, actionTicks()) || isCloaked()) return;
 		if (isDeadOrDying()) {
 			// everything pours into the hole at its heart
 			Vec3 c = at2(0.5, 3.0, 0);
@@ -608,9 +859,15 @@ public class Ender extends DragonBoss {
 
 	@Override
 	protected void customServerAiStep(ServerLevel level) {
-		cloaked = current instanceof Rift r && r.isGone(moveTick);
+		boolean gone = current instanceof Cloaking c && c.gone(moveTick);
+		if (gone != cloaked) {
+			cloaked = gone;
+			entityData.set(CLOAKED, gone);
+		}
 		super.customServerAiStep(level);
 		if (isRemoved()) return;
+		steer();
+		watchStuck();
 		tickHazards(level);
 		voidFall(level);
 		trials.tick(level);
@@ -794,6 +1051,7 @@ public class Ender extends DragonBoss {
 			if (t == 18) {
 				roar(level, 7.0F);
 				Vec3 c = at2(2, 4, 0);
+				chord(level, c, 6.0F);
 				fx(level, new VoidPayload(VoidPayload.NOVA, c.x, c.y, c.z, 16.0F, 0, 0, 24, random.nextInt()));
 				for (LivingEntity e : near(level, position(), 10)) hit(level, e, 0, 1.1, 0.3, position());
 				radial(level, Dragons.VOID_PUFF, new Vec3(getX(), floorY() + 0.3, getZ()), 36, 0.7, 0.02);
@@ -807,7 +1065,7 @@ public class Ender extends DragonBoss {
 		private final boolean twice;
 		Bite(boolean twice) { super(twice ? "bite2" : "bite", twice ? BITE2 : BITE, twice ? 40 : 26, 0); this.twice = twice; }
 		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
-			if (d > 13) return 0;
+			if (d > 13 || !reachable(t)) return 0;
 			return d <= 10 && angleTo(t) < 35 ? 28 : 8;
 		}
 		@Override public float turnRate(int t) { return t < 7 || twice && t > 13 && t < 21 ? 9 : 0; }
@@ -831,7 +1089,7 @@ public class Ender extends DragonBoss {
 	/** A wide swipe of the foreclaw, trailing starlight. */
 	private class Claw extends Move {
 		Claw() { super("claw", CLAW, 36, 30); }
-		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d <= 9.5 && angleTo(t) < 60 ? 24 : 0; }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d <= 9.5 && angleTo(t) < 60 && reachable(t) ? 24 : 0; }
 		@Override public float turnRate(int t) { return t < 10 ? 8 : 0; }
 		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
 			if (t == 4) sound(level, Dragons.ENDER_GROWL, 3.0F, 1.0F);
@@ -859,7 +1117,7 @@ public class Ender extends DragonBoss {
 			int beside = 0;
 			for (LivingEntity e : candidates((ServerLevel) level())) if (horizontalDistance(e) < 10.5 && angleTo(e) > 70) beside++;
 			if (beside > 0) return 35;
-			return d < 6 ? 12 : 0;
+			return d < 6 && reachable(t) ? 12 : 0;
 		}
 		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) { hitOnce.clear(); }
 		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
@@ -883,7 +1141,7 @@ public class Ender extends DragonBoss {
 	private class Breath extends Move {
 		private float baseYaw;
 		Breath() { super("breath", BREATH, 52, 70); }
-		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d >= 5 && d <= 24 && angleTo(t) < 50 ? 25 : 0; }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d >= 5 && d <= 24 && angleTo(t) < 50 && reachable(t) ? 25 : 0; }
 		@Override public float turnRate(int t) { return t < 10 ? 7 : 0; }
 		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
 			if (t == 0) sound(level, Dragons.ENDER_CHARGE, 3.0F, 0.9F);
@@ -910,12 +1168,15 @@ public class Ender extends DragonBoss {
 	 * Rift step: a tear opens behind it and it sinks away into the void (gone, nothing touches it); a moment later a tear
 	 * opens behind its target (marked) and it bursts out of it and bites. Phase 2: three in a row.
 	 */
-	private class Rift extends Move {
+	private class Rift extends Move implements Cloaking {
 		private final int count;
 		private Vec3 dest;
 		Rift(boolean chain) {
-			super(chain ? "rift3" : "rift", RIFT, chain ? 2 * RIFT_STEP + RIFT_TICKS : RIFT_TICKS, chain ? 260 : 120);
+			super(chain ? "rift3" : "rift", RIFT, chain ? 2 * RIFT_STEP + RIFT_TICKS : RIFT_TICKS, chain ? 220 : 90);
 			this.count = chain ? 3 : 1;
+		}
+		@Override public boolean gone(int t) {
+			return isGone(t);
 		}
 		/** Gone (inside the void) at tick t of the move. */
 		boolean isGone(int t) {
@@ -925,7 +1186,7 @@ public class Ender extends DragonBoss {
 			}
 			return false;
 		}
-		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return d >= 10 ? 22 : 12; }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return onPillar(t) ? 0 : d >= 10 ? 26 : 16; }
 		@Override public float turnRate(int t) { return 0; }
 		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
 			for (int i = 0; i < count; i++) {
@@ -935,7 +1196,10 @@ public class Ender extends DragonBoss {
 					if (i > 0) animate(RIFT, 0);
 					sound(level, Dragons.ENDER_GROWL, 3.0F, 0.8F);
 				}
-				if (s == 3) rift(level, position(), 9.5F, getYRot(), SINK + 10);
+				if (s == 3) {
+					rift(level, position(), 9.5F, getYRot(), SINK + 10);
+					portal(level, position().add(0, 4.6, 0).add(forward().scale(-1.5)), 4.2F, getYRot(), 0.0F, SINK + 4);
+				}
 				if (s < SINK) {
 					setDeltaMovement(0, getDeltaMovement().y, 0);
 					p(level, Dragons.VOID_PUFF, at2(0, 2.5, 0), 2, 1.5, 0.03);
@@ -944,12 +1208,13 @@ public class Ender extends DragonBoss {
 					p(level, ParticleTypes.REVERSE_PORTAL, at2(0, 3, 0), 60, 2.0, 0.6);
 					p(level, Dragons.VOID_PUFF, at2(0, 2.5, 0), 10, 1.8, 0.04);
 					soundAt(level, position(), Dragons.ENDER_RIFT, 4.0F, 0.6F);
+					zoom(level, at2(0, 3, 0));
 					// behind its target, facing it
 					LivingEntity e = target != null ? target : anyone(level, null);
 					Vec3 aim = e != null ? e.position() : home();
 					Vec3 d = aim.subtract(position()).multiply(1, 0, 1);
 					d = d.lengthSqr() < 1 ? forward() : d.normalize();
-					Vec3 to = inArena(aim.add(d.scale(4.0 + random.nextDouble() * 2.0)), 32);
+					Vec3 to = spotAt(aim.add(d.scale(4.0 + random.nextDouble() * 2.0)), 32);
 					dest = new Vec3(to.x, floorY(), to.z);
 				}
 				if (s == SINK + 2 && dest != null) {
@@ -957,7 +1222,11 @@ public class Ender extends DragonBoss {
 					LivingEntity e = target != null ? target : anyone(level, null);
 					face(yawTo(e != null ? e.position() : home()));
 				}
-				if (s == OUT - 12 && dest != null) rift(level, dest, 9.5F, getYRot() + 180.0F, 24);
+				if (s == OUT - 12 && dest != null) {
+					rift(level, dest, 9.5F, getYRot() + 180.0F, 24);
+					// a portal lies open on the floor where it will burst out (the ring marks it too)
+					portal(level, dest.add(0, 0.15, 0), 3.5F, getYRot(), 90.0F, 16);
+				}
 				if (s > OUT - 12 && s < OUT && dest != null) {
 					if (s % 2 == 0) ring(level, dest, 3.5, 20, s >= OUT - 5 ? WARN_LOCKED : WARN);
 					p(level, Dragons.VOID_MOTE, dest.add(0, 2, 0), 3, 1.5, 0.05);
@@ -967,6 +1236,7 @@ public class Ender extends DragonBoss {
 					if (e != null) face(yawTo(e.position()));
 					roar(level, 4.0F);
 					soundAt(level, dest, Dragons.ENDER_RIFT, 5.0F, 1.1F);
+					zoom(level, dest.add(0, 2.5, 0));
 					radial(level, Dragons.VOID_PUFF, dest.add(0, 0.5, 0), 24, 0.6, 0.05);
 					p(level, ParticleTypes.REVERSE_PORTAL, dest.add(0, 2, 0), 50, 1.5, 0.5);
 					p(level, FLASH, dest.add(0, 2, 0), 1, 0, 0);
@@ -1067,6 +1337,7 @@ public class Ender extends DragonBoss {
 				Vec3 c = new Vec3(getX(), floorY(), getZ());
 				touchdown(level, 7);
 				soundAt(level, c, Dragons.ENDER_COLLAPSE, 4.0F, 1.3F);
+				chord(level, c, 4.0F);
 				p(level, FLASH, c.add(0, 1, 0), 1, 0, 0);
 				for (LivingEntity e : near(level, c.add(0, 1, 0), 7.5)) hit(level, e, dmg(10), 1.4, 0.5, c);
 				int lines = 3 + random.nextInt(3);
@@ -1098,7 +1369,13 @@ public class Ender extends DragonBoss {
 				Vec3 aim = target != null ? target.position() : at(12, 0, 0);
 				Vec3 d = aim.subtract(from).multiply(1, 0, 1);
 				d = d.lengthSqr() < 1 ? forward() : d.normalize();
-				Vec3 end = inArena(aim.add(d.scale(16)), 33);
+				Vec3 end = spotAt(aim.add(d.scale(16)), 33);
+				// a line that misses the pillars: turned a little either way until it does
+				for (int k = 1; k <= 6 && pillarBetween(from, new Vec3(end.x, cruise, end.z), KEEP_AIR); k++) {
+					double a = (k % 2 == 0 ? 1 : -1) * (k + 1) / 2 * 0.22;
+					Vec3 dd = new Vec3(d.x * Math.cos(a) - d.z * Math.sin(a), 0, d.x * Math.sin(a) + d.z * Math.cos(a));
+					end = spotAt(aim.add(dd.scale(16)), 33);
+				}
 				to = new Vec3(end.x, cruise, end.z);
 				sound(level, Dragons.ENDER_CHARGE, 3.0F, 1.0F);
 			}
@@ -1171,7 +1448,7 @@ public class Ender extends DragonBoss {
 				p(level, Dragons.VOID_STAR, at2(2.6, 8.8, 0), 24, 1.0, 0.25);
 			}
 			if (t >= TOP && t < PLUNGE) {
-				if (!locked && target != null) mark = inArena(new Vec3(target.getX(), floorY(), target.getZ()), 33);
+				if (!locked && target != null) mark = spotAt(new Vec3(target.getX(), floorY(), target.getZ()), 33);
 				if (t == LOCK) {
 					locked = true;
 					sound(level, Dragons.ENDER_CHARGE, 3.0F, 1.2F);
@@ -1226,7 +1503,7 @@ public class Ender extends DragonBoss {
 		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
 			Vec3 back = position().subtract(target != null ? target.position() : at(10, 0, 0)).multiply(1, 0, 1);
 			back = back.lengthSqr() < 1 ? forward().scale(-1) : back.normalize();
-			anchor = inArena(position().add(back.scale(4)), 33);
+			anchor = spotAt(position().add(back.scale(4)), 33);
 		}
 		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
 			if (t == LAUNCH) takeoff(level);
@@ -1251,6 +1528,438 @@ public class Ender extends DragonBoss {
 				setDeltaMovement(land.subtract(position()).scale(1.0 / Math.max(1, LAND - t)));
 			}
 			if (t == LAND) touchdown(level, 4);
+		}
+	}
+
+	// --- portals (1.22.0) ---------------------------------------------------------------------------------------------
+
+	/** Yaw (Minecraft's: 0 = south) of the way from a to b. */
+	private static float yawOf(Vec3 a, Vec3 b) {
+		return (float) (Mth.atan2(b.z - a.z, b.x - a.x) * Mth.RAD_TO_DEG) - 90.0F;
+	}
+
+	/**
+	 * Keeps the chunks round {@code at} loaded and ticking for 2 s (an ender pearl's ticket), for where it goes off the
+	 * island (the courses' show): only the island is force-loaded, and a dragon moved into chunks no player has loaded
+	 * was unloaded with them, which ended the fight ("lost its dragon").
+	 */
+	private static void keep(ServerLevel level, Vec3 at) {
+		level.getChunkSource().addTicketWithRadius(net.minecraft.server.level.TicketType.ENDER_PEARL,
+				net.minecraft.world.level.ChunkPos.containing(BlockPos.containing(at)), 3);
+	}
+
+	/**
+	 * Wormhole: a portal tears open in front of it and it hurtles in (the zoom); a portal opens over a spot near its
+	 * target, its rim marked on the floor, and a second later it bursts out of it with a blast of air that shoves (no
+	 * damage). Its way round a pillar or out of a corner, and the way to a climber's pillar.
+	 */
+	private class Wormhole extends Move implements Cloaking {
+		private static final int OPEN = 2, ENTER = 8, EXIT_OPEN = 12, BURST_OUT = 34, LEN = 46;
+		private Vec3 dest, exit;
+		private float exitYaw;
+		Wormhole() { super("wormhole", RIFT, LEN, 100); }
+		@Override public int animOffset() { return SINK - ENTER; }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
+			if (t == null) return 0;
+			if (onPillar(t) || pillarBetween(position(), t.position(), KEEP_GROUND)) return 45;
+			int w = d >= 16 ? 30 : 10;
+			return phase() >= 2 ? w + 6 : w;
+		}
+		@Override public float turnRate(int t) { return t < OPEN ? 8 : 0; }
+		@Override public boolean gone(int t) { return t >= ENTER && t < BURST_OUT; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			dest = null;
+			exit = null;
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 0) sound(level, Dragons.ENDER_GROWL, 3.0F, 0.75F);
+			if (t == OPEN) portal(level, at2(4.0, 3.0, 0), 4.6F, getYRot(), 0.0F, ENTER + 8);
+			if (t > OPEN && t < ENTER) setDeltaMovement(forward().scale(0.8).add(0, getDeltaMovement().y, 0));
+			if (t == ENTER) {
+				zoom(level, at2(3.0, 3.0, 0));
+				LivingEntity e = target != null ? target : anyone(level, null);
+				Vec3 aim = e != null ? e.position() : home();
+				Vec3 to;
+				Col c = e != null ? pillarUnder(e) : null;
+				if (c != null) {
+					// to the foot of the climber's pillar, on the island's side
+					Vec3 d = home().subtract(c.x, home().y, c.z).multiply(1, 0, 1);
+					d = d.lengthSqr() < 1.0E-4 ? new Vec3(1, 0, 0) : d.normalize();
+					to = new Vec3(c.x + d.x * (KEEP_GROUND + 2.5), floorY(), c.z + d.z * (KEEP_GROUND + 2.5));
+				} else {
+					// flanking it: round its target from where it was
+					double a = Math.atan2(getZ() - aim.z, getX() - aim.x) + (random.nextBoolean() ? 1 : -1) * (1.6 + random.nextDouble());
+					to = aim.add(Math.cos(a) * 9.0, 0, Math.sin(a) * 9.0);
+				}
+				to = spotAt(to, 32);
+				for (int k = 0; k < 4; k++) {
+					boolean crowded = false;
+					for (LivingEntity o : candidates(level)) if (Math.hypot(o.getX() - to.x, o.getZ() - to.z) < 4.5) crowded = true;
+					if (!crowded) break;
+					to = spotAt(to.add(random.nextGaussian() * 4, 0, random.nextGaussian() * 4), 32);
+				}
+				dest = new Vec3(to.x, floorY(), to.z);
+				exitYaw = yawOf(dest, aim);
+			}
+			if (t == ENTER + 2 && dest != null) {
+				setPos(dest.x, dest.y, dest.z);
+				face(exitYaw);
+				setDeltaMovement(Vec3.ZERO);
+			}
+			if (t == EXIT_OPEN && dest != null) {
+				exit = dest.add(0, 3.2, 0);
+				portal(level, exit, 4.6F, exitYaw, 0.0F, BURST_OUT - EXIT_OPEN + 8);
+			}
+			if (t > EXIT_OPEN && t < BURST_OUT && dest != null) {
+				if (t % 2 == 0) ring(level, dest, 4.5, 24, t >= BURST_OUT - 8 ? WARN_LOCKED : WARN);
+				p(level, Dragons.VOID_MOTE, exit, 2, 2.0, 0.05);
+			}
+			if (t == BURST_OUT && dest != null) {
+				animate(RIFT, OUT - 1);
+				zoom(level, exit);
+				roar(level, 4.0F);
+				radial(level, Dragons.VOID_PUFF, dest.add(0, 0.5, 0), 24, 0.6, 0.05);
+				for (LivingEntity o : near(level, dest.add(0, 1, 0), 5.5)) {
+					Vec3 dir = new Vec3(o.getX() - dest.x, 0, o.getZ() - dest.z);
+					dir = dir.lengthSqr() < 1.0E-4 ? forward() : dir.normalize();
+					fling(o, dir.x * 1.1, 0.35, dir.z * 1.1);
+					throwNow(o);
+				}
+			}
+			if (t > BURST_OUT && t < BURST_OUT + 5) setDeltaMovement(forward().scale(0.5).add(0, getDeltaMovement().y, 0));
+		}
+		@Override public void end(DragonBoss b, ServerLevel level) {
+			dest = null;
+			exit = null;
+		}
+	}
+
+	/**
+	 * Coil: someone climbs a pillar, so it takes off and swings round the pillar at their height, breathing the void at
+	 * the ramp for 3.5 s; the beam stops at blocks, so the pillar's core is the only cover (keep it between you). It
+	 * gathers for a second before it breathes. Then it lands clear of the pillar.
+	 */
+	private class Coil extends Move {
+		private static final int LAUNCH = 4, ARRIVE = 30, BREATHE = 50, SWEEP = 70, LAND = 22;
+		private static final float PITCH = 10.0F;
+		private static final double ORBIT = VoidArena.RAMP_OUT + 6.87 * SIZE + 2.6;
+		private Col col;
+		private double a0, dir;
+		private LivingEntity climber;
+		private Vec3 land;
+		private float baseY;
+		Coil() { super("coil", SOAR, BREATHE + SWEEP + LAND + 6, 300); }
+		@Override public int weight(DragonBoss b, LivingEntity t, double d) {
+			return t != null && onPillar(t) && t.getY() > floorY() + 4 ? 40 : 0;
+		}
+		@Override public float turnRate(int t) { return 0; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			climber = target;
+			col = target != null ? pillarUnder(target) : null;
+			if (col == null) {
+				// nobody up a pillar (forced): the nearest one
+				double bd = Double.MAX_VALUE;
+				for (Col c : cols()) {
+					double d = Math.hypot(c.x - getX(), c.z - getZ());
+					if (d < bd) {
+						bd = d;
+						col = c;
+					}
+				}
+			}
+			land = null;
+			if (col == null) return;
+			double ca = climber != null ? Math.atan2(climber.getZ() - col.z, climber.getX() - col.x) : 0.0;
+			dir = random.nextBoolean() ? 1.0 : -1.0;
+			// starts well round from the climber and sweeps through where they stand
+			a0 = ca - dir * 2.6;
+			baseY = (float) (climber != null ? climber.getY() : floorY() + 12);
+		}
+		private Vec3 orbitAt(double a, double y) {
+			return new Vec3(col.x + Math.cos(a) * ORBIT, y, col.z + Math.sin(a) * ORBIT);
+		}
+		private double height() {
+			if (climber != null && climber.isAlive()) baseY += (float) ((climber.getY() - baseY) * 0.06);
+			// the beam level with the climber's chest where it meets the pillar
+			double drop = (ORBIT - 6.87 * SIZE) * Math.tan(PITCH * Mth.DEG_TO_RAD);
+			return Math.max(floorY() + 2.0, baseY + 1.0 + drop - MOUTH_UP);
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (col == null) {
+				moveTick = length - 1;
+				return;
+			}
+			if (t == 1) sound(level, Dragons.ENDER_GROWL, 3.5F, 0.8F);
+			if (t == LAUNCH) {
+				takeoff(level);
+				noPhysics = true;
+			}
+			if (t > LAUNCH && t < BREATHE) {
+				Vec3 at = orbitAt(a0, height());
+				flyTo(at, t < ARRIVE ? 0.16 : 0.3, 1.6);
+				turnTo(t < ARRIVE ? at : new Vec3(col.x, at.y, col.z), 12);
+				if (t % 8 == 0) sound(level, Dragons.ENDER_WINGS, 4.0F, 0.75F);
+			}
+			if (t == ARRIVE) {
+				soundAt(level, at2(5.8, 4.4, 0), Dragons.ENDER_SWELL, 5.0F, 1.0F);
+				sound(level, Dragons.ENDER_CHARGE, 3.5F, 0.8F);
+			}
+			if (t >= ARRIVE && t < BREATHE) gather(level, at(MOUTH_FWD, MOUTH_UP, 0));
+			if (t >= BREATHE && t < BREATHE + SWEEP) {
+				double k = (t - BREATHE) / (double) SWEEP;
+				double a = a0 + dir * k * Mth.TWO_PI * 0.85;
+				Vec3 at = orbitAt(a, height());
+				setDeltaMovement(at.subtract(position()));
+				face(yawOf(at, new Vec3(col.x, at.y, col.z)));
+				breath(MOUTH_FWD, MOUTH_UP, PITCH);
+				if (t == BREATHE) sound(level, Dragons.ENDER_BLAST, 4.5F, 0.95F);
+				float r = getYRot() * Mth.DEG_TO_RAD, pr = PITCH * Mth.DEG_TO_RAD;
+				Vec3 beam = new Vec3(-Mth.sin(r) * Mth.cos(pr), -Mth.sin(pr), Mth.cos(r) * Mth.cos(pr));
+				Vec3 mouth = at(MOUTH_FWD, MOUTH_UP, 0);
+				Vec3 end = beamEnd(level, mouth, beam, BEAM_MAX);
+				if (t % 2 == 0) for (LivingEntity e : alongBeam(level, mouth, end, 1.7)) voidHit(level, e, dmg(3.5F));
+				if (t % 6 == 0) p(level, Dragons.VOID_PUFF, end, 2, 0.4, 0.04);
+			}
+			if (t == BREATHE + SWEEP) {
+				stopBreath();
+				roar(level, 5.0F);
+				Vec3 away = new Vec3(getX() - col.x, 0, getZ() - col.z);
+				away = away.lengthSqr() < 1.0E-4 ? new Vec3(1, 0, 0) : away.normalize();
+				land = spotAt(new Vec3(col.x, floorY(), col.z).add(away.scale(ORBIT + 2.0)).lerp(home(), 0.3), 31);
+				land = new Vec3(land.x, floorY(), land.z);
+			}
+			if (t > BREATHE + SWEEP && land != null) {
+				int left = BREATHE + SWEEP + LAND - t;
+				setDeltaMovement(land.subtract(position()).scale(1.0 / Math.max(1, left)));
+				turnTo(land, 10);
+				if (left <= 0) {
+					setPos(land.x, land.y, land.z);
+					touchdown(level, 5);
+					moveTick = length - 1;
+				}
+			}
+		}
+		@Override public void end(DragonBoss b, ServerLevel level) {
+			stopBreath();
+			noPhysics = false;
+			setFlying(false);
+			if (land != null && position().distanceTo(land) > 1.0) setPos(land.x, land.y, land.z);
+			col = null;
+			climber = null;
+		}
+	}
+
+	/**
+	 * Portal run: it takes off into a portal and bursts out of another low over the island's edge, tearing straight
+	 * across the island breathing the void down along a line marked on the floor 1.1 s ahead, and into a portal on the
+	 * far side; two passes (phase 2: three), each on a new line between the pillars; then out over a clear spot and down.
+	 * No projectiles: the breath and its pools.
+	 */
+	private class PortalRun extends AirMove implements Cloaking {
+		private static final int CLIMB = 6, ENTER = 22, TELL = 22, CROSS = 30, GAP = 10, PASS = TELL + CROSS + GAP, EXIT = 16, DROP = 20;
+		private static final float PITCH = 52.0F, FWD = 6.6F * SIZE, UP = 1.8F * SIZE;
+		private static final double HALF = 31.0;
+		private final int passes;
+		private final Vec3[] from, to;
+		private Vec3 land;
+		PortalRun(int passes) {
+			super(passes > 2 ? "portalrun3" : "portalrun", STRAFE, ENTER + passes * PASS + EXIT + DROP + 4, 320);
+			this.passes = passes;
+			this.from = new Vec3[passes];
+			this.to = new Vec3[passes];
+		}
+		private int finalOut() { return ENTER + passes * PASS + EXIT; }
+		@Override protected int airWeight(LivingEntity t, double d) { return d >= 8 ? 16 : 9; }
+		@Override public float turnRate(int t) { return t < CLIMB ? 7 : 0; }
+		@Override public boolean gone(int t) {
+			if (t < ENTER || t >= finalOut()) return false;
+			int s = (t - ENTER) % PASS;
+			return t >= ENTER + passes * PASS || s < TELL || s >= TELL + CROSS;
+		}
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			// lines through the middle between the pillars (30 degrees off them), a different one each pass
+			int last = -1;
+			Vec3 h = home();
+			double cruise = floorY() + 7.0;
+			for (int i = 0; i < passes; i++) {
+				int k;
+				do k = random.nextInt(6); while (k == last || last >= 0 && (k + 3) % 6 == last);
+				last = k;
+				double a = (30 + 60 * k) * Mth.DEG_TO_RAD;
+				from[i] = new Vec3(h.x - Math.cos(a) * HALF, cruise, h.z - Math.sin(a) * HALF);
+				to[i] = new Vec3(h.x + Math.cos(a) * HALF, cruise, h.z + Math.sin(a) * HALF);
+			}
+			Vec3 l = spot(level, 0.3);
+			l = spotAt(l, 30);
+			land = new Vec3(l.x, floorY(), l.z);
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 1) sound(level, Dragons.ENDER_GROWL, 3.5F, 0.85F);
+			if (t == CLIMB) {
+				takeoff(level);
+				noPhysics = true;
+			}
+			if (t > CLIMB && t < ENTER) {
+				setDeltaMovement(forward().scale(0.35).add(0, (floorY() + 10 - getY()) * 0.15, 0));
+				if (t == ENTER - 8) portal(level, at2(6.0, 3.0, 0).add(0, 1.0, 0), 4.8F, getYRot(), 0.0F, 14);
+			}
+			if (t == ENTER) zoom(level, at2(4.0, 3.0, 0));
+			for (int i = 0; i < passes; i++) {
+				int s0 = ENTER + i * PASS, s = t - s0;
+				if (s < 0 || s >= PASS) continue;
+				Vec3 a = from[i], z = to[i];
+				Vec3 dir = z.subtract(a).normalize();
+				float yaw = yawOf(a, z);
+				if (s == 0) {
+					setPos(a.x, a.y, a.z);
+					face(yaw);
+					setDeltaMovement(Vec3.ZERO);
+					portal(level, a.add(0, 2.6, 0), 4.8F, yaw, 0.0F, TELL + 10);
+					if (i == 0) chord(level, home().add(0, 8, 0), 5.0F);
+				}
+				if (s < TELL) {
+					// the line it will burn, marked on the floor (white for the last 0.4 s)
+					if (s % 3 == 0) {
+						boolean lock = s >= TELL - 8;
+						for (double d = 4; d < HALF * 2 - 2; d += 2.5) {
+							Vec3 q = a.add(dir.scale(d));
+							Vec3 g = new Vec3(q.x, floorY() + 0.25, q.z);
+							level.sendParticles(lock ? WARN_LOCKED : WARN, true, true, g.x, g.y, g.z, 1, 0.5, 0, 0.5, 0);
+						}
+					}
+					continue;
+				}
+				if (s == TELL) {
+					animate(STRAFE, 26);
+					zoom(level, a.add(0, 2.6, 0));
+					roar(level, 4.0F);
+					sound(level, Dragons.ENDER_BLAST, 4.5F, 1.05F);
+				}
+				if (s >= TELL && s < TELL + CROSS) {
+					double k = (s - TELL + 1) / (double) CROSS;
+					Vec3 at = a.lerp(z, k);
+					setDeltaMovement(at.subtract(position()));
+					face(yaw);
+					breathDown(level, t, FWD, UP, PITCH);
+					if (s == TELL + CROSS - 8) portal(level, z.add(0, 2.6, 0), 4.8F, yaw, 0.0F, 14);
+					if (s % 4 == 0) p(level, Dragons.VOID_STAR, at2(-2, 3.6, 0), 3, 2.0, 0.1);
+				}
+				if (s == TELL + CROSS) {
+					stopBreath();
+					zoom(level, z.add(0, 2.6, 0));
+					setDeltaMovement(Vec3.ZERO);
+				}
+			}
+			int out = ENTER + passes * PASS;
+			if (t == out && land != null) {
+				Vec3 over = land.add(0, 9.0, 0);
+				setPos(over.x, over.y, over.z);
+				setDeltaMovement(Vec3.ZERO);
+				LivingEntity e = target != null ? target : anyone(level, null);
+				face(e != null ? yawOf(over, e.position()) : getYRot());
+				portal(level, over.add(0, 2.5, 0), 4.8F, getYRot(), 75.0F, EXIT + 8);
+				ring(level, land, 5.0, 28, WARN);
+			}
+			if (t > out && t < finalOut() && land != null && t % 2 == 0) ring(level, land, 5.0, 28, t >= finalOut() - 8 ? WARN_LOCKED : WARN);
+			if (t == finalOut() && land != null) {
+				animate(DIVE, 52);
+				zoom(level, position().add(0, 3, 0));
+			}
+			if (t > finalOut() && land != null) {
+				int left = finalOut() + DROP - t;
+				setDeltaMovement(land.subtract(position()).scale(1.0 / Math.max(1, left)));
+				if (left <= 0) {
+					setPos(land.x, land.y, land.z);
+					touchdown(level, 6);
+					for (LivingEntity e : near(level, land.add(0, 1, 0), 5.0)) hit(level, e, dmg(8), 1.2, 0.4, land);
+					moveTick = length - 1;
+				}
+			}
+		}
+		@Override public void end(DragonBoss b, ServerLevel level) {
+			super.end(b, level);
+			noPhysics = false;
+			if (land != null && position().distanceTo(land) > 1.0 && !isDeadOrDying()) setPos(land.x, land.y, land.z);
+		}
+	}
+
+	/**
+	 * Portal barrage: it climbs high over the island, roars, and portals tear open round it in the air facing in; out of
+	 * each comes a volley of void stars at the players, each landing on a spot marked 1.1 s ahead (phase 2: more portals,
+	 * more volleys). Then the portals snap shut and it comes down.
+	 */
+	private class PortalBarrage extends AirMove {
+		private static final int LAUNCH = 6, CALL = 20, OPEN = 24, FIRE = 44, STAGGER = 5, VOLLEY = 22, FLIGHT = 22;
+		private final List<Vec3> mouths = new ArrayList<>();
+		private Vec3 anchor;
+		private int volleys;
+		PortalBarrage() { super("barrage", COMETS, 170, 340); }
+		@Override protected int airWeight(LivingEntity t, double d) { return d >= 8 ? 14 : 9; }
+		@Override public float turnRate(int t) { return t < LAUNCH ? 7 : 0; }
+		private int lastShot() { return FIRE + (mouths.size() - 1) * STAGGER + (volleys - 1) * VOLLEY; }
+		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
+			mouths.clear();
+			Vec3 s = spotAt(position().lerp(home(), 0.4), 24);
+			anchor = new Vec3(s.x, floorY() + 15.0, s.z);
+			int n = phase() >= 2 ? 6 : 4;
+			volleys = phase() >= 2 ? 3 : 2;
+			Vec3 h = home();
+			int k0 = random.nextInt(6);
+			for (int i = 0; i < n; i++) {
+				double a = (30 + 60 * ((k0 + i * (n == 4 ? 1 : 1)) % 6)) * Mth.DEG_TO_RAD + random.nextGaussian() * 0.08;
+				double r = 18 + random.nextDouble() * 12;
+				mouths.add(new Vec3(h.x + Math.cos(a) * r, floorY() + 10 + random.nextDouble() * 6, h.z + Math.sin(a) * r));
+			}
+		}
+		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
+			if (t == 1) sound(level, Dragons.ENDER_GROWL, 3.5F, 0.9F);
+			if (t == LAUNCH) {
+				takeoff(level);
+				noPhysics = true;
+			}
+			int down = lastShot() + 18;
+			if (t > LAUNCH && t < down) {
+				flyTo(anchor.add(0, Math.sin(t * 0.18) * 0.5, 0), 0.14, 1.0);
+				if (target != null) turnTo(target.position(), 6);
+				if (t % 9 == 0) sound(level, Dragons.ENDER_WINGS, 4.0F, 0.7F);
+			}
+			if (t == CALL) {
+				animate(SINGULARITY, 0);
+				roar(level, 6.0F);
+				chord(level, position().add(0, 4, 0), 6.0F);
+			}
+			for (int i = 0; i < mouths.size(); i++) {
+				Vec3 m = mouths.get(i);
+				if (t == OPEN + i * 3) portal(level, m, 3.4F, yawOf(m, home()), 0.0F, lastShot() - OPEN + 14);
+				for (int v = 0; v < volleys; v++) {
+					int at = FIRE + i * STAGGER + v * VOLLEY;
+					if (t > at - 6 && t < at) p(level, Dragons.VOID_MOTE, m, 3, 1.6, 0.05);
+					if (t != at) continue;
+					Vec3 aim;
+					if (v % 2 == 0) {
+						LivingEntity e = anyone(level, target);
+						aim = e != null ? e.position().add(random.nextGaussian() * 0.8, 0, random.nextGaussian() * 0.8) : spot(level, 1.0);
+					} else aim = spot(level, 0.3);
+					cometAt(level, m, aim, FLIGHT, dmg(6), 2.2);
+					p(level, FLASH, m, 1, 0, 0);
+					p(level, Dragons.VOID_PUFF, m, 4, 0.8, 0.05);
+				}
+			}
+			if (t == lastShot() + 10) for (Vec3 m : mouths) soundAt(level, m, Dragons.ENDER_PORTAL_CLOSE, 3.5F, 0.9F + random.nextFloat() * 0.2F);
+			if (t >= down) {
+				Vec3 l = new Vec3(getX(), floorY(), getZ());
+				int left = down + 18 - t;
+				setDeltaMovement(l.subtract(position()).scale(1.0 / Math.max(1, left)));
+				if (left <= 0) {
+					touchdown(level, 5);
+					moveTick = length - 1;
+				}
+			}
+		}
+		@Override public void end(DragonBoss b, ServerLevel level) {
+			super.end(b, level);
+			noPhysics = false;
+			mouths.clear();
 		}
 	}
 
@@ -1341,46 +2050,244 @@ public class Ender extends DragonBoss {
 	}
 
 	/**
-	 * While everyone is out on a trial course it hangs over the middle of the island, untouchable and harmless, turning
-	 * slowly with the crystals' light on it; when they come back it glides down and the fight goes on.
+	 * While everyone is out on a trial course (1.22.0: a show for them; untouchable and harmless all the while): it rises,
+	 * goes through a portal and comes out beside the course, circles it well clear of the jumps and the targets (a slow
+	 * climb and dip, a swoop now and then), and tears a great rift open in the sky beyond the course that stays open while
+	 * they run; then roars at the sky, breathes the void upward, blinks through portals from one side to the other. When
+	 * they are back it closes the tear, goes through a portal and comes out over the island, glides down and roars.
 	 */
-	private class TrialWait extends Move {
-		private static final int LAND_TICKS = 30;
-		private int landAt = -1;
+	private class TrialWait extends Move implements Cloaking {
+		private static final int RISE = 26, TEAR_AT = 130, TRICK = 160, LAND_TICKS = 34;
+		/** How far out it circles the runners on the Leap. */
+		private static final double LEAP_ORBIT = 30.0;
+		private int stage, stageAt;
+		private boolean gone, torn, archer;
+		private Vec3 centre, tearAt, island;
+		private double rx, rz, ang, spin;
+		private float tearYaw;
 		TrialWait() { super("trialwait", SOAR, 20 * 60 * 10, 0); }
 		@Override public int weight(DragonBoss b, LivingEntity t, double d) { return 0; }
 		@Override public boolean invulnerable() { return true; }
 		@Override public float turnRate(int t) { return 0; }
+		@Override public boolean gone(int t) { return gone; }
 		@Override public void start(DragonBoss b, ServerLevel level, LivingEntity target) {
 			stopBreath();
-			landAt = -1;
+			stage = 0;
+			stageAt = 0;
+			gone = false;
+			torn = false;
+			island = null;
 			if (!isFlying()) takeoff(level);
 			noPhysics = true;
 			roar(level, 5.0F);
+			BlockPos o = fight != null ? fight.origin() : BlockPos.containing(home());
+			archer = trials.active() != null && trials.active().kind == net.season6.dragons.arena.Trial.Kind.ARCHER;
+			net.minecraft.world.phys.AABB box = archer ? TrialCourses.archerBounds(o) : TrialCourses.leapBounds(o);
+			double cx = (box.minX + box.maxX) / 2, cz = (box.minZ + box.maxZ) / 2;
+			if (archer) {
+				// out beyond the targets, never in the line of fire; the tear behind it
+				centre = new Vec3(cx, box.maxY + 14, box.minZ - 40);
+				rx = 30;
+				rz = 20;
+				tearAt = new Vec3(cx, box.maxY + 26, box.minZ - 72);
+				tearYaw = 0.0F;
+			} else {
+				// round the runners (it follows them along the course, see show); the tear to the west of the course's middle,
+				// facing it, so it stays in sight from the start to the finish
+				BlockPos s = TrialCourses.leapStart(o);
+				centre = new Vec3(s.getX() + 0.5, s.getY() + 12, s.getZ() - 6.5);
+				rx = rz = LEAP_ORBIT;
+				tearAt = new Vec3(box.minX - 42, box.maxY + 22, cz);
+				tearYaw = 90.0F;
+			}
+			ang = random.nextDouble() * Mth.TWO_PI;
+			spin = random.nextBoolean() ? 1.0 : -1.0;
+		}
+		private Vec3 orbit(double a, double y) {
+			return new Vec3(centre.x + Math.cos(a) * rx, y, centre.z + Math.sin(a) * rz);
 		}
 		@Override public void tick(DragonBoss b, ServerLevel level, LivingEntity target, int t) {
 			Vec3 h = home();
-			if (landAt < 0) {
-				flyTo(new Vec3(h.x, floorY() + 17 + Math.sin(t * 0.06) * 0.6, h.z), 0.06, 0.7);
-				face(getYRot() + 0.6F);
-				if (t % 10 == 0) sound(level, Dragons.ENDER_WINGS, 3.0F, 0.6F);
-				if (t % 3 == 0) p(level, Dragons.VOID_MOTE, at2(0, 3.2, 0), 2, 2.5, 0.02);
-				if (!trials.waiting() && t > 2) landAt = t;
-				return;
+			boolean waiting = trials.waiting();
+			int k = t - stageAt;
+			switch (stage) {
+				case 0 -> {
+					flyTo(new Vec3(h.x, floorY() + 18, h.z), 0.1, 0.9);
+					face(getYRot() + 1.5F);
+					if (t % 10 == 0) sound(level, Dragons.ENDER_WINGS, 3.0F, 0.6F);
+					if (t == RISE - 8) portal(level, at2(5.0, 3.5, 0).add(0, 1.0, 0), 5.0F, getYRot(), 0.0F, 16);
+					if (t >= RISE || !waiting && t > 2) {
+						zoom(level, at2(3.0, 3.0, 0));
+						gone = true;
+						stage = waiting ? 1 : 3;
+						stageAt = t;
+					}
+				}
+				case 1 -> {
+					if (!waiting) {
+						stage = 3;
+						stageAt = t;
+						break;
+					}
+					if (k == 0) keep(level, orbit(ang, centre.y));
+					if (k == 10) {
+						Vec3 p = orbit(ang, centre.y);
+						setPos(p.x, p.y, p.z);
+						setDeltaMovement(Vec3.ZERO);
+						face(yawOf(p, orbit(ang + spin * 0.3, centre.y)));
+						portal(level, p.add(0, 3.0, 0), 5.5F, getYRot() + 180.0F, 0.0F, 30);
+					}
+					if (k >= 24) {
+						gone = false;
+						animate(SOAR, 0);
+						zoom(level, position().add(0, 3.0, 0));
+						roar(level, 6.0F);
+						stage = 2;
+						stageAt = t;
+					}
+				}
+				case 2 -> {
+					if (k % 10 == 0) keep(level, position());
+					show(level, k);
+					if (!waiting) {
+						stopBreath();
+						if (torn) fx(level, new VoidPayload(VoidPayload.TEAR, tearAt.x, tearAt.y, tearAt.z, 0.0F, 0.0F, 0.0F, 1, 0));
+						if (!gone) {
+							portal(level, at2(5.0, 3.5, 0).add(0, 1.0, 0), 5.0F, getYRot(), 0.0F, 14);
+							zoom(level, at2(3.0, 3.0, 0));
+						}
+						gone = true;
+						stage = 3;
+						stageAt = t;
+					}
+				}
+				case 3 -> {
+					if (k == 8) {
+						Vec3 s = spotAt(h.add(random.nextGaussian() * 6, 0, random.nextGaussian() * 6), 14);
+						island = new Vec3(s.x, floorY(), s.z);
+						Vec3 over = island.add(0, 16.0, 0);
+						setPos(over.x, over.y, over.z);
+						setDeltaMovement(Vec3.ZERO);
+						LivingEntity e = anyone(level, null);
+						face(e != null ? yawOf(over, e.position()) : getYRot());
+						portal(level, over.add(0, 3.0, 0), 5.5F, getYRot(), 60.0F, 26);
+					}
+					if (k >= 22 && island != null) {
+						gone = false;
+						animate(SOAR, 0);
+						zoom(level, position().add(0, 3.0, 0));
+						stage = 4;
+						stageAt = t;
+					}
+				}
+				default -> {
+					if (island == null) island = new Vec3(h.x, floorY(), h.z);
+					int left = LAND_TICKS - k;
+					setDeltaMovement(island.subtract(position()).scale(1.0 / Math.max(1, left)));
+					if (k % 8 == 0) sound(level, Dragons.ENDER_WINGS, 4.0F, 0.6F);
+					if (left <= 0) {
+						setPos(island.x, island.y, island.z);
+						touchdown(level, 6);
+						roar(level, 6.0F);
+						moveTick = length - 1;
+					}
+				}
 			}
-			int k = t - landAt;
-			Vec3 land = new Vec3(h.x, floorY(), h.z);
-			flyTo(land, 0.12, 1.1);
-			if (k >= LAND_TICKS || position().distanceTo(land) < 0.5) {
-				setPos(land.x, land.y, land.z);
-				touchdown(level, 6);
-				roar(level, 6.0F);
-				moveTick = length - 1;
+		}
+		/**
+		 * The show over the course: circling (round the runners on the Leap, following them along, eased so it glides; beyond
+		 * the targets on the Archer), the tear, then a trick every 8 s (a roar at the sky, breath at the sky, a blink).
+		 */
+		private void show(ServerLevel level, int k) {
+			if (!archer) {
+				Vec3 runners = trials.runnersAt(level);
+				if (runners != null) {
+					Vec3 want = new Vec3(runners.x, runners.y + 12.0, runners.z - 6.0);
+					centre = centre.add(want.subtract(centre).scale(0.025));
+				}
+			}
+			double r = (rx + rz) / 2;
+			ang += spin * 0.85 / r;
+			double y = centre.y + 5.0 * Math.sin(k * 0.025);
+			int sw = k % 420;
+			if (sw > 300) y -= 9.0 * Math.sin((sw - 300) / 120.0 * Math.PI); // a swoop down past the course
+			Vec3 at = orbit(ang, y);
+			if (!gone) {
+				flyTo(at, 0.35, 1.4);
+				turnTo(orbit(ang + spin * 0.3, y), 6);
+				if (k % 10 == 0) sound(level, Dragons.ENDER_WINGS, 4.0F, 0.65F);
+				if (k % 3 == 0) p(level, Dragons.VOID_STAR, at2(-3, 3.6, 0), 2, 3.0, 0.05);
+			}
+			if (!torn && k == TEAR_AT - 36) {
+				animate(SINGULARITY, 0);
+				roar(level, 7.0F);
+			}
+			if (!torn && k == TEAR_AT) {
+				torn = true;
+				fx(level, new VoidPayload(VoidPayload.TEAR, tearAt.x, tearAt.y, tearAt.z, 64.0F, tearYaw, 28.0F, 20 * 60 * 6, random.nextInt()));
+				soundAt(level, tearAt, Dragons.ENDER_SKY_TEAR, 12.0F, 1.0F);
+				chord(level, tearAt, 8.0F);
+			}
+			if (k == TEAR_AT + 30) animate(SOAR, 0);
+			if (!torn || k < TEAR_AT + 60) return;
+			int c = (k - TEAR_AT - 60) % TRICK, which = (k - TEAR_AT - 60) / TRICK % 3;
+			switch (which) {
+				case 0 -> {
+					if (c == 0) {
+						animate(SINGULARITY, 0);
+						roar(level, 6.0F);
+						p(level, Dragons.VOID_STAR, at2(3.5, 8.2, 0), 20, 1.2, 0.3);
+					}
+					if (c == 40) animate(SOAR, 0);
+				}
+				case 1 -> {
+					if (c == 0) {
+						animate(BREATH, 8);
+						sound(level, Dragons.ENDER_CHARGE, 3.5F, 0.85F);
+					}
+					if (c > 0 && c < 10) gather(level, at(MOUTH_FWD, MOUTH_UP, 0));
+					if (c == 10) sound(level, Dragons.ENDER_BLAST, 5.0F, 0.9F);
+					if (c >= 10 && c < 46) breath(MOUTH_FWD, MOUTH_UP, -38.0F);
+					if (c == 46) {
+						stopBreath();
+						animate(SOAR, 0);
+					}
+				}
+				default -> {
+					if (c == 0) {
+						portal(level, at2(5.0, 3.5, 0).add(0, 1.0, 0), 5.0F, getYRot(), 0.0F, 14);
+					}
+					if (c == 6) {
+						zoom(level, at2(3.0, 3.0, 0));
+						gone = true;
+					}
+					if (c == 14) {
+						ang += Math.PI * (0.6 + random.nextDouble() * 0.5);
+						Vec3 p = orbit(ang, centre.y);
+						keep(level, p);
+						setPos(p.x, p.y, p.z);
+						setDeltaMovement(Vec3.ZERO);
+						face(yawOf(p, orbit(ang + spin * 0.3, centre.y)));
+						portal(level, p.add(0, 3.0, 0), 5.5F, getYRot() + 180.0F, 0.0F, 20);
+					}
+					if (c == 26) {
+						gone = false;
+						animate(SOAR, 0);
+						zoom(level, position().add(0, 3.0, 0));
+						roar(level, 5.0F);
+					}
+				}
 			}
 		}
 		@Override public void end(DragonBoss b, ServerLevel level) {
+			stopBreath();
+			if (torn) fx(level, new VoidPayload(VoidPayload.TEAR, tearAt.x, tearAt.y, tearAt.z, 0.0F, 0.0F, 0.0F, 1, 0));
+			torn = false;
+			gone = false;
 			noPhysics = false;
 			setFlying(false);
+			Vec3 h = home();
+			if (stage < 4 || island == null) setPos(h.x, floorY(), h.z);
 			// the eclipse and its air attacks not straight away after it lands
 			eclipseAt = Math.max(eclipseAt, tickCount + 240);
 			airReadyAt = Math.max(airReadyAt, tickCount + 100);

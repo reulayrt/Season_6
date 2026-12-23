@@ -190,10 +190,10 @@ public class DragonRenderer extends MobRenderer<DragonBoss, DragonRenderState, D
 
 	// ---- the Ascendant: the void ----------------------------------------------------------------------------------
 
-	/** The Ascendant: hidden while sunk into a rift; shrinking into its own singularity as it dies; the void effects (drawn by one, {@link VoidFx#owner}). */
+	/** The Ascendant: hidden while sunk into a rift or through a portal; shrinking into its own singularity as it dies; the void effects (drawn by one, {@link VoidFx#owner}). */
 	private static void extractVoid(DragonBoss e, DragonRenderState s, float partial) {
 		int action = e.clientAction;
-		if (!s.dying && Ender.hidden(action, e.actionTicks())) {
+		if (!s.dying && (Ender.hidden(action, e.actionTicks()) || e instanceof Ender c && c.isCloaked())) {
 			s.isInvisible = true;
 			s.isInvisibleToPlayer = true;
 			s.shadowRadius = 0.0F;

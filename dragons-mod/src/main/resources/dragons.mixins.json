@@ -19,7 +19,9 @@
 		"client.CameraMixin",
 		"client.MusicManagerMixin",
 		"client.LevelRainMixin",
-		"client.ParticleEngineMixin"
+		"client.ParticleEngineMixin",
+		"client.HudTitleMixin",
+		"client.ClientLevelMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

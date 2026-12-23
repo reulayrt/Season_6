@@ -50,14 +50,15 @@ public final class VoidFx {
 		}
 	}
 
-	static final List<Fx> HOLES = new ArrayList<>(), RIFTS = new ArrayList<>(), STARS = new ArrayList<>(), NOVAS = new ArrayList<>(), SHATTERS = new ArrayList<>();
-	private static final Map<Integer, LoopSound> BREATH = new HashMap<>();
+	static final List<Fx> HOLES = new ArrayList<>(), RIFTS = new ArrayList<>(), STARS = new ArrayList<>(), NOVAS = new ArrayList<>(), SHATTERS = new ArrayList<>(),
+			PORTALS = new ArrayList<>(), TEARS = new ArrayList<>();
+	private static final Map<Integer, LoopSound> BREATH = new HashMap<>(), THEME = new HashMap<>();
 	private static int owner = -1, petOwner = -1;
 
 	private VoidFx() {}
 
 	public static boolean active() {
-		return !HOLES.isEmpty() || !RIFTS.isEmpty() || !STARS.isEmpty() || !NOVAS.isEmpty() || !SHATTERS.isEmpty();
+		return !HOLES.isEmpty() || !RIFTS.isEmpty() || !STARS.isEmpty() || !NOVAS.isEmpty() || !SHATTERS.isEmpty() || !PORTALS.isEmpty() || !TEARS.isEmpty();
 	}
 
 	/** The Ascendant whose renderer draws the void (one, so it isn't drawn twice). */
@@ -82,7 +83,22 @@ public final class VoidFx {
 				f.hum = new LoopSound(Dragons.ENDER_HUM, () -> HOLES.contains(f) ? f.at : null, () -> loud, 0.2F, 0.15F);
 				mc.getSoundManager().play(f.hum);
 			}
-			case VoidPayload.RIFT -> RIFTS.add(f);
+			case VoidPayload.RIFT -> {
+				RIFTS.add(f);
+				jolt(mc, f.at, 12.0, 0.3F);
+			}
+			case VoidPayload.PORTAL -> {
+				PORTALS.add(f);
+				jolt(mc, f.at, 10.0 + p.size() * 2.0, 0.35F);
+			}
+			case VoidPayload.TEAR -> {
+				if (p.size() <= 0.0F) {
+					// close the tears near here now (the trial ended)
+					for (Fx t : TEARS) if (t.at.distanceTo(f.at) < 400 && t.age < t.p.life() - TEAR_CLOSE) t.age = t.p.life() - TEAR_CLOSE;
+					return;
+				}
+				TEARS.add(f);
+			}
 			case VoidPayload.STAR -> STARS.add(f);
 			case VoidPayload.NOVA -> {
 				NOVAS.add(f);
@@ -97,6 +113,109 @@ public final class VoidFx {
 				shatter(mc, mc.level, f);
 			}
 			default -> {}
+		}
+	}
+
+	/** Ticks a tear takes to rip open, and to close. */
+	static final int TEAR_OPEN = 50, TEAR_CLOSE = 30;
+
+	/** A jolt of the camera (and for big ones a flash) for a local player within {@code range} of it. */
+	private static void jolt(Minecraft mc, Vec3 at, double range, float strength) {
+		if (mc.player == null) return;
+		double d = mc.player.position().distanceTo(at);
+		if (d < range) CameraShake.shake((float) (strength * (1.0 - d / range)));
+	}
+
+	/** A portal's facing (the normal of its disc) and two axes in its plane (right, up). */
+	static Vec3[] portalAxes(VoidPayload p) {
+		double y = p.reach() * Mth.DEG_TO_RAD, pi = p.pull() * Mth.DEG_TO_RAD;
+		Vec3 n = new Vec3(-Math.sin(y) * Math.cos(pi), Math.sin(pi), Math.cos(y) * Math.cos(pi));
+		Vec3 e1 = new Vec3(Math.cos(y), 0.0, Math.sin(y));
+		Vec3 e2 = n.cross(e1).normalize();
+		return new Vec3[] { n, e1, e2 };
+	}
+
+	/** How open a portal is: tearing open over 5 ticks (overshooting a little), snapping shut over its last 6. */
+	static float portalOpen(Fx f, float partial) {
+		float t = f.age + partial, life = f.p.life();
+		float in = Mth.clamp(t / 5.0F, 0.0F, 1.0F);
+		in = in < 1.0F ? 1.0F - (1.0F - in) * (1.0F - in) + 0.18F * Mth.sin(in * Mth.PI) : 1.0F;
+		return Mth.clamp(Math.min(in, (life - t) / 6.0F), 0.0F, 1.2F);
+	}
+
+	/** How open a tear in space is: ripping open over {@link #TEAR_OPEN} ticks, closing over its last {@link #TEAR_CLOSE}. */
+	static float tearOpen(Fx f, float partial) {
+		float t = f.age + partial, life = f.p.life();
+		float in = Mth.clamp(t / TEAR_OPEN, 0.0F, 1.0F);
+		in = in * in * (3.0F - 2.0F * in);
+		return Mth.clamp(Math.min(in, (life - t) / TEAR_CLOSE), 0.0F, 1.0F);
+	}
+
+	/** Light swirling into a portal along its disc, sparks round its rim; a ring of void bursting out as it opens. */
+	private static void portalTick(ClientLevel level, Fx f, RandomSource r) {
+		float open = portalOpen(f, 0.0F), rad = f.p.size() * 0.5F * open;
+		if (rad < 0.2F) return;
+		Vec3[] ax = portalAxes(f.p);
+		int n = rad > 3.0F ? 4 : 2;
+		for (int i = 0; i < n; i++) {
+			double a = r.nextDouble() * Mth.TWO_PI, rr = rad * (1.15 + r.nextDouble() * 0.7);
+			Vec3 d = ax[1].scale(Math.cos(a)).add(ax[2].scale(Math.sin(a)));
+			Vec3 at = f.at.add(d.scale(rr));
+			Vec3 tan = ax[1].scale(-Math.sin(a)).add(ax[2].scale(Math.cos(a)));
+			Vec3 v = tan.scale(0.12).subtract(d.scale(0.1));
+			level.addParticle(Dragons.VOID_MOTE, true, true, at.x, at.y, at.z, v.x, v.y, v.z);
+		}
+		if (r.nextBoolean()) {
+			double a = r.nextDouble() * Mth.TWO_PI;
+			Vec3 at = f.at.add(ax[1].scale(Math.cos(a) * rad)).add(ax[2].scale(Math.sin(a) * rad));
+			level.addParticle(Dragons.VOID_STAR, true, true, at.x, at.y, at.z, 0, 0, 0);
+		}
+		if (f.age == 2) for (int i = 0; i < 24; i++) {
+			double a = Mth.TWO_PI * i / 24;
+			Vec3 d = ax[1].scale(Math.cos(a)).add(ax[2].scale(Math.sin(a)));
+			Vec3 at = f.at.add(d.scale(rad));
+			level.addParticle(Dragons.VOID_PUFF, true, true, at.x, at.y, at.z, d.x * 0.25, d.y * 0.25, d.z * 0.25);
+		}
+	}
+
+	/** Sparks racing along the gash as it rips, light and stars drawn into it, void spilling from its edges; a big jolt as it gives. */
+	private static void tearTick(Minecraft mc, ClientLevel level, Fx f, RandomSource r) {
+		float open = tearOpen(f, 0.0F), h = f.p.size(), w = f.p.pull() * open;
+		double yaw = f.p.reach() * Mth.DEG_TO_RAD;
+		Vec3 side = new Vec3(Math.cos(yaw), 0.0, Math.sin(yaw));
+		if (f.age == 1 && mc.player != null) {
+			double d = mc.player.position().distanceTo(f.at);
+			if (d < 180) CameraShake.shake((float) Mth.clamp(1.0 - d / 200.0, 0.3, 0.8));
+		}
+		if (f.age == TEAR_OPEN / 2 && mc.player != null) {
+			double d = mc.player.position().distanceTo(f.at);
+			if (d < 200 && !mc.options.hideLightningFlash().get()) CameraShake.flash(0.45F * (float) Mth.clamp(1.0 - d / 220.0, 0.25, 1.0), 0xC9A2FF);
+			if (d < 200) CameraShake.shake((float) Mth.clamp(1.0 - d / 220.0, 0.35, 1.0));
+		}
+		float tall = h * (0.15F + 0.85F * Math.min(1.0F, (f.age) / (TEAR_OPEN * 0.6F)));
+		if (f.age < TEAR_OPEN) for (int i = 0; i < 6; i++) {
+			// the ends of the rip, racing up and down
+			double y = (r.nextBoolean() ? 1 : -1) * tall * 0.5 * (0.85 + r.nextDouble() * 0.15);
+			Vec3 at = f.at.add(0, y, 0).add(side.scale(r.nextGaussian() * 0.6));
+			level.addParticle(r.nextInt(3) == 0 ? ParticleTypes.END_ROD : Dragons.VOID_STAR, true, true, at.x, at.y, at.z, r.nextGaussian() * 0.15, r.nextGaussian() * 0.15, r.nextGaussian() * 0.15);
+		}
+		if (open < 0.05F) return;
+		for (int i = 0; i < 5; i++) {
+			// light drawn in from all round
+			Vec3 d = new Vec3(r.nextGaussian(), r.nextGaussian() * 0.8, r.nextGaussian()).normalize();
+			Vec3 at = f.at.add(d.scale(h * (0.45 + r.nextDouble() * 0.5)));
+			Vec3 v = f.at.subtract(at).normalize().scale(0.35 + r.nextDouble() * 0.3);
+			level.addParticle(Dragons.VOID_MOTE, true, true, at.x, at.y, at.z, v.x, v.y, v.z);
+		}
+		for (int i = 0; i < 3; i++) {
+			// void spilling from its lips
+			double y = (r.nextDouble() - 0.5) * h, k = Math.cos(Math.PI * y / h);
+			Vec3 at = f.at.add(0, y, 0).add(side.scale((r.nextBoolean() ? 1 : -1) * w * 0.5 * k));
+			level.addParticle(Dragons.VOID_PUFF, true, true, at.x, at.y, at.z, r.nextGaussian() * 0.05, 0.02, r.nextGaussian() * 0.05);
+		}
+		if (r.nextBoolean()) {
+			Vec3 at = f.at.add(0, (r.nextDouble() - 0.5) * h * 0.8, 0).add(side.scale(r.nextGaussian() * w * 0.15));
+			level.addParticle(Dragons.VOID_STAR, true, true, at.x, at.y, at.z, 0, 0, 0);
 		}
 	}
 
@@ -196,6 +315,22 @@ public final class VoidFx {
 				DustParticleOptions dust = new DustParticleOptions(f.p.seed() & 0xFFFFFF, 1.8F);
 				level.addParticle(dust, true, true, f.at.x + r.nextGaussian() * 0.6, f.at.y + r.nextDouble() * 20, f.at.z + r.nextGaussian() * 0.6, 0, 0.3, 0);
 			}
+		}
+		for (Iterator<Fx> it = PORTALS.iterator(); it.hasNext(); ) {
+			Fx f = it.next();
+			if (++f.age > f.p.life()) {
+				it.remove();
+				continue;
+			}
+			portalTick(level, f, r);
+		}
+		for (Iterator<Fx> it = TEARS.iterator(); it.hasNext(); ) {
+			Fx f = it.next();
+			if (++f.age > f.p.life()) {
+				it.remove();
+				continue;
+			}
+			tearTick(mc, level, f, r);
 		}
 		for (Iterator<Fx> it = NOVAS.iterator(); it.hasNext(); ) {
 			Fx f = it.next();
@@ -334,10 +469,37 @@ public final class VoidFx {
 		}
 	}
 
+	/**
+	 * Its theme (1.22.0): the void's drone, a deep cluster of tones with an eerie shimmer (the end portal's chord that its
+	 * singularities open with, held), sung round it the whole fight: faint while it sleeps, louder once it wakes, full in
+	 * phase 2, swelling through the eclipse and the collapse; fading out as it dies.
+	 */
+	private static void theme(Minecraft mc, Ender e) {
+		THEME.values().removeIf(LoopSound::isStopped);
+		LoopSound cur = THEME.get(e.getId());
+		if (cur != null && !cur.ending()) return;
+		if (e.isDeadOrDying()) return;
+		LoopSound s = new LoopSound(Dragons.ENDER_DRONE, () -> e.isRemoved() ? null : e.position().add(0, 3, 0), () -> themeVolume(e), 0.012F, 0.02F);
+		THEME.put(e.getId(), s);
+		mc.getSoundManager().play(s);
+	}
+
+	private static double themeVolume(Ender e) {
+		if (e.isRemoved() || e.isDeadOrDying()) return -1.0;
+		int a = e.clientAction;
+		if (a == Ender.PHASE || a == Ender.ECLIPSE) return 1.25;
+		return switch (e.phase()) {
+			case 0 -> 0.3;
+			case 1 -> 0.6;
+			default -> 0.95;
+		};
+	}
+
 	/** Per Ascendant, every client tick: the breath's roar at its mouth while it lasts. */
 	public static void boss(Ender e) {
 		Minecraft mc = Minecraft.getInstance();
 		if (!(e.level() instanceof ClientLevel) || mc.player == null) return;
+		theme(mc, e);
 		BREATH.values().removeIf(LoopSound::isStopped);
 		if (e.breathState().x() <= 0.0F) return;
 		LoopSound cur = BREATH.get(e.getId());

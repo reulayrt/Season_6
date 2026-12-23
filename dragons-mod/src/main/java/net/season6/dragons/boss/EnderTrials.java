@@ -89,8 +89,11 @@ public final class EnderTrials {
 	public static final float HEAL = 0.15F;
 	/** Mob trials: kills needed grow by this share of the base per extra player. */
 	public static final float KILLS_PER_PLAYER = 0.5F;
-	/** Isolated trials: the countdown before everyone is taken away, the time to finish (after arriving). */
-	public static final int TAKE = 20, LEAP_TICKS = 75 * 20, ARCHER_TICKS = 55 * 20;
+	/**
+	 * Isolated trials: the countdown before everyone is taken away, the time to finish (after arriving). The Leap's is
+	 * worked out from its course (1.22.0: its par, by kind of jump, times {@link TrialCourses#PAR_SLACK}; 75 s up to 1.21.0).
+	 */
+	public static final int TAKE = 20, LEAP_TICKS = TrialCourses.leapSeconds() * 20, ARCHER_TICKS = 55 * 20;
 	/** The Archer: targets for one player, +3 a player, at most this many; this many more lit than needed. */
 	public static final int ARCHER_MAX = 22, ARCHER_SPARE = 3;
 	/** The debuff after a failed run (ticks). */
@@ -125,6 +128,8 @@ public final class EnderTrials {
 	private final Set<BlockPos> lit = new HashSet<>();
 	private boolean away;
 	private final Map<UUID, Long> told = new HashMap<>();
+	/** The Leap: each runner's last checkpoint (none: back to the start). */
+	private final Map<UUID, Integer> checkpoint = new HashMap<>();
 
 	EnderTrials(Ender dragon) {
 		this.dragon = dragon;
@@ -144,6 +149,22 @@ public final class EnderTrials {
 
 	public Trial active() {
 		return active;
+	}
+
+	/** Where the players out on a course are, on average (null: none there yet). The dragon's show circles them. */
+	public Vec3 runnersAt(ServerLevel level) {
+		if (!away) return null;
+		double x = 0, y = 0, z = 0;
+		int n = 0;
+		for (UUID id : runners) {
+			ServerPlayer p = level.getServer().getPlayerList().getPlayer(id);
+			if (p == null || p.level() != level) continue;
+			x += p.getX();
+			y += p.getY();
+			z += p.getZ();
+			n++;
+		}
+		return n == 0 ? null : new Vec3(x / n, y / n, z / n);
 	}
 
 	/** The trial's mobs that are still alive (the dragon's attacks hurt them too). */
@@ -228,6 +249,7 @@ public final class EnderTrials {
 		lit.clear();
 		runners.clear();
 		mobs.clear();
+		checkpoint.clear();
 		List<ServerPlayer> here = island(level);
 		players = Mth.clamp(here.size(), 1, net.season6.dragons.arena.Fight.MAX_SCALE);
 		needed = switch (t.kind) {
@@ -243,9 +265,13 @@ public final class EnderTrials {
 			case ARCHER -> Component.translatable("dragons.trial.goal.archer", needed, ARCHER_TICKS / 20);
 		};
 		for (ServerPlayer p : dragon.fight.online()) title(p, t.title(), goal.copy().withStyle(ChatFormatting.GRAY), 5, 50, 15);
+		Component help = Component.translatable("dragons.trial.help." + t.kind.name().toLowerCase(java.util.Locale.ROOT)).withStyle(ChatFormatting.GRAY);
+		for (ServerPlayer p : dragon.fight.online()) p.sendSystemMessage(Component.empty().append(t.title()).append(Component.literal(": ").withStyle(ChatFormatting.GRAY)).append(help));
 		Vec3 at = c.position();
 		level.playSound(null, at.x, at.y, at.z, SoundEvents.TRIAL_SPAWNER_OMINOUS_ACTIVATE, SoundSource.HOSTILE, 4.0F, 0.8F);
 		Dragons.LOG.info("Dragons: trial {} started in slot {} ({} player(s), needs {})", t.id, dragon.fight.slot(), players, needed);
+		if (t.kind == Trial.Kind.LEAP) Dragons.LOG.info("Dragons: the Leap: {} jumps, {} checkpoints, par {} s, {} s on the clock", TrialCourses.leapJumps(),
+				TrialCourses.checkpoints(), String.format(java.util.Locale.ROOT, "%.1f", TrialCourses.leapPar()), LEAP_TICKS / 20);
 		if (t.isolated()) {
 			c.setState(VoidCrystal.CRACKED);
 			level.playSound(null, at.x, at.y, at.z, SoundEvents.GLASS_BREAK, SoundSource.HOSTILE, 3.0F, 0.5F);
@@ -428,13 +454,27 @@ public final class EnderTrials {
 			return;
 		}
 		BlockPos start = active.kind == Trial.Kind.LEAP ? TrialCourses.leapStart(o) : TrialCourses.archerDeck(o);
+		boolean leap = active.kind == Trial.Kind.LEAP;
+		if (leap) TrialCourses.tickLeap(level, o, t - TAKE, here);
 		int i = 0;
 		for (ServerPlayer p : here) {
 			if (p.isFallFlying()) p.stopFallFlying();
-			if (TrialCourses.fallen(start, p.position())) {
-				send(level, p, startSpot(o, i));
-				p.sendOverlayMessage(Component.translatable("dragons.trial.fell").withStyle(ChatFormatting.GRAY));
-			} else if (active.kind == Trial.Kind.LEAP && TrialCourses.atFinish(o, p.position())) {
+			int cp = checkpoint.getOrDefault(p.getUUID(), -1);
+			if (leap) {
+				int at = TrialCourses.checkpointAt(o, p.position());
+				if (at > cp) {
+					cp = at;
+					checkpoint.put(p.getUUID(), at);
+					p.sendOverlayMessage(Component.translatable("dragons.trial.checkpoint", at + 1, TrialCourses.checkpoints()).withColor(active.rgb));
+					level.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 2.0F, 1.2F);
+					dragon.p(level, new DustParticleOptions(active.rgb, 1.6F), p.position().add(0, 0.3, 0), 24, 0.8, 0.05);
+				}
+			}
+			if (leap ? TrialCourses.fallenLeap(o, cp, p.position()) : TrialCourses.fallen(start, p.position())) {
+				if (leap && cp >= 0) send(level, p, TrialCourses.checkpointSpot(o, cp, i), TrialCourses.checkpointYaw(cp));
+				else send(level, p, startSpot(o, i));
+				p.sendOverlayMessage(Component.translatable(leap && cp >= 0 ? "dragons.trial.fell.checkpoint" : "dragons.trial.fell").withStyle(ChatFormatting.GRAY));
+			} else if (leap && TrialCourses.atFinish(o, p.position())) {
 				win(level);
 				return;
 			}
@@ -457,9 +497,13 @@ public final class EnderTrials {
 	}
 
 	private void send(ServerLevel level, ServerPlayer p, Vec3 at) {
+		send(level, p, at, 180.0F);
+	}
+
+	private void send(ServerLevel level, ServerPlayer p, Vec3 at, float yaw) {
 		dragon.p(level, Dragons.VOID_PUFF, p.position().add(0, 1, 0), 8, 0.4, 0.04);
 		p.stopRiding();
-		p.teleport(new TeleportTransition(level, at, Vec3.ZERO, 180.0F, 0.0F, TeleportTransition.DO_NOTHING));
+		p.teleport(new TeleportTransition(level, at, Vec3.ZERO, yaw, 0.0F, TeleportTransition.DO_NOTHING));
 		p.fallDistance = 0;
 		p.setDeltaMovement(Vec3.ZERO);
 		dragon.p(level, Dragons.VOID_PUFF, at.add(0, 1, 0), 8, 0.4, 0.04);
@@ -516,6 +560,7 @@ public final class EnderTrials {
 		}
 		if (told) for (ServerPlayer p : dragon.fight.online())
 			title(p, Component.translatable("dragons.trial.failed").withStyle(ChatFormatting.DARK_RED), Component.translatable("dragons.trial.failed.sub").withStyle(ChatFormatting.GRAY), 5, 50, 15);
+		if (told) for (ServerPlayer p : dragon.fight.online()) p.sendSystemMessage(Component.translatable("dragons.trial.help.failed").withStyle(ChatFormatting.GRAY));
 		if (crystal != null && !crystal.isRemoved()) {
 			crystal.setState(VoidCrystal.HEALS);
 			Vec3 at = crystal.position();
@@ -549,6 +594,8 @@ public final class EnderTrials {
 	}
 
 	private void finish(ServerLevel level) {
+		if (active != null && active.kind == Trial.Kind.LEAP && dragon.fight != null) TrialCourses.resetLeap(level, dragon.fight.origin());
+		checkpoint.clear();
 		for (BlockPos p : lit) TARGETS.remove(p.asLong());
 		lit.clear();
 		if (active != null && active.kind == Trial.Kind.ARCHER && dragon.fight != null) {
@@ -792,7 +839,7 @@ public final class EnderTrials {
 
 	private static void title(ServerPlayer p, Component title, Component sub, int in, int stay, int out) {
 		p.connection.send(new ClientboundSetTitlesAnimationPacket(in, stay, out));
-		p.connection.send(new ClientboundSetSubtitleTextPacket(sub));
-		p.connection.send(new ClientboundSetTitleTextPacket(title));
+		p.connection.send(new ClientboundSetSubtitleTextPacket(net.season6.dragons.Banner.mark(sub)));
+		p.connection.send(new ClientboundSetTitleTextPacket(net.season6.dragons.Banner.mark(title)));
 	}
 }
