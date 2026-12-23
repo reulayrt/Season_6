@@ -1,0 +1,21 @@
+{
+	"schemaVersion": 1,
+	"id": "capes",
+	"version": "${version}",
+	"name": "Capes",
+	"description": "A cape slot in the inventory and capes that give buffs while worn: common to epic capes from chests, a legendary cape from each dragon boss (animated, with a trail), and the Dark Matter Cape from the Ender Dragon.",
+	"authors": ["Hoppy08"],
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["net.season6.capes.Capes"],
+		"client": ["net.season6.capes.client.CapesClient"]
+	},
+	"mixins": ["capes.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.19.3",
+		"fabric-api": "*",
+		"minecraft": "~26.2",
+		"java": ">=25"
+	}
+}

@@ -1,0 +1,13 @@
+{
+  "type": "dragons:vorgrath_arena",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "dragons:vorgrath_arena",
+      "features": false,
+      "lakes": false,
+      "layers": [],
+      "structure_overrides": []
+    }
+  }
+}

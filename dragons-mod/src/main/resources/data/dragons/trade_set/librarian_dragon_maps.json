@@ -1,0 +1,9 @@
+{
+  "amount": {
+    "type": "minecraft:binomial",
+    "n": 1,
+    "p": 0.15
+  },
+  "random_sequence": "dragons:trade_set/librarian_dragon_maps",
+  "trades": "#dragons:librarian_dragon_maps"
+}

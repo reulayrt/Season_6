@@ -1,0 +1,13 @@
+{
+  "type": "dragons:glacius_arena",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "dragons:glacius_arena",
+      "features": false,
+      "lakes": false,
+      "layers": [],
+      "structure_overrides": []
+    }
+  }
+}

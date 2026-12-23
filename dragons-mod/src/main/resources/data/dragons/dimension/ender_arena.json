@@ -1,0 +1,13 @@
+{
+  "type": "dragons:ender_arena",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "dragons:ender_arena",
+      "features": false,
+      "lakes": false,
+      "layers": [],
+      "structure_overrides": []
+    }
+  }
+}

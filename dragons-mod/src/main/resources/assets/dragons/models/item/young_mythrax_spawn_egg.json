@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "dragons:item/young_mythrax_spawn_egg"
+  }
+}

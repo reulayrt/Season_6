@@ -40,7 +40,8 @@ public final class FxLayers {
 
 	private static final Method IRIS_SHADERS_IN_USE = findIris();
 	private static boolean irisActive;
-	private static long irisCheckedAt = Long.MIN_VALUE;
+	// 0, not Long.MIN_VALUE: now - MIN_VALUE overflows negative and the shader-pack check never runs.
+	private static long irisCheckedAt;
 
 	/** Translucent smoke that stays visible far away. */
 	public static SingleQuadParticle.Layer smoke() {

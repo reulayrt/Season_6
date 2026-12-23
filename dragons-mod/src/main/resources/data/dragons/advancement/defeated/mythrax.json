@@ -1,0 +1,27 @@
+{
+  "parent": "dragons:root",
+  "criteria": {
+    "defeated": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "display": {
+    "frame": "challenge",
+    "announce_to_chat": true,
+    "show_toast": true,
+    "icon": {
+      "id": "dragons:mythrax_egg"
+    },
+    "title": {
+      "translate": "advancements.dragons.defeated.mythrax.title"
+    },
+    "description": {
+      "translate": "advancements.dragons.defeated.mythrax.description"
+    }
+  },
+  "requirements": [
+    [
+      "defeated"
+    ]
+  ]
+}
